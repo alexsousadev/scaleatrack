@@ -72,7 +72,7 @@ const ALL_COLUMNS: ColumnDef[] = [
   { key: 'ctr', label: 'CTR', defaultVisible: false },
   { key: 'cpm', label: 'CPM', defaultVisible: true },
   { key: 'impressions', label: 'Impressões', defaultVisible: true },
-  { key: 'clicks', label: 'Cliques', defaultVisible: true },
+  { key: 'clicks', label: 'Cliques no link', defaultVisible: true },
   { key: 'visits', label: 'Visitas', defaultVisible: true },
   { key: 'ic', label: 'IC', defaultVisible: false },
   { key: 'connect', label: 'Connect', defaultVisible: false },
@@ -532,7 +532,7 @@ export default function AnunciosPage() {
                 {isCol('ctr') && <Th field="ctr" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>CTR</Th>}
                 {isCol('cpm') && <Th field="cpm" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>CPM</Th>}
                 {isCol('impressions') && <Th field="impressions" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Impressões</Th>}
-                {isCol('clicks') && <Th field="clicks" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Cliques</Th>}
+                {isCol('clicks') && <Th field="clicks" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Cliques no link</Th>}
                 {isCol('visits') && <Th field="visits" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Visitas</Th>}
                 {isCol('ic') && <Th field="ic" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>IC</Th>}
                 {isCol('connect') && <Th field="connect" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Connect</Th>}

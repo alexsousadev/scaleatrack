@@ -1,3 +1,4 @@
+import { adClickMetrics } from './ad-click-metrics'
 import { db, initDb } from './db'
 
 export type Range = {
@@ -189,7 +190,8 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
                  COALESCE(a.billing_threshold_cents, 0) AS billingThresholdCents,
                  COALESCE(s.spend, 0) AS spend,
                  COALESCE(s.impressions, 0) AS impressions,
-                 COALESCE(s.clicks, 0) AS clicks,
+                 COALESCE(s.link_clicks, 0) AS clicks,
+                 COALESCE(s.clicks, 0) AS totalClicks,
                  COALESCE(s.link_clicks, 0) AS linkClicks,
                  s.lastUpdated
           FROM ad_accounts a
@@ -253,7 +255,8 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
   const total = n(t.total)
 
   // Funil de conversão
-  const clicks = n(s.clicks)
+  const traffic = adClickMetrics(s)
+  const clicks = traffic.clicks
   let pageViews = n((visits.rows[0] as any)?.c)
   let ics = 0
   for (const r of events.rows as any[]) {
@@ -339,11 +342,12 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     cpp: pending > 0 && spend > 0 ? Math.round(spend / pending) : null,
     approvalRate: n(t.cc_total) > 0 ? n(t.cc_approved) / n(t.cc_total) : null,
     impressions: n(s.impressions),
-    clicks: n(s.clicks),
+    clicks,
+    totalClicks: traffic.totalClicks,
     linkClicks: n(s.link_clicks),
     cpm: n(s.impressions) > 0 ? Math.round((spend / n(s.impressions)) * 1000) : null,
-    cpc: n(s.clicks) > 0 ? Math.round(spend / n(s.clicks)) : null,
-    ctr: n(s.impressions) > 0 ? n(s.clicks) / n(s.impressions) : null,
+    cpc: traffic.cpc,
+    ctr: traffic.ctr,
     untrackedApproved: n((untracked.rows[0] as any)?.c),
     byDay: byDay.rows as any[],
     byHour: byHour.rows as any[],
@@ -398,7 +402,7 @@ export async function getByUtm(dashboardId: string, groupBy: string, range: Rang
 
   const spendRows = await db.execute({
     sql: `SELECT ${groupBy === 'utmCampaign' ? 'campaign_id' : groupBy === 'utmMedium' ? 'adset_id' : 'ad_id'} AS object_id,
-                 SUM(spend_cents) AS spend, SUM(impressions) AS impressions, SUM(clicks) AS clicks
+                 SUM(spend_cents) AS spend, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(link_clicks) AS link_clicks
           FROM ad_insights WHERE dashboard_id = ? AND date BETWEEN ? AND ? GROUP BY object_id`,
     args: [dashboardId, range.fromLocal, range.toLocal],
   })
@@ -527,7 +531,8 @@ function decorate(sales: any, spendRow: any) {
   const total = n(sales.total_orders)
   const profit = revenue - spend - cost
   const impressions = n(spendRow?.impressions)
-  const clicks = n(spendRow?.clicks)
+  const traffic = adClickMetrics(spendRow)
+  const clicks = traffic.clicks
   const visits = n(spendRow?.visits)
   const ic = n(spendRow?.ic)
 
@@ -554,11 +559,12 @@ function decorate(sales: any, spendRow: any) {
     costPerIc: ic > 0 && spend > 0 ? Math.round(spend / ic) : null,
     impressions,
     clicks,
+    totalClicks: traffic.totalClicks,
     visits,
     ic,
     icRate: visits > 0 ? ic / visits : clicks > 0 ? ic / clicks : null,
-    ctr: impressions > 0 ? clicks / impressions : null,
+    ctr: traffic.ctr,
     cpm: impressions > 0 ? Math.round((spend / impressions) * 1000) : null,
-    cpc: clicks > 0 ? Math.round(spend / clicks) : null,
+    cpc: traffic.cpc,
   }
 }
