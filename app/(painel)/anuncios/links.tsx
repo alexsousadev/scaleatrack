@@ -4,8 +4,8 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { Loading, num, usePanel } from '../../components/ui'
 
-/** Liga contas ou campanhas a uma oferta cadastrada. */
-export default function LinkCampaigns({ offer, onChange }: { offer: { id: string | null; name: string } | null; onChange: () => void }) {
+/** Liga contas ou campanhas a uma oferta cadastrada. `fixed`: dentro da oferta, sem escolher outra. */
+export default function LinkCampaigns({ offer, fixed = false, onChange }: { offer: { id: string | null; name: string } | null; fixed?: boolean; onChange?: () => void }) {
   const { dashboardId } = usePanel()
   const [offers, setOffers] = useState<{ id: string; name: string }[] | null>(null)
   const [data, setData] = useState<{ accounts: any[]; campaigns: any[] } | null>(null)
@@ -30,7 +30,8 @@ export default function LinkCampaigns({ offer, onChange }: { offer: { id: string
 
   const current = offers.find((o) => o.id === picked) ?? offers[0]
   const nameOf = (id: string | null) => offers.find((o) => o.id === id)?.name
-  const accountId = account || data.accounts[0]?.id || ''
+  // Abre na conta que ja tem campanha desta oferta.
+  const accountId = account || data.accounts.find((a) => a.linkedTo === current.id)?.id || data.campaigns.find((c) => c.linkedTo === current.id || c.offer === current.name)?.accountId || data.accounts[0]?.id || ''
   const acc = data.accounts.find((a) => a.id === accountId)
   const q = search.trim().toLowerCase()
   const campaigns = data.campaigns.filter((c) => c.accountId === accountId && (!q || String(c.name).toLowerCase().includes(q) || c.id.includes(q)))
@@ -38,21 +39,22 @@ export default function LinkCampaigns({ offer, onChange }: { offer: { id: string
 
   async function toggle(objectId: string, level: 'account' | 'campaign', on: boolean) {
     setBusy(objectId)
+    setAccount(accountId)
     setError('')
     const res = await fetch('/api/offers/links', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, offerId: current.id, objectId, level, on }) }).catch(() => null)
     if (!res?.ok) setError('Não foi possível salvar o vínculo. Tente novamente.')
     await load()
     setBusy('')
-    onChange()
+    onChange?.()
   }
   const row = 'flex items-start gap-3 py-3 text-sm'
 
   return (
     <section className="card p-4 md:p-5">
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex min-w-0 max-w-full flex-wrap items-center gap-3 text-sm font-medium">Vincular à oferta
+        {fixed ? <h3 className="font-semibold">Campanhas desta oferta</h3> : <label className="flex min-w-0 max-w-full flex-wrap items-center gap-3 text-sm font-medium">Vincular à oferta
           <select value={current.id} onChange={(e) => setPicked(e.target.value)} className="field min-w-0 max-w-full sm:max-w-md">{offers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
-        </label>
+        </label>}
         <span className="tag bg-brand/15 text-brand sm:ml-auto">{num(linked.length)} {linked.length === 1 ? 'vínculo' : 'vínculos'}</span>
       </div>
       {linked.length > 0 && <ul className="mt-3 flex flex-wrap gap-2">{linked.slice(0, 20).map((l) => <li key={l.id} className="tag max-w-full truncate bg-panel-2 text-fg">{l.name}</li>)}</ul>}

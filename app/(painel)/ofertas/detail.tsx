@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import Icon from '../../components/icons'
 import { Card, CardGroup, CopyBox, Field, Loading, Modal, Table, money, num, ratio, usePanel, useQuery } from '../../components/ui'
+import LinkCampaigns from '../anuncios/links'
 import { OfferForm, STEPS, doneCount, sendOffer, stepDone, type OfferRow, type OffersData, type StepId } from './shared'
 
 const URL_TEMPLATE =
@@ -37,14 +38,16 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
       </section>
 
       <div className="segmented" role="tablist" aria-label="Oferta">
-        {[['config', 'Configuração'], ['meta', 'Dados enviados à Meta'], ['resumo', 'Resumo']].map(([id, label]) => (
+        {[['config', 'Configuração'], ['campanhas', 'Campanhas'], ['meta', 'Dados enviados à Meta'], ['resumo', 'Resumo']].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} disabled={id === 'resumo' && !complete} title={id === 'resumo' && !complete ? 'Conclua as etapas para liberar' : undefined}
                   onClick={() => setTab(id)} className="segment disabled:cursor-not-allowed disabled:opacity-50">{label}</button>
         ))}
       </div>
 
       {tab === 'config' ? (
-        <Configuration offer={offer} data={data} save={save} done={done} onFinish={() => setTab('resumo')} />
+        <Configuration offer={offer} data={data} save={save} done={done} onFinish={setTab} />
+      ) : tab === 'campanhas' ? (
+        <LinkCampaigns offer={offer} fixed />
       ) : <Results offer={offer} view={tab} />}
 
       {editing && <OfferForm offer={offer} onClose={() => setEditing(false)} onSaved={reload} onDelete={() => { setEditing(false); setRemoving(true) }} />}
@@ -62,7 +65,7 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
   )
 }
 
-function Configuration({ offer, data, save, done, onFinish }: StepProps & { data: OffersData; done: number; onFinish: () => void }) {
+function Configuration({ offer, data, save, done, onFinish }: StepProps & { data: OffersData; done: number; onFinish: (tab: string) => void }) {
   const next = STEPS.find((s) => !stepDone(offer, s.id))?.id
   const [open, setOpen] = useState<StepId | undefined>(next)
   // Concluir uma etapa abre a seguinte.
@@ -114,7 +117,9 @@ function Configuration({ offer, data, save, done, onFinish }: StepProps & { data
 
       {!next && (
         <div className="flex flex-wrap items-center gap-4 rounded-xl border border-good/40 bg-good/10 p-4 text-sm md:px-5">
-          <button onClick={onFinish} className="btn btn-primary">Ir para o resumo</button><span>Tudo concluído: o resumo desta oferta está liberado.</span>
+          <p className="mr-auto min-w-0 basis-64">Tudo concluído. Vincule as campanhas para o gasto delas entrar no resumo desta oferta.</p>
+          <button onClick={() => onFinish('campanhas')} className="btn btn-primary"><Icon name="campaigns" /> Vincular campanhas</button>
+          <button onClick={() => onFinish('resumo')} className="btn">Ir para o resumo</button>
         </div>
       )}
     </div>
