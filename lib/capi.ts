@@ -119,12 +119,12 @@ export async function flushCapiQueue(limit = 100) {
 
   let sent = 0
   let failed = 0
-  for (const row of claimed.rows as any[]) {
+  const deliver = async (row: any) => {
     const error = await sendEvent(row).catch((e: any) => e?.message || 'falha')
     if (!error) {
       await db.execute({ sql: `UPDATE capi_queue SET status='sent', sent_at=datetime('now'), last_error=NULL WHERE id = ?`, args: [row.id] })
       sent++
-      continue
+      return
     }
     // Espera crescente: 2, 8, 32 e 128 minutos. Depois da quinta tentativa, desiste.
     const attempts = Number(row.attempts)
@@ -134,6 +134,9 @@ export async function flushCapiQueue(limit = 100) {
     })
     failed++
   }
+  // Dez por vez: um por um, uma fila cheia estourava o tempo da funcao.
+  const queue = [...claimed.rows]
+  await Promise.all(Array.from({ length: 10 }, async () => { for (let row; (row = queue.shift()); ) await deliver(row) }))
 
   return { sent, failed, picked: claimed.rows.length }
 }

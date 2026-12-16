@@ -31,7 +31,7 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
   })
 
   const results: any[] = []
-  for (const a of accounts.rows as any[]) {
+  const syncAccount = async (a: any) => {
     const tz = Number(a.tz_offset ?? -3)
     const now = new Date(Date.now() + tz * 3600 * 1000)
     const until = now.toISOString().slice(0, 10)
@@ -121,6 +121,9 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
       results.push({ account: a.account_id, name: a.name, error: e?.message || 'falha' })
     }
   }
+  // Tres contas por vez: mais rapido sem estourar o limite de consultas da Meta.
+  const queue = [...accounts.rows]
+  await Promise.all(Array.from({ length: 3 }, async () => { for (let a; (a = queue.shift()); ) await syncAccount(a) }))
 
   // Conta desativada com campanha rodando some do painel: avisar em vez de esconder.
   const disabled = await db.execute({

@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@libsql/client": "^0.17.2",
-    "next": "^16.2.1",
+    "next": "^16.5.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "web-push": "^4.0.0"

@@ -1,5 +1,5 @@
 import { db, initDb, linkBumps, newId } from './db'
-import { parseAdRef, splitNameId, type Utms } from './utm'
+import { dropMacros, parseAdRef, splitNameId, type Utms } from './utm'
 import { fbclidFromFbc } from './attribution'
 import type { NormalizedOrder } from './adapters'
 import { converter } from './fx'
@@ -74,6 +74,14 @@ export async function convertOrder(dashboardId: string, order: NormalizedOrder, 
 }
 
 /**
+ * Aviso atrasado ou fora de ordem nao rebaixa a venda: "aguardando pagamento" depois de paga,
+ * ou "paga" depois de reembolsada. Estorno de chargeback ("paga" depois) continua valendo.
+ */
+const STALE = `((excluded.status = 'waiting_payment' AND orders.status IN ('paid','refunded','chargedback'))
+              OR (excluded.status IN ('paid','refused') AND orders.status = 'refunded'))`
+const unlessStale = (column: string) => `${column} = CASE WHEN ${STALE} THEN orders.${column} ELSE excluded.${column} END`
+
+/**
  * Grava (ou atualiza) um pedido vindo do webhook, ja resolvendo a atribuicao.
  *
  * Ordem de resolucao das UTMs, da mais confiavel pra menos:
@@ -86,15 +94,17 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
   await initDb()
   await convertOrder(dashboardId, order, integration?.currency)
 
-  let utms: Utms = order.utms || {}
+  let utms = dropMacros(order.utms || {})
   let clickIds = order.clickIds || {}
 
-  const empty = !utms.utm_campaign && !utms.utm_content && !utms.utm_source && !splitNameId(utms.src).id
+  // So a origem ("FB") nao identifica o anuncio: a visita completa o resto.
+  const empty = !utms.utm_campaign && !utms.utm_content && !utms.utm_medium && !splitNameId(utms.sck).id && !splitNameId(utms.src).id
   const visit = await findVisit(dashboardId, order)
   const visitorId = order.visitorId ?? visit?.visitor_id ?? null
   if (empty && visit) {
     const row: any = visit
-    utms = {
+    const own = utms
+    utms = dropMacros({
       src: row.src,
       sck: row.sck,
       utm_source: row.utm_source,
@@ -102,7 +112,8 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
       utm_campaign: row.utm_campaign,
       utm_content: row.utm_content,
       utm_term: row.utm_term,
-    }
+    })
+    utms.utm_source ??= own.utm_source
     clickIds = { fbclid: row.fbclid, gclid: row.gclid, ttclid: row.ttclid }
   }
 
@@ -136,14 +147,14 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
             created_at, approved_at, refunded_at, updated_at, raw, original_currency, original_net_cents
           ) VALUES (?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?, datetime('now'), ?, ?, ?)
           ON CONFLICT (dashboard_id, platform, external_id) DO UPDATE SET
-            status = excluded.status,
-            currency = excluded.currency,
+            ${unlessStale('status')},
+            ${unlessStale('currency')},
             payment_method = COALESCE(excluded.payment_method, orders.payment_method),
-            gross_cents = excluded.gross_cents,
-            net_cents = excluded.net_cents,
-            gateway_fee_cents = excluded.gateway_fee_cents,
-            tax_cents = excluded.tax_cents,
-            cost_cents = excluded.cost_cents,
+            ${unlessStale('gross_cents')},
+            ${unlessStale('net_cents')},
+            ${unlessStale('gateway_fee_cents')},
+            ${unlessStale('tax_cents')},
+            ${unlessStale('cost_cents')},
             approved_at = COALESCE(excluded.approved_at, orders.approved_at),
             refunded_at = COALESCE(excluded.refunded_at, orders.refunded_at),
             -- so preenche atribuicao se ainda estiver vazia: o primeiro webhook
@@ -164,9 +175,9 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
             fbp          = COALESCE(orders.fbp, excluded.fbp),
             fbc          = COALESCE(orders.fbc, excluded.fbc),
             updated_at   = datetime('now'),
-            original_currency = excluded.original_currency,
-            original_net_cents = excluded.original_net_cents,
-            raw          = excluded.raw`,
+            ${unlessStale('original_currency')},
+            ${unlessStale('original_net_cents')},
+            ${unlessStale('raw')}`,
     args: [
       id, dashboardId, platform, order.externalId, order.status, order.paymentMethod ?? null, order.installments ?? null,
       order.isRecurring ? 1 : 0, order.saleType ?? 'producer',
@@ -183,7 +194,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
 
   // Pega o id real (pode ser um update de pedido que ja existia).
   const found = await db.execute({
-    sql: `SELECT id FROM orders WHERE dashboard_id = ? AND platform = ? AND external_id = ?`,
+    sql: `SELECT id, status FROM orders WHERE dashboard_id = ? AND platform = ? AND external_id = ?`,
     args: [dashboardId, platform, order.externalId],
   })
   const orderId = String((found.rows[0] as any).id)
@@ -194,8 +205,9 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
     })
   }
 
+  const stale = (found.rows[0] as any).status !== order.status
   // Tudo de uma vez: dois avisos da mesma venda ao mesmo tempo gravavam os itens em dobro.
-  await db.batch([
+  if (!stale) await db.batch([
     { sql: `DELETE FROM order_items WHERE order_id = ?`, args: [orderId] },
     ...order.items.map((item) => ({
       sql: `INSERT INTO order_items (id, order_id, dashboard_id, product_id, product_name, plan_name, quantity, price_cents, is_bump)
@@ -215,5 +227,5 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
   })
   const parentProduct = parent.rows[0] ? String((parent.rows[0] as any).product_name) : null
 
-  return { parentProduct, orderId, trafficSource: ref.trafficSource, adId, campaignId, visit: visit as MatchedVisit | null, visitorId }
+  return { stale, parentProduct, orderId, trafficSource: ref.trafficSource, adId, campaignId, visit: visit as MatchedVisit | null, visitorId }
 }

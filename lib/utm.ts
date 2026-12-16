@@ -98,6 +98,11 @@ export function parseAdRef(utms: Utms, clickIds?: { fbclid?: string | null; gcli
   }
 }
 
+/** Anuncio com a macro nao trocada ("{{campaign.name}}", "__CID__"): o valor nao diz nada. */
+export function dropMacros(utms: Utms): Utms {
+  return Object.fromEntries(Object.entries(utms).map(([k, v]) => [k, v && /\{\{.*\}\}|__[A-Z_]+__/.test(v) ? null : v])) as Utms
+}
+
 /** Le UTMs de uma querystring/URL qualquer. */
 export function utmsFromUrl(url: string): Utms & { fbclid?: string; gclid?: string; ttclid?: string } {
   let qs: URLSearchParams

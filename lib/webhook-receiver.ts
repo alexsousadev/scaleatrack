@@ -104,7 +104,7 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
   const eventTime = Math.floor(new Date(order.approvedAt || order.createdAt).getTime() / 1000)
   const tooOld = Date.now() / 1000 - eventTime > 7 * 86400
   const visit = result.visit
-  for (const p of tooOld ? [] : pixels) {
+  for (const p of tooOld || result.stale ? [] : pixels) {
     // Com a pagina de origem conhecida, a compra vai so pro pixel daquele dominio.
     if (!pixelAllowed(p, visit?.landing_url)) continue
     const sendsPending = p.send_purchase_type === 'paid_and_pending_sales'
@@ -133,7 +133,7 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
     })
   }
 
-  after(() => notifyOrder(h.dashboard_id, h.platform, order).catch((e) => console.error('Aviso:', e?.message)))
+  if (!result.stale) after(() => notifyOrder(h.dashboard_id, h.platform, order).catch((e) => console.error('Aviso:', e?.message)))
   after(() => flushCapiQueue(20).catch((e) => console.error('CAPI:', e?.message)))
 
   return NextResponse.json({ ok: true, orderId: result.orderId, trafficSource: result.trafficSource })
