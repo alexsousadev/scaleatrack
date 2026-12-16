@@ -101,7 +101,7 @@ function OfferList({ data, onCreated }: { data: OffersData; onCreated: (id: stri
           </ul>
         </section>
       )}
-      {creating !== null && <OfferForm suggestions={loose.map((p) => p.name)} initialProduct={creating} onClose={() => setCreating(null)} onSaved={(id) => onCreated(id!)} />}
+      {creating !== null && <OfferForm initialProduct={creating} onClose={() => setCreating(null)} onSaved={(id) => onCreated(id!)} />}
     </div>
   )
 }

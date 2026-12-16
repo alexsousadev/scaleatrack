@@ -35,8 +35,8 @@ export async function sendOffer(method: string, body: Record<string, unknown>) {
   return j
 }
 
-export function OfferForm({ offer, suggestions = [], initialProduct = '', onClose, onSaved, onDelete }: {
-  offer?: OfferRow; suggestions?: string[]; initialProduct?: string; onClose: () => void; onSaved: (id?: string) => Promise<void>; onDelete?: () => void
+export function OfferForm({ offer, initialProduct = '', onClose, onSaved, onDelete }: {
+  offer?: OfferRow; initialProduct?: string; onClose: () => void; onSaved: (id?: string) => Promise<void>; onDelete?: () => void
 }) {
   const { dashboardId } = usePanel()
   const [name, setName] = useState(offer?.name ?? initialProduct)
@@ -61,8 +61,7 @@ export function OfferForm({ offer, suggestions = [], initialProduct = '', onClos
   return (
     <Modal title={offer ? 'Editar oferta' : 'Nova oferta'} onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
-        <Field label="Nome da oferta" hint="Use o nome do produto na plataforma de venda. É por ele que as vendas entram nesta oferta."><input autoFocus list="offer-names" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Ex: Guía Visual de Hidroponía" className="field w-full" /></Field>
-        <datalist id="offer-names">{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
+        <Field label="Nome da oferta" hint="Use o nome do produto na plataforma de venda. É por ele que as vendas entram nesta oferta."><input autoFocus autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Ex: Guía Visual de Hidroponía" className="field w-full" /></Field>
         <Field label="Página de vendas (opcional)" hint="Liga a esta oferta o gasto das campanhas que levam para a página.">
           <input type="url" value={pageUrl} onChange={(e) => setPageUrl(e.target.value)} placeholder="https://seusite.com/oferta" className="field w-full" />
         </Field>
