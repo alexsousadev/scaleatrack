@@ -1,6 +1,6 @@
 import { ORDER_INTEGRATION_BACKFILL } from './order-integration-backfill'
-import { createClient } from '@libsql/client'
-import { randomBytes } from 'crypto'
+import { createClient, type InStatement, type ResultSet } from '@libsql/client'
+import { createHash, randomBytes } from 'crypto'
 
 const databaseUrl = process.env.TURSO_DATABASE_URL || (process.env.VERCEL ? '' : 'file:local.db')
 
@@ -12,6 +12,41 @@ export const db = createClient({
   url: databaseUrl,
   authToken: process.env.TURSO_AUTH_TOKEN,
 })
+
+/*
+ * O banco fica longe (~200 ms por viagem). Leituras pedidas no mesmo instante vao juntas numa viagem so,
+ * e as identicas sao feitas uma vez. Escritas continuam uma a uma, na hora.
+ */
+type Waiting = { stmt: { sql: string; args: any }; done: ((r: ResultSet) => void)[]; fail: ((e: unknown) => void)[] }
+const single = db.execute.bind(db) as (stmt: InStatement) => Promise<ResultSet>
+let waiting = new Map<string, Waiting>()
+
+async function flushReads() {
+  const all = [...waiting.values()]
+  waiting = new Map()
+  const alone = (w: Waiting) => single(w.stmt).then((r) => w.done.forEach((f) => f(r)), (e) => w.fail.forEach((f) => f(e)))
+  for (let i = 0; i < all.length; i += 30) {
+    const group = all.slice(i, i + 30)
+    if (group.length === 1) { void alone(group[0]); continue }
+    db.batch(group.map((w) => w.stmt), 'read').then(
+      (results) => group.forEach((w, k) => w.done.forEach((f) => f(results[k]))),
+      // Uma consulta com erro derruba o lote: refaz separado para so ela falhar.
+      () => group.forEach((w) => void alone(w)),
+    )
+  }
+}
+
+db.execute = ((input: InStatement | string, args?: any) => {
+  const stmt = typeof input === 'string' ? { sql: input, args: args ?? [] } : { sql: input.sql, args: input.args ?? [] }
+  if (!/^\s*(SELECT|WITH)\b/i.test(stmt.sql) || /\b(INSERT|UPDATE|DELETE)\s+(INTO|OR|FROM|\w+\s+SET)\b/i.test(stmt.sql)) return single(stmt)
+  return new Promise<ResultSet>((done, fail) => {
+    if (!waiting.size) setImmediate(flushReads)
+    const key = JSON.stringify([stmt.sql, stmt.args], (_, v) => (typeof v === 'bigint' ? `${v}n` : v))
+    const same = waiting.get(key)
+    if (same) { same.done.push(done); same.fail.push(fail) }
+    else waiting.set(key, { stmt, done: [done], fail: [fail] })
+  })
+}) as typeof db.execute
 
 /** Id curto no mesmo formato que os gateways costumam aceitar em querystring. */
 export function newId() {
@@ -288,6 +323,91 @@ const SCHEMA = [
     sent_at      TEXT
   )`,
   `CREATE INDEX IF NOT EXISTS idx_capi_status ON capi_queue (status, created_at)`,
+
+  /* ---------- Ofertas: produto(s) + pagina + pixel proprio ---------- */
+  `CREATE TABLE IF NOT EXISTS offers (
+    id                TEXT PRIMARY KEY,
+    dashboard_id      TEXT NOT NULL,
+    name              TEXT NOT NULL,
+    products          TEXT NOT NULL DEFAULT '[]',  -- nomes como chegam no webhook
+    page_url          TEXT,                        -- liga as campanhas que levam a esta pagina
+    checkout_platform TEXT,
+    checkout_links    TEXT NOT NULL DEFAULT '[]',
+    done_steps        TEXT NOT NULL DEFAULT '[]',
+    created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_offers_dash ON offers (dashboard_id)`,
+  /* Campanhas montadas no painel. status: template|draft|partial|publishing|done. result guarda o que ja foi criado na Meta. */
+  `CREATE TABLE IF NOT EXISTS launches (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'draft',
+    config       TEXT NOT NULL,
+    result       TEXT NOT NULL DEFAULT '{}',
+    updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_launches_dash ON launches (dashboard_id, updated_at)`,
+  /* Vinculo feito a mao. Campanha vale mais que conta; os dois valem mais que o automatico. */
+  `CREATE TABLE IF NOT EXISTS offer_links (
+    dashboard_id TEXT NOT NULL,
+    object_id    TEXT NOT NULL,
+    level        TEXT NOT NULL,             -- account|campaign
+    offer_id     TEXT NOT NULL,
+    PRIMARY KEY (dashboard_id, object_id)
+  )`,
+  /* Gasto por hora (fuso da conta de anuncio), ja na moeda da operacao. */
+  `CREATE TABLE IF NOT EXISTS ad_hourly (
+    dashboard_id TEXT NOT NULL,
+    account_id   TEXT NOT NULL,
+    campaign_id  TEXT NOT NULL,
+    date         TEXT NOT NULL,
+    hour         INTEGER NOT NULL,
+    spend_cents  INTEGER NOT NULL,
+    PRIMARY KEY (dashboard_id, campaign_id, date, hour)
+  )`,
+  /* Imagem e texto do anuncio. O link da Meta vence em poucos dias: expires_at manda renovar. */
+  `CREATE TABLE IF NOT EXISTS ad_media (
+    dashboard_id TEXT NOT NULL,
+    ad_id        TEXT NOT NULL,
+    creative_id  TEXT,
+    kind         TEXT,                      -- video|image
+    media_key    TEXT,                      -- mesmo video ou imagem em anuncios diferentes
+    image        TEXT,
+    title        TEXT,
+    body         TEXT,
+    expires_at   INTEGER NOT NULL,
+    PRIMARY KEY (dashboard_id, ad_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS fx_rates (
+    base  TEXT NOT NULL,
+    quote TEXT NOT NULL,
+    date  TEXT NOT NULL,
+    rate  REAL NOT NULL,
+    PRIMARY KEY (base, quote, date)
+  )`,
+
+  /* ---------- Avisos ---------- */
+  `CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS notifications (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    dashboard_id TEXT NOT NULL,
+    dedupe_key   TEXT NOT NULL,
+    kind         TEXT NOT NULL,             -- sale|pending|refund|summary
+    title        TEXT NOT NULL,
+    body         TEXT NOT NULL DEFAULT '',
+    silent       INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (dashboard_id, dedupe_key)
+  )`,
+  `CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint     TEXT PRIMARY KEY,
+    subscription TEXT NOT NULL,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
 ]
 
 let ready: Promise<void> | null = null
@@ -299,9 +419,28 @@ async function addColumn(table: string, column: string, type: string) {
   })
 }
 
-export function initDb() {
-  if (!ready) {
-    ready = (async () => {
+/**
+ * A Hotmart manda cada order bump como um pedido separado e marca is_order_bump nos dois lados.
+ * So o bump traz o codigo do pedido principal: e ele que diz quem e quem.
+ */
+export async function linkBumps(dashboardId?: string, createdAt?: string) {
+  const parentCode = `CASE WHEN json_valid(orders.raw) THEN json_extract(orders.raw, '$.data.purchase.order_bump.parent_purchase_transaction') END`
+  if (!dashboardId) {
+    // Vendas gravadas antes desta regra tinham o produto principal marcado como bump.
+    await db.execute(`UPDATE order_items SET is_bump = 0 WHERE is_bump = 1 AND order_id IN (
+      SELECT id FROM orders WHERE ${parentCode} IS NULL
+        AND CASE WHEN json_valid(orders.raw) THEN json_extract(orders.raw, '$.data.purchase.order_bump.is_order_bump') END = 1)`)
+  }
+  await db.execute({
+    sql: `UPDATE orders SET parent_id = (
+            SELECT p.id FROM orders p WHERE p.dashboard_id = orders.dashboard_id AND p.platform = orders.platform AND p.external_id = ${parentCode})
+          WHERE parent_id IS NULL AND ${parentCode} IS NOT NULL
+            ${dashboardId ? `AND dashboard_id = ? AND created_at BETWEEN strftime('%Y-%m-%dT%H:%M:%fZ', ?, '-1 day') AND strftime('%Y-%m-%dT%H:%M:%fZ', ?, '+1 day')` : ''}`,
+    args: dashboardId ? [dashboardId, createdAt!, createdAt!] : [],
+  })
+}
+
+async function migrate() {
       try {
         await db.batch(SCHEMA.map((sql) => ({ sql, args: [] })), 'write')
       } catch {
@@ -317,6 +456,7 @@ export function initDb() {
       // Lance (bid) e estrategia - usados na coluna "Lance" da aba Anuncios.
       await addColumn('ad_objects', 'bid_amount_cents', 'INTEGER')
       await addColumn('ad_objects', 'bid_strategy', 'TEXT')
+      await addColumn('ad_objects', 'decision', 'TEXT')
       // Actions da Meta: landing_page_view (Visitas) e initiate_checkout (IC).
       await addColumn('ad_insights', 'landing_page_views', 'INTEGER NOT NULL DEFAULT 0')
       await addColumn('ad_insights', 'initiate_checkouts', 'INTEGER NOT NULL DEFAULT 0')
@@ -327,9 +467,62 @@ export function initDb() {
       await addColumn('ad_accounts', 'spend_cap_cents', 'INTEGER')
       await addColumn('ad_accounts', 'amount_spent_cents', 'INTEGER')
       await addColumn('ad_accounts', 'billing_threshold_cents', 'INTEGER DEFAULT 0')
+      // Ultimo gasto sincronizado com sucesso: permite recuperar dias perdidos se o sync ficar parado.
+      await addColumn('ad_accounts', 'insights_synced_at', 'TEXT')
+      /* Moeda em que o gasto desta conta foi gravado. */
+      await addColumn('ad_accounts', 'spend_currency', 'TEXT')
+      /* Versao dos dados de gasto: ao subir, a conta busca os 90 dias de novo uma vez. */
+      await addColumn('ad_accounts', 'insights_version', 'INTEGER NOT NULL DEFAULT 0')
+      await addColumn('ad_insights', 'video_3s', 'INTEGER NOT NULL DEFAULT 0')
+      await addColumn('ad_insights', 'thruplays', 'INTEGER NOT NULL DEFAULT 0')
+      await addColumn('ad_objects', 'url_tags', 'TEXT')
+      // Pagina de destino (dominio + caminho): liga campanhas novas a oferta das outras com a mesma pagina.
+      await addColumn('ad_objects', 'landing', 'TEXT')
+      await addColumn('ad_objects', 'creative_id', 'TEXT')
+      await addColumn('pixels', 'send_page_view', 'INTEGER NOT NULL DEFAULT 1')
+      // 1 = o t.js instala e dispara o pixel no navegador com o mesmo event_id do servidor.
+      await addColumn('pixels', 'browser_pixel', 'INTEGER NOT NULL DEFAULT 1')
+      // Nulo = pixel geral da operacao / pagina sem oferta.
+      await addColumn('pixels', 'offer_id', 'TEXT')
+      await addColumn('visits', 'offer_id', 'TEXT')
+      await addColumn('events', 'offer_id', 'TEXT')
+      await addColumn('capi_queue', 'event_id', 'TEXT')
+      await addColumn('capi_queue', 'next_attempt_at', 'TEXT')
+      // A Meta so deduplica por 48h; a Hotmart reenvia a mesma venda dias depois (COMPLETE).
+      await db.execute(`CREATE UNIQUE INDEX IF NOT EXISTS idx_capi_event ON capi_queue (pixel_id, event_name, event_id)`)
+      await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_dash_date ON visits (dashboard_id, created_at)`)
+      await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_fbclid ON visits (dashboard_id, fbclid)`)
+      await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_fbp ON visits (dashboard_id, fbp)`)
+      await addColumn('dashboards', 'color', 'TEXT')
+      await addColumn('dashboards', 'is_default', 'INTEGER NOT NULL DEFAULT 0')
       await addColumn('orders', 'integration_id', 'TEXT')
+      /* Valores do pedido ficam na moeda da operacao; aqui, o que a plataforma pagou antes da conversao. */
+      await addColumn('orders', 'original_currency', 'TEXT')
+      await addColumn('orders', 'original_net_cents', 'INTEGER')
+      /* Pedido principal de um order bump. */
+      await addColumn('orders', 'parent_id', 'TEXT')
+      /* Moeda da conexao quando a plataforma nao informa. NULL = real. */
+      await addColumn('api_tokens', 'currency', 'TEXT')
+      await addColumn('webhooks', 'currency', 'TEXT')
       await addColumn('orders', 'integration_name', 'TEXT')
-      await db.execute(ORDER_INTEGRATION_BACKFILL)
+}
+
+/**
+ * Conferir tabela por tabela custa dezenas de viagens ao banco. Depois da primeira vez, a marca desta versao
+ * do esquema resolve com uma so. Mudou SCHEMA ou migrate(), a marca muda e tudo roda de novo.
+ */
+export function initDb() {
+  if (!ready) {
+    ready = (async () => {
+      const mark = `schema:${createHash('md5').update(SCHEMA.join() + migrate.toString()).digest('hex')}`
+      const current = await db.execute({ sql: `SELECT 1 FROM settings WHERE key = ?`, args: [mark] }).catch(() => null)
+      if (!current?.rows.length) {
+        await migrate()
+        // As marcas antigas ficam: painel local e publicado podem estar em versoes diferentes.
+        await db.execute({ sql: `INSERT OR REPLACE INTO settings (key, value) VALUES (?, datetime('now'))`, args: [mark] })
+      }
+      // Manutencao de vendas antigas: nenhuma tela precisa esperar por ela.
+      void linkBumps().then(() => db.execute(ORDER_INTEGRATION_BACKFILL)).catch((e) => console.error('Manutencao das vendas:', e?.message))
     })().catch((e) => {
       ready = null
       throw e

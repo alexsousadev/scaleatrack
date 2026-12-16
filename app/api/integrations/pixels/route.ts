@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
-    const pixels = await db.execute({ sql: `SELECT * FROM pixels WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] })
+    const pixels = await db.execute({ sql: `SELECT * FROM pixels WHERE dashboard_id = ? AND offer_id IS NULL ORDER BY created_at DESC`, args: [dashboardId] })
     const out = []
     for (const p of pixels.rows as any[]) {
       const t = await db.execute({
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
   try {
     const b = await req.json()
     await initDb()
-    const existing = await db.execute({ sql: `SELECT COUNT(*) AS total FROM pixels WHERE dashboard_id = ?`, args: [b.dashboardId] })
+    const existing = await db.execute({ sql: `SELECT COUNT(*) AS total FROM pixels WHERE dashboard_id = ? AND offer_id IS NULL`, args: [b.dashboardId] })
     if (Number((existing.rows[0] as any)?.total || 0) >= 5) {
       return NextResponse.json({ error: 'limite de 5 pixels atingido' }, { status: 400 })
     }
@@ -38,15 +38,15 @@ export async function POST(req: NextRequest) {
     await db.execute({
       sql: `INSERT INTO pixels (id, dashboard_id, name, type, send_purchase_type, send_value_type, send_ip_rule,
                                 send_initiate_checkout, ic_detection_type, ic_detection_value,
-                                send_lead, lead_detection_value, send_add_to_cart, atc_detection_type, atc_detection_value, allowed_domain)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                                send_lead, lead_detection_value, send_add_to_cart, atc_detection_type, atc_detection_value, allowed_domain, send_page_view, browser_pixel)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       args: [
         id, b.dashboardId, b.name || 'Pixel', b.type || 'Meta',
         b.sendPurchaseType || 'paid_sales_only', b.sendValueType || 'commission', b.sendIpRule || 'ipv6_fallback_ipv4',
         b.sendInitiateCheckout ? 1 : 0, b.icDetectionType ?? null, b.icDetectionValue ?? null,
         b.sendLead ? 1 : 0, b.leadDetectionValue ?? null,
         b.sendAddToCart ? 1 : 0, b.atcDetectionType ?? null, b.atcDetectionValue ?? null,
-        b.allowedDomain ?? null,
+        b.allowedDomain ?? null, b.sendPageView === false ? 0 : 1, b.browserPixel === false ? 0 : 1,
       ],
     })
     for (const t of b.targets || []) {
@@ -79,7 +79,7 @@ export async function PATCH(req: NextRequest) {
                 send_initiate_checkout = ?, ic_detection_type = ?, ic_detection_value = ?,
                 send_lead = ?, lead_detection_value = ?,
                 send_add_to_cart = ?, atc_detection_type = ?, atc_detection_value = ?,
-                allowed_domain = ?
+                allowed_domain = ?, send_page_view = ?, browser_pixel = ?
             WHERE id = ?`,
       args: [
         b.name || 'Pixel',
@@ -89,7 +89,7 @@ export async function PATCH(req: NextRequest) {
         b.sendInitiateCheckout ? 1 : 0, b.icDetectionType ?? null, b.icDetectionValue ?? null,
         b.sendLead ? 1 : 0, b.leadDetectionValue ?? null,
         b.sendAddToCart ? 1 : 0, b.atcDetectionType ?? null, b.atcDetectionValue ?? null,
-        b.allowedDomain ?? null,
+        b.allowedDomain ?? null, b.sendPageView === false ? 0 : 1, b.browserPixel === false ? 0 : 1,
         b.id,
       ],
     })

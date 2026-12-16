@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
+import Icon from './icons'
 import { money, pct } from './ui'
 import { metricClass, metricValue, BAND_CLASSES, BAND_LABELS, METRIC_RULES, type MetricFilter } from '../../lib/metric-thresholds'
 
@@ -10,8 +11,8 @@ export default function MetricGuide({ onApply, current, currency = 'BRL' }: { on
   const [band, setBand] = useState<MetricFilter['band']>('')
   const [applied, setApplied] = useState(false)
   return (
-    <details className="rounded-xl border border-line bg-panel">
-      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">Métricas: ideal x ruim{applied ? ' · Filtro aplicado' : ''}</summary>
+    <details className="card group">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">Métricas: ideal x ruim{applied ? ' · Filtro aplicado' : ''}<Icon name="chevron" className="ml-auto h-4 w-4 text-muted transition-transform group-open:rotate-180" /></summary>
       <div className="space-y-4 px-4 pb-4">
         <p className="text-xs text-muted">Limites fixos para o período selecionado. Sem dados suficientes, a métrica fica neutra.</p>
         <div className="overflow-x-auto">
@@ -21,12 +22,12 @@ export default function MetricGuide({ onApply, current, currency = 'BRL' }: { on
           </table>
         </div>
         {onApply ? <form onSubmit={(e) => { e.preventDefault(); onApply({ metric, band }); setApplied(Boolean(band)) }} className="flex flex-wrap items-end gap-3">
-          <label className="space-y-1 text-xs"><span className="block text-muted">Métrica</span><select value={metric} onChange={(e) => setMetric(e.target.value as MetricFilter['metric'])} className="rounded-lg border border-line bg-ink px-3 py-2"><option value="">Qualquer métrica</option>{METRIC_RULES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select></label>
-          <label className="space-y-1 text-xs"><span className="block text-muted">Faixa</span><select value={band} onChange={(e) => setBand(e.target.value as MetricFilter['band'])} className="rounded-lg border border-line bg-ink px-3 py-2"><option value="">Todas as faixas</option>{Object.entries(BAND_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-          <button className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white">Aplicar filtros</button>
-          <button type="button" onClick={() => { setMetric(''); setBand(''); setApplied(false); onApply({ metric: '', band: '' }) }} className="rounded-lg border border-line px-4 py-2 text-xs">Limpar filtro de métricas</button>
+          <label className="space-y-1 text-xs"><span className="block text-muted">Métrica</span><select value={metric} onChange={(e) => setMetric(e.target.value as MetricFilter['metric'])} className="field"><option value="">Qualquer métrica</option>{METRIC_RULES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select></label>
+          <label className="space-y-1 text-xs"><span className="block text-muted">Faixa</span><select value={band} onChange={(e) => setBand(e.target.value as MetricFilter['band'])} className="field"><option value="">Todas as faixas</option>{Object.entries(BAND_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+          <button className="btn btn-primary">Aplicar filtros</button>
+          <button type="button" onClick={() => { setMetric(''); setBand(''); setApplied(false); onApply({ metric: '', band: '' }) }} className="btn">Limpar filtro de métricas</button>
           <p className="w-full text-xs text-muted">“Qualquer métrica” inclui a linha se ao menos uma métrica estiver na faixa escolhida. Os outros filtros continuam ativos.</p>
-        </form> : <Link href="/anuncios" className="inline-block rounded-lg border border-line px-4 py-2 text-xs hover:border-brand">Filtrar campanhas por estas métricas</Link>}
+        </form> : <Link href="/anuncios" className="btn">Filtrar campanhas por estas métricas</Link>}
       </div>
     </details>
   )

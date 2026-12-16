@@ -1,4 +1,4 @@
-import { NormalizedOrder, OrderStatus, extractUtms, mapStatus, pick, toCents, toIso } from './base'
+import { NormalizedOrder, OrderStatus, currencyIn, extractUtms, mapStatus, pick, toCents, toIso } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
   PURCHASE_APPROVED: 'paid',
@@ -66,7 +66,7 @@ export function normalizeCakto(payload: any): NormalizedOrder | null {
     customerCountry: pick(data, ['customer.country']) ?? null,
     customerIp: pick(data, ['customer.ip', 'ip']) ?? null,
 
-    currency: 'BRL',
+    currency: currencyIn(payload, pick(data, ['amount', 'baseAmount', 'total', 'offer.price'])),
     grossCents: gross,
     netCents: net,
 

@@ -1,66 +1,52 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { usePanel } from '../../components/ui'
+import Icon, { type IconName } from '../../components/icons'
+import { Field, Loading, Modal, Switch, usePanel } from '../../components/ui'
 
 const URL_TEMPLATE =
   'utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}&utm_term={{placement}}'
 
-const TABS = [
-  ['facebook', 'Facebook Ads'],
-  ['pixels', 'Pixel de Rastreio'],
-  ['utms', 'UTMs'],
-  ['webhook-api', 'Webhook API'],
-  ['app', 'Baixe nosso App'],
-  ['duvidas', 'Duvidas'],
-] as const
-
-type TabId = (typeof TABS)[number][0]
+const TABS: readonly (readonly [string, string, IconName])[] = [
+  ['vendas', 'Plataformas de venda', 'cart'],
+  ['meta', 'Meta Ads', 'campaigns'],
+  ['pixels', 'Pixel geral', 'code'],
+  ['utms', 'UTMs', 'utms'],
+  ['ajuda', 'Ajuda', 'help'],
+]
 
 export default function IntegracoesPage() {
   const { dashboardId } = usePanel()
-  const [tab, setTab] = useState<TabId>('facebook')
+  const [tab, setTab] = useState('vendas')
 
-  if (!dashboardId) return <p className="text-muted">Carregando...</p>
+  if (!dashboardId) return <Loading rows={3} />
 
   return (
-    <div className="space-y-7">
-      <div>
-        <h1 className="text-2xl font-bold">Integracoes</h1>
-        <p className="text-muted text-sm mt-2">Conecte suas contas de anuncios e configure o rastreamento</p>
-      </div>
-
-      <div className="border-b border-line flex gap-8 overflow-x-auto">
-        {TABS.map(([id, label]) => (
-          <button
-            key={id}
-            onClick={() => setTab(id)}
-            className={`shrink-0 px-5 py-4 text-sm border-b-2 ${tab === id ? 'border-brand text-brand' : 'border-transparent text-muted hover:text-white'}`}
-          >
-            {label}
-          </button>
+    <div className="space-y-5">
+      <div className="segmented" role="tablist" aria-label="Integrações">
+        {TABS.map(([id, label, icon]) => (
+          <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className="segment"><Icon name={icon} /> {label}</button>
         ))}
       </div>
 
-      {tab === 'facebook' && <FacebookTab dashboardId={dashboardId} />}
+      {tab === 'vendas' && <SalesTab dashboardId={dashboardId} />}
+      {tab === 'meta' && <MetaTab dashboardId={dashboardId} />}
       {tab === 'pixels' && <PixelsTab dashboardId={dashboardId} />}
       {tab === 'utms' && <UtmsTab />}
-      {tab === 'webhook-api' && <WebhookApiTab dashboardId={dashboardId} />}
-      {tab === 'app' && <AppTab />}
-      {tab === 'duvidas' && <FaqTab />}
+      {tab === 'ajuda' && <HelpTab />}
     </div>
   )
 }
 
 function Panel({ title, actions, children, footer }: { title: string; actions?: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
-    <section className="rounded-lg border border-line bg-[#151244] overflow-hidden">
-      <div className="flex items-center justify-between gap-3 px-6 py-5 border-b border-line">
-        <h2 className="font-semibold">{title}</h2>
+    <section className="card overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-5 border-b border-line">
+        <h2 className="text-sm font-semibold">{title}</h2>
         {actions}
       </div>
       {children}
-      {footer && <div className="border-t border-line px-6 py-4 text-xs text-muted">{footer}</div>}
+      {footer && <div className="border-t border-line px-4 md:px-4 py-2.5 text-xs text-muted">{footer}</div>}
     </section>
   )
 }
@@ -74,7 +60,7 @@ function CopyButton({ text, label = 'Copiar' }: { text: string; label?: string }
         setDone(true)
         setTimeout(() => setDone(false), 1400)
       }}
-      className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold hover:border-brand"
+      className="btn"
     >
       {done ? 'Copiado' : label}
     </button>
@@ -82,20 +68,22 @@ function CopyButton({ text, label = 'Copiar' }: { text: string; label?: string }
 }
 
 function Badge({ children, muted }: { children: React.ReactNode; muted?: boolean }) {
-  return <span className={`rounded-full px-3 py-1 text-xs font-semibold ${muted ? 'bg-ink text-muted border border-line' : 'bg-brand text-white'}`}>{children}</span>
+  return <span className={`tag ${muted ? 'bg-panel-2 text-muted' : 'bg-good/15 text-good'}`}>{children}</span>
 }
 
-function FacebookTab({ dashboardId }: { dashboardId: string }) {
+function MetaTab({ dashboardId }: { dashboardId: string }) {
   const [accounts, setAccounts] = useState<any[]>([])
   const [token, setToken] = useState('')
   const [name, setName] = useState('')
   const [modal, setModal] = useState(false)
   const [msg, setMsg] = useState('')
+  const [toggleError, setToggleError] = useState('')
+  const [loaded, setLoaded] = useState(false)
 
   const load = () =>
     fetch(`/api/integrations/accounts?dashboardId=${dashboardId}`)
       .then((r) => r.json())
-      .then((j) => setAccounts(j.accounts || []))
+      .then((j) => { setAccounts(j.accounts || []); setLoaded(true) })
 
   useEffect(() => {
     load()
@@ -129,97 +117,81 @@ function FacebookTab({ dashboardId }: { dashboardId: string }) {
   }
 
   async function toggle(id: string, enabled: boolean) {
-    await fetch('/api/integrations/accounts', {
+    setToggleError('')
+    setAccounts((list) => list.map((a) => (a.id === id ? { ...a, enabled: enabled ? 1 : 0 } : a)))
+    const res = await fetch('/api/integrations/accounts', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, enabled }),
-    })
+    }).catch(() => null)
+    if (!res?.ok) setToggleError('Não foi possível salvar a mudança. Tente novamente.')
     load()
   }
 
+  if (!loaded) return <Loading rows={4} />
+
   const active = accounts.filter((a) => a.enabled).length
   const metaActive = (status: unknown) => Number(status) === 1 || status == null
+  const groups = new Map<string, any[]>()
+  for (const a of accounts) {
+    const key = a.profile_name || 'Perfil Meta Ads'
+    groups.set(key, [...(groups.get(key) ?? []), a])
+  }
 
   return (
-    <div className="space-y-6">
-      <Panel
-        title="Perfil Conectado"
-        actions={
-          <div className="flex gap-2">
-            <button className="rounded-md border border-[#ff2b62] bg-[#ff0044]/20 px-3 py-1.5 text-xs font-semibold text-white">Tutorial</button>
-            <button onClick={() => setModal(true)} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold hover:border-brand">+ Adicionar Facebook</button>
-            <button onClick={load} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold hover:border-brand">Reconectar</button>
+    <div>
+      <section className="card p-4 md:p-5">
+        <div className="flex flex-wrap items-center gap-3">
+          <Tile className="bg-brand/15 text-brand"><Icon name="campaigns" className="h-5 w-5" /></Tile>
+          <div className="mr-auto min-w-0">
+            <h2 className="font-semibold">Meta Ads</h2>
+            <p className="text-sm text-muted">{accounts.length ? `${active} de ${accounts.length} contas de anúncio sincronizando` : 'Conecte um perfil para importar as contas de anúncio'}</p>
           </div>
-        }
-      >
-        <div className="flex items-center gap-4 px-6 py-8">
-          <div className="grid h-10 w-10 place-items-center rounded-full bg-brand font-bold">A</div>
-          <div>
-            <div className="font-semibold">Perfil Meta Ads</div>
-            <div className="text-xs text-muted">
-              {accounts.length} conta(s) de anuncio importada(s)
-              {accounts.some((a) => a.business_name) ? ` - ${new Set(accounts.map((a) => a.business_id).filter(Boolean)).size} BM(s)` : ''}
-            </div>
-          </div>
-          <div className="ml-auto flex items-center gap-3">
-            <Badge>{accounts.length ? 'Conectado' : 'Aguardando'}</Badge>
-            <button onClick={() => setModal(true)} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold text-bad hover:border-bad">Desconectar</button>
-          </div>
+          <button onClick={() => { setMsg(''); setModal(true) }} className={`btn ${accounts.length ? '' : 'btn-primary'}`}><Icon name="plus" /> {accounts.length ? 'Conectar ou trocar token' : 'Conectar'}</button>
         </div>
-      </Panel>
+        {toggleError && <p role="alert" className="mt-4 text-sm text-bad">{toggleError}</p>}
 
-      <Panel title={`Contas de Anuncio (${accounts.length})`} footer={`${active} conta(s) ativa(s) neste dashboard de ${accounts.length} disponiveis`}>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] text-sm">
-            <thead>
-              <tr className="text-left text-[11px] uppercase text-muted">
-                <th className="px-5 py-4">Conta</th>
-                <th className="px-5 py-4">ID</th>
-                <th className="px-5 py-4">BM</th>
-                <th className="px-5 py-4">Moeda</th>
-                <th className="px-5 py-4">Status Meta</th>
-                <th className="px-5 py-4">Sincronizacao</th>
-                <th className="px-5 py-4">Acoes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {accounts.length === 0 && (
-                <tr><td colSpan={7} className="px-5 py-10 text-center text-muted">Nenhuma conta importada.</td></tr>
-              )}
-              {accounts.map((a) => (
-                <tr key={a.id} className="border-t border-line">
-                  <td className="px-5 py-4 font-semibold">{a.name || a.account_id}</td>
-                  <td className="px-5 py-4 font-mono text-xs">{a.account_id}</td>
-                  <td className="px-5 py-4">{a.business_name || a.profile_name || '-'}</td>
-                  <td className="px-5 py-4">{a.currency}</td>
-                  <td className="px-5 py-4"><Badge muted={!metaActive(a.account_status)}>{metaActive(a.account_status) ? 'Ativa' : `Status ${a.account_status}`}</Badge></td>
-                  <td className="px-5 py-4"><Badge muted={!a.enabled}>{a.enabled ? '• Ativa' : 'o Inativa'}</Badge></td>
-                  <td className="px-5 py-4">
-                    <button onClick={() => toggle(a.id, !a.enabled)} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold hover:border-brand">
-                      {a.enabled ? 'Desativar' : 'Ativar'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
+        {[...groups].map(([profile, list]) => (
+          <div key={profile} className="mt-6">
+            <div className="mb-3 flex flex-wrap items-baseline gap-x-3">
+              <h3 className="text-sm font-semibold">{profile}</h3>
+              <span className="text-xs text-muted">{list.filter((a) => a.enabled).length} de {list.length} ligadas</span>
+            </div>
+            <ul className="space-y-2">
+              {list.map((a) => {
+                const campaigns = Number(a.active_campaigns || 0)
+                return (
+                  <li key={a.id} className={`flex items-center gap-3 rounded-lg border px-3 py-3 transition-colors md:px-4 ${a.enabled ? 'border-brand/50 bg-brand/10' : 'border-line'}`}>
+                    <Switch checked={!!a.enabled} onChange={(v) => toggle(a.id, v)} label={`Sincronizar ${a.name || a.account_id}`} />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium" title={a.name}>{a.name || a.account_id}</div>
+                      <div className="truncate text-xs text-muted">act_{a.account_id} · {a.currency}{a.business_name ? ` · ${a.business_name}` : ''}</div>
+                    </div>
+                    {!metaActive(a.account_status) && <span className="tag bg-warn/15 text-warn">Restrita na Meta</span>}
+                    {campaigns > 0 && <span className={`hidden shrink-0 text-sm sm:block ${a.enabled ? '' : 'text-warn'}`}>{campaigns} {campaigns === 1 ? 'campanha ativa' : 'campanhas ativas'}</span>}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ))}
+        {accounts.length > 0 && <p className="mt-4 text-xs text-muted">Ao ligar uma conta, use Atualizar no topo da página para buscar as campanhas e os gastos dela.</p>}
+      </section>
 
       {modal && (
-        <Modal title="Conectar Facebook Ads" onClose={() => setModal(false)}>
-          <Field label="NOME DO PERFIL">
+        <Modal title="Conectar Meta Ads" onClose={() => setModal(false)}>
+          <Field label="Nome do perfil">
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex: Alexandre Sousa"
-                   className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm" />
+                   className="field w-full" />
           </Field>
-          <Field label="ACCESS TOKEN META">
+          <Field label="Token de acesso da Meta">
             <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="EAAxxxxxxxx..."
-                   className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm" type="password" />
+                   className="field w-full" type="password" />
           </Field>
           {msg && <p className="text-xs text-muted">{msg}</p>}
           <div className="flex justify-end gap-2">
-            <button onClick={() => setModal(false)} className="rounded-md border border-line px-5 py-2 text-sm">Cancelar</button>
-            <button onClick={connect} className="rounded-md bg-brand px-5 py-2 text-sm font-semibold text-white">Importar contas</button>
+            <button onClick={() => setModal(false)} className="btn">Cancelar</button>
+            <button onClick={connect} className="btn btn-primary">Importar contas</button>
           </div>
         </Modal>
       )}
@@ -251,6 +223,8 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
     atcDetectionType: 'button_text_match',
     atcDetectionValue: '',
     allowedDomain: '',
+    sendPageView: true,
+    browserPixel: true,
   }
   const [form, setForm] = useState(emptyForm)
 
@@ -290,6 +264,8 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
       atcDetectionType: pixel.atc_detection_type || 'button_text_match',
       atcDetectionValue: pixel.atc_detection_value || '',
       allowedDomain: pixel.allowed_domain || '',
+      sendPageView: pixel.send_page_view !== 0,
+      browserPixel: pixel.browser_pixel !== 0,
     })
     setMsg('')
     setModalOpen(true)
@@ -316,11 +292,13 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
         atcDetectionType: form.atcDetectionType,
         atcDetectionValue: form.atcDetectionValue || null,
         allowedDomain: form.allowedDomain || null,
+        sendPageView: form.sendPageView,
+        browserPixel: form.browserPixel,
         targets: [{ id: editing?.targets?.[0]?.id, platformPixelId: form.platformPixelId, name: form.name, capiToken: form.capiToken || null, testCode: form.testCode || null }],
       }),
     })
     const j = await res.json()
-    if (!res.ok || j.error) return setMsg(j.error || 'nao foi possivel salvar')
+    if (!res.ok || j.error) return setMsg(j.error || 'Não foi possível salvar')
     setModalOpen(false)
     await load()
   }
@@ -338,11 +316,11 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
   return (
     <div>
       <Panel
-        title={`Pixels de Rastreio (${pixels.length}/5)`}
-        actions={<div className="flex gap-2"><button className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">Tutorial</button><button onClick={openNew} className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white">+ Novo Pixel</button></div>}
+        title={`Pixels gerais (${pixels.length}/5)`}
+        actions={<div className="flex gap-2"><button onClick={openNew} className="btn btn-primary">Novo pixel</button></div>}
       >
         {pixels.length === 0 ? (
-          <div className="px-6 py-12 text-center text-muted">Nenhum pixel cadastrado ainda.</div>
+          <div className="px-4 md:px-5 py-12 text-center text-muted">Nenhum pixel geral. Ele vale para páginas sem oferta; para cada oferta, cadastre o pixel em Ofertas.</div>
         ) : (
           <div className="divide-y divide-line">
             {pixels.map((p) => (
@@ -361,24 +339,24 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
       </Panel>
 
       {modalOpen && (
-        <Modal title={editing ? 'Editar Pixel de Rastreio' : 'Novo Pixel de Rastreio'} onClose={() => setModalOpen(false)}>
-          <Field label="NOME DO PIXEL"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm" placeholder="Ex: Pixel Produto X" /></Field>
-          <Field label="PIXEL ID *" hint="Gerenciador de Eventos -> Fontes de Dados -> ID do Pixel"><input value={form.platformPixelId} onChange={(e) => setForm({ ...form, platformPixelId: e.target.value })} className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm" placeholder="Ex: 123456789012345" /></Field>
-          <Field label="TOKEN CAPI" hint="Gerenciador de Eventos -> Configuracoes -> Gerar Token de Acesso"><input value={form.capiToken} onChange={(e) => setForm({ ...form, capiToken: e.target.value })} className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm" placeholder={editing ? 'Deixe vazio para manter o token atual' : 'EAAxxxxxxxx...'} type="password" /></Field>
-          <div className="grid grid-cols-[1fr_.95fr] gap-3">
-            <Field label="REGRA DE DETECCAO IC">
+        <Modal title={editing ? 'Editar Pixel de Rastreio' : 'Novo pixel de rastreio'} onClose={() => setModalOpen(false)}>
+          <Field label="Nome do pixel"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="field w-full" placeholder="Ex: Pixel Produto X" /></Field>
+          <Field label="ID do pixel" hint="Gerenciador de Eventos -> Fontes de Dados -> ID do Pixel"><input value={form.platformPixelId} onChange={(e) => setForm({ ...form, platformPixelId: e.target.value })} className="field w-full" placeholder="Ex: 123456789012345" /></Field>
+          <Field label="Token da API de Conversões" hint="Gerenciador de Eventos -> Configurações -> Gerar Token de Acesso"><input value={form.capiToken} onChange={(e) => setForm({ ...form, capiToken: e.target.value })} className="field w-full" placeholder={editing ? 'Deixe vazio para manter o token atual' : 'EAAxxxxxxxx...'} type="password" /></Field>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Field label="Como detectar o checkout">
               <select
                 value={form.icDetectionType}
                 onChange={(e) => setForm({ ...form, icDetectionType: e.target.value, sendInitiateCheckout: true })}
-                className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm"
+                className="field w-full"
               >
-                <option value="button_url_match">Contem URL</option>
-                <option value="button_text_match">Contem texto</option>
+                <option value="button_url_match">Contém URL</option>
+                <option value="button_text_match">Contém texto</option>
                 <option value="button_css_match">Seletor CSS</option>
               </select>
             </Field>
 
-            <Field label="VALOR DA REGRA" hint="Selecione um gateway ou escolha Outro para digitar.">
+            <Field label="Valor da regra" hint="Selecione um gateway ou escolha Outro para digitar.">
               {form.icDetectionType === 'button_url_match' ? (
                 <div className="space-y-2">
                   <select
@@ -397,7 +375,7 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
                         setForm({ ...form, icDetectionValue: val, sendInitiateCheckout: true })
                       }
                     }}
-                    className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm"
+                    className="field w-full"
                   >
                     <option value="pay.hotmart.com">Hotmart (pay.hotmart.com)</option>
                     <option value="checkout.wiapay.com.br">Wiapay (wiapay)</option>
@@ -413,7 +391,7 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
                     <input
                       value={form.icDetectionValue}
                       onChange={(e) => setForm({ ...form, icDetectionValue: e.target.value, sendInitiateCheckout: true })}
-                      className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm"
+                      className="field w-full"
                       placeholder="Ex: pay.seugateway.com"
                       autoFocus
                     />
@@ -423,16 +401,18 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
                 <input
                   value={form.icDetectionValue}
                   onChange={(e) => setForm({ ...form, icDetectionValue: e.target.value, sendInitiateCheckout: true })}
-                  className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm"
+                  className="field w-full"
                   placeholder="Ex: Comprar Agora ou #btn-checkout"
                 />
               )}
             </Field>
           </div>
-          <Field label="DOMINIOS AUTORIZADOS (OPCIONAL)" hint="1 por linha. Vazio aceita qualquer lugar. Use dominio ou URL completa."><textarea value={form.allowedDomain} onChange={(e) => setForm({ ...form, allowedDomain: e.target.value })} className="w-full min-h-[66px] rounded-md border border-line bg-ink px-3 py-2 text-sm" placeholder={'meusite.com.br\nmeusite.com.br/p/123/produto-x'} /></Field>
-          <details className="rounded-md border border-line bg-ink/35 p-3"><summary className="cursor-pointer text-xs font-semibold text-muted">Opcoes avancadas</summary><div className="mt-3 grid gap-2"><select value={form.sendPurchaseType} onChange={(e) => setForm({ ...form, sendPurchaseType: e.target.value })} className="rounded-md border border-line bg-ink px-3 py-2 text-sm"><option value="paid_sales_only">Purchase so vendas pagas</option><option value="paid_and_pending_sales">Purchase pagas e pendentes</option></select><select value={form.sendValueType} onChange={(e) => setForm({ ...form, sendValueType: e.target.value })} className="rounded-md border border-line bg-ink px-3 py-2 text-sm"><option value="commission">Valor: comissao</option><option value="gross">Valor: bruto</option><option value="no_value">Sem valor</option></select><input value={form.testCode} onChange={(e) => setForm({ ...form, testCode: e.target.value })} className="rounded-md border border-line bg-ink px-3 py-2 text-sm" placeholder="Codigo de teste" /></div></details>
+          <Field label="Domínios autorizados (opcional)" hint="1 por linha. Vazio aceita qualquer lugar. Use domínio ou URL completa."><textarea value={form.allowedDomain} onChange={(e) => setForm({ ...form, allowedDomain: e.target.value })} className="field h-auto min-h-20 w-full py-2" placeholder={'meusite.com.br\nmeusite.com.br/p/123/produto-x'} /></Field>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={form.browserPixel} onChange={(e) => setForm({ ...form, browserPixel: e.target.checked })} /><span>Disparar também o pixel no navegador<span className="block text-xs text-muted">O script instala o pixel e usa o mesmo ID do servidor, para a Meta não contar em dobro. Remova da página eventos InitiateCheckout disparados por outro codigo.</span></span></label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.sendPageView} onChange={(e) => setForm({ ...form, sendPageView: e.target.checked })} />Enviar visitas (PageView) pelo servidor</label>
+          <details className="rounded-md border border-line bg-ink/35 p-3"><summary className="cursor-pointer text-xs text-muted">Opções avançadas</summary><div className="mt-3 grid gap-2"><select value={form.sendPurchaseType} onChange={(e) => setForm({ ...form, sendPurchaseType: e.target.value })} className="field"><option value="paid_sales_only">Purchase so vendas pagas</option><option value="paid_and_pending_sales">Purchase pagas e pendentes</option></select><select value={form.sendValueType} onChange={(e) => setForm({ ...form, sendValueType: e.target.value })} className="field"><option value="commission">Valor: comissão</option><option value="gross">Valor: bruto</option><option value="no_value">Sem valor</option></select><input value={form.testCode} onChange={(e) => setForm({ ...form, testCode: e.target.value })} className="field" placeholder="Código de teste" /></div></details>
           {msg && <p className="text-xs text-bad">{msg}</p>}
-          <div className="flex justify-end gap-2"><button onClick={() => setModalOpen(false)} className="rounded-md border border-line px-5 py-2 text-sm">Cancelar</button><button onClick={save} className="rounded-md bg-brand px-5 py-2 text-sm font-semibold text-white">{editing ? 'Salvar' : 'Criar Pixel'}</button></div>
+          <div className="flex justify-end gap-2"><button onClick={() => setModalOpen(false)} className="btn">Cancelar</button><button onClick={save} className="btn btn-primary">{editing ? 'Salvar' : 'Criar Pixel'}</button></div>
         </Modal>
       )}
     </div>
@@ -445,15 +425,15 @@ function PixelCard({ pixel, dashboardId, snippet, onToggle, onEdit, onRemove }: 
   const ruleLabel = pixel.ic_detection_type === 'button_text_match' ? 'Texto' : pixel.ic_detection_type === 'button_css_match' ? 'CSS' : 'URL'
   const createdAt = pixel.created_at ? new Intl.DateTimeFormat('pt-BR').format(new Date(pixel.created_at)) : '-'
   return (
-    <div className="space-y-5 px-6 py-6">
+    <div className="space-y-5 px-4 py-4 md:px-5">
       <div className="flex flex-wrap items-center gap-3">
         <Badge muted={!pixel.enabled}>{pixel.enabled ? 'Ativo' : 'Inativo'}</Badge>
         <h3 className="font-semibold">{pixel.name}</h3>
         <div className="ml-auto flex flex-wrap gap-2">
-          <button onClick={async () => { setTesting(true); await fetch('/api/collect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, type: 'initiate_checkout', eventId: `test-${Date.now()}`, url: window.location.href }) }).catch(() => {}); setTimeout(() => setTesting(false), 1200) }} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">{testing ? 'Enviado' : 'Testar'}</button>
-          <button onClick={onEdit} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">Editar</button>
-          <button onClick={() => onToggle(!pixel.enabled)} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">{pixel.enabled ? 'Desativar' : 'Ativar'}</button>
-          <button onClick={onRemove} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold text-bad">Excluir</button>
+          <button onClick={async () => { setTesting(true); await fetch('/api/collect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, type: 'initiate_checkout', eventId: `test-${Date.now()}`, url: window.location.href }) }).catch(() => {}); setTimeout(() => setTesting(false), 1200) }} className="btn">{testing ? 'Enviado' : 'Testar'}</button>
+          <button onClick={onEdit} className="btn">Editar</button>
+          <button onClick={() => onToggle(!pixel.enabled)} className="btn">{pixel.enabled ? 'Desativar' : 'Ativar'}</button>
+          <button onClick={onRemove} className="btn btn-danger">Excluir</button>
         </div>
       </div>
       <div className="grid gap-5 md:grid-cols-2">
@@ -462,169 +442,250 @@ function PixelCard({ pixel, dashboardId, snippet, onToggle, onEdit, onRemove }: 
         <div><div className="mb-2 text-xs text-muted">Regra de IC</div><div className="flex items-center gap-2 text-sm"><Badge>{ruleLabel}</Badge><span>{pixel.ic_detection_value || '-'}</span></div></div>
         <Info label="Criado em" value={createdAt} />
       </div>
-      <div><div className="mb-2 text-xs text-muted">Instale no &lt;head&gt; do seu site:</div><div className="relative rounded-md border border-[#111b3d] bg-[#030715] p-4 pr-20"><code className="block break-all text-xs text-white/90">{snippet}</code><span className="absolute right-3 top-3"><CopyButton text={snippet} /></span></div></div>
-      <div className="rounded-md border border-brand/20 bg-blue-50 px-4 py-3 text-xs text-[#241287]"><b>Dica:</b> nosso pixel captura automaticamente os parametros da URL e repassa para todos os links da pagina, inclusive o checkout.</div>
+      <div><div className="mb-2 text-xs text-muted">Instale no &lt;head&gt; do seu site:</div><div className="relative rounded-md border border-line bg-ink p-4 pr-20"><code className="block break-all text-xs text-fg">{snippet}</code><span className="absolute right-3 top-3"><CopyButton text={snippet} /></span></div></div>
+      <div className="rounded-md border border-line bg-panel-2 px-4 py-3 text-sm text-muted"><b>Dica:</b> nosso pixel captura automaticamente os parâmetros da URL e repassa para todos os links da página, inclusive o checkout.</div>
     </div>
   )
 }
 
 function UtmsTab() {
   const rows = [
-    ['utm_source', 'FB', 'Identifica que o trafego vem do Facebook'],
+    ['utm_source', 'FB', 'Identifica que o tráfego vem do Facebook'],
     ['utm_campaign', '{{campaign.name}}|{{campaign.id}}', 'Nome e ID da campanha'],
-    ['utm_medium', '{{adset.name}}|{{adset.id}}', 'Nome e ID do conjunto de anuncios'],
-    ['utm_content', '{{ad.name}}|{{ad.id}}', 'Nome e ID do anuncio'],
+    ['utm_medium', '{{adset.name}}|{{adset.id}}', 'Nome e ID do conjunto de anúncios'],
+    ['utm_content', '{{ad.name}}|{{ad.id}}', 'Nome e ID do anúncio'],
     ['utm_term', '{{placement}}', 'Posicionamento'],
   ]
   return (
-    <Panel title="UTMs para Facebook Ads" actions={<button className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">Tutorial</button>}>
-      <div className="space-y-7 px-6 py-6">
-        <div><h3 className="font-semibold">O que sao UTMs?</h3><p className="mt-3 text-sm text-muted">UTMs sao parametros adicionados a URL do anuncio que permitem identificar exatamente de qual campanha, conjunto e anuncio veio cada clique e venda.</p></div>
-        <div><h3 className="font-semibold">Como configurar</h3><ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-muted"><li>No Gerenciador de Anuncios, edite ou crie um anuncio</li><li>Role ate a secao Rastreamento</li><li>No campo Parametros de URL, cole o valor abaixo</li><li>Publique normalmente</li></ol></div>
-        <div><h3 className="font-semibold">Parametros de URL</h3><div className="mt-3 flex items-center gap-2 rounded-md border border-line bg-[#100e35] p-3"><code className="flex-1 break-all text-xs">{URL_TEMPLATE}</code><CopyButton text={URL_TEMPLATE} /></div></div>
-        <div className="rounded-md border border-line p-5"><h3 className="font-semibold">Entenda cada parametro</h3><table className="mt-5 w-full text-sm"><thead><tr className="text-left text-[11px] uppercase text-muted"><th className="py-3">Parametro</th><th>Valor</th><th>O que captura</th></tr></thead><tbody>{rows.map((r) => <tr key={r[0]} className="border-t border-line"><td className="py-4 font-mono">{r[0]}</td><td className="font-mono">{r[1]}</td><td>{r[2]}</td></tr>)}</tbody></table></div>
-        <div className="border-l-2 border-brand bg-brand/15 px-4 py-3 text-sm"><b>Importante:</b> os valores entre {'{{ }}'} sao macros dinamicas do Facebook. Nao altere os nomes dentro das chaves.</div>
+    <Panel title="UTMs para Facebook Ads">
+      <div className="space-y-7 px-4 py-4 md:px-5">
+        <div><h3 className="font-semibold">O que são UTMs?</h3><p className="mt-3 text-sm text-muted">UTMs são parâmetros adicionados à URL do anúncio que permitem identificar exatamente de qual campanha, conjunto e anúncio veio cada clique e venda.</p></div>
+        <div><h3 className="font-semibold">Como configurar</h3><ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-muted"><li>No Gerenciador de Anúncios, edite ou crie um anúncio</li><li>Role até a seção Rastreamento</li><li>No campo Parâmetros de URL, cole o valor abaixo</li><li>Publique normalmente</li></ol></div>
+        <div><h3 className="font-semibold">Parâmetros de URL</h3><div className="mt-3 flex items-center gap-2 rounded-md border border-line bg-ink p-3"><code className="flex-1 break-all text-xs">{URL_TEMPLATE}</code><CopyButton text={URL_TEMPLATE} /></div></div>
+        <div className="rounded-md border border-line p-5"><h3 className="font-semibold">Entenda cada parâmetro</h3><table className="mt-5 w-full text-sm"><thead><tr className="text-left text-xs text-muted [&>th]:font-medium"><th className="py-3">Parâmetro</th><th>Valor</th><th>O que captura</th></tr></thead><tbody>{rows.map((r) => <tr key={r[0]} className="border-t border-line"><td className="py-4 font-mono">{r[0]}</td><td className="font-mono">{r[1]}</td><td>{r[2]}</td></tr>)}</tbody></table></div>
+        <div className="rounded-md bg-panel-2 px-4 py-3 text-sm"><b>Importante:</b> os valores entre {'{{ }}'} sao macros dinâmicas do Facebook. Não altere os nomes dentro das chaves.</div>
       </div>
     </Panel>
   )
 }
 
-function WebhookApiTab({ dashboardId }: { dashboardId: string }) {
-  const [tokens, setTokens] = useState<any[]>([])
-  const [webhooks, setWebhooks] = useState<any[]>([])
-  const [tokenModal, setTokenModal] = useState(false)
-  const [webhookModal, setWebhookModal] = useState(false)
-  const [created, setCreated] = useState('')
-  const [tokenError, setTokenError] = useState('')
-  const [createdWebhook, setCreatedWebhook] = useState<any | null>(null)
-  const [name, setName] = useState('')
-  const [platform, setPlatform] = useState('generic')
-  const [webhookName, setWebhookName] = useState('')
-  const [webhookPlatform, setWebhookPlatform] = useState('hotmart')
-  const [webhookSecret, setWebhookSecret] = useState('')
+type Connection = { id: string; kind: 'token' | 'webhook'; name: string; platform: string; currency: string; urls: { title: string; url: string }[]; lastUsed?: string }
 
-  const load = () => {
-    fetch(`/api/integrations/api-tokens?dashboardId=${dashboardId}`).then((r) => r.json()).then((j) => setTokens(j.tokens || []))
-    fetch(`/api/integrations/webhooks?dashboardId=${dashboardId}`).then((r) => r.json()).then((j) => setWebhooks(j.webhooks || []))
+/** So plataformas com leitor de webhook em lib/adapters. Listar outras faria a venda se perder. */
+const SALES_PLATFORMS = [
+  { id: 'hotmart', name: 'Hotmart', short: 'H', tile: 'bg-[#f04e23] text-white', about: 'Vendas, reembolsos e chargebacks', where: 'Na Hotmart: Ferramentas, depois Webhook.', tip: 'Marque o produto principal e todos os order bumps. O que ficar desmarcado não chega ao painel, e o faturamento aparece menor que o real.' },
+  { id: 'wiapy', name: 'Wiapy', short: 'W', tile: 'bg-[#2f9e58] text-white', about: 'Pagamentos aprovados, pendentes e estornos', where: 'Na Wiapy: configurações de webhook do produto.' },
+  { id: 'lowify', name: 'Lowify', short: 'Lo', tile: 'bg-[#5aa845] text-white', about: 'Vendas pagas, pendentes e reembolsadas', where: 'Na Lowify: configurações de webhook, campo “URL para enviar (POST)”.' },
+  { id: 'kirvano', name: 'Kirvano', short: 'K', tile: 'bg-white text-[#14141c]', about: 'Vendas, Pix e boleto gerados, reembolsos', where: 'Na Kirvano: configurações de webhook.' },
+  { id: 'cakto', name: 'Cakto', short: 'C', tile: 'bg-[#1f7a3f] text-white', about: 'Vendas, pendências e reembolsos', where: 'Na Cakto: configurações de webhook.' },
+  { id: 'generic', name: 'Outra plataforma', short: '+', tile: 'bg-panel-2 text-muted', about: 'Webhook genérico para quem não está na lista', where: 'No campo de URL do webhook (POST) da sua plataforma.', tip: 'Faça uma venda de teste e confira em Vendas: cada plataforma envia os dados de um jeito, e algum campo pode não ser reconhecido.' },
+]
+
+function SalesTab({ dashboardId }: { dashboardId: string }) {
+  const [connections, setConnections] = useState<Connection[] | null>(null)
+  const [open, setOpen] = useState('')
+  const [error, setError] = useState('')
+
+  const load = async () => {
+    try {
+      const [t, w] = await Promise.all(['api-tokens', 'webhooks'].map(async (path) => {
+        const res = await fetch(`/api/integrations/${path}?dashboardId=${dashboardId}`)
+        if (!res.ok) throw new Error()
+        return res.json()
+      }))
+      setConnections([
+        ...(t.tokens || []).map((x: any) => ({ id: x.id, kind: 'token', name: x.name, platform: x.platform, currency: x.currency || 'BRL', urls: [{ title: 'URL do webhook', url: x.url }], lastUsed: x.last_used_at })),
+        ...(w.webhooks || []).map((x: any) => ({ id: x.id, kind: 'webhook', name: x.name, platform: x.platform, currency: x.currency || 'BRL', urls: x.integrationUrls || [] })),
+      ])
+      setError('')
+    } catch {
+      setConnections((c) => c ?? [])
+      setError('Não foi possível carregar as integrações. Recarregue a página.')
+    }
   }
   useEffect(() => { load() }, [dashboardId])
 
-  async function createToken() {
-    setTokenError('')
+  if (!connections) return <Loading rows={4} />
+  return (
+    <div className="space-y-4">
+      {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</p>}
+      <div className="grid grid-cols-1 items-start gap-3 md:gap-4 lg:grid-cols-2">
+        {SALES_PLATFORMS.map((p) => (
+          <PlatformCard key={p.id} platform={p} dashboardId={dashboardId} reload={load}
+            connections={connections.filter((c) => c.platform === p.id)}
+            open={open === p.id} onToggle={() => setOpen(open === p.id ? '' : p.id)} />
+        ))}
+      </div>
+      <p className="text-xs text-muted">Cotações: Banco Central Europeu e <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer" className="underline">Exchange Rate API</a>.</p>
+    </div>
+  )
+}
+
+function PlatformCard({ platform, connections, dashboardId, open, onToggle, reload }: {
+  platform: (typeof SALES_PLATFORMS)[number]; connections: Connection[]; dashboardId: string; open: boolean; onToggle: () => void; reload: () => Promise<void>
+}) {
+  const [adding, setAdding] = useState(false)
+  const [name, setName] = useState('')
+  const [secret, setSecret] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [removing, setRemoving] = useState<Connection | null>(null)
+  const connected = connections.length > 0
+  const local = connections.some((c) => /\/\/(localhost|127\.)/.test(c.urls[0]?.url || ''))
+
+  async function send(url: string, init: RequestInit) {
+    setBusy(true)
+    setError('')
     try {
-    const res = await fetch('/api/integrations/api-tokens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, name, platform }) })
-    const j = await res.json()
-    if (!res.ok) { setTokenError(j.error || 'Não foi possível gerar a URL.'); return }
-    if (j.url) setCreated(j.url)
-    setTokenModal(false)
-    setName('')
-    load()
+      const res = await fetch(url, init)
+      const j = await res.json()
+      if (!res.ok || j.error) { setError(j.error || 'Não foi possível concluir. Tente novamente.'); return false }
+      await reload()
+      return true
     } catch {
-      setTokenError('Não foi possível conectar ao servidor. Tente novamente.')
+      setError('Não foi possível conectar ao servidor. Tente novamente.')
+      return false
+    } finally {
+      setBusy(false)
     }
   }
 
-  async function createWebhook() {
-    const res = await fetch('/api/integrations/webhooks', {
+  async function create() {
+    // A URL com token ja e secreta. O segredo extra so existe na rota de webhooks.
+    const ok = await send(`/api/integrations/${secret ? 'webhooks' : 'api-tokens'}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dashboardId, name: webhookName, platform: webhookPlatform, secret: webhookSecret }),
+      body: JSON.stringify({ dashboardId, name: name.trim() || platform.name, platform: platform.id, secret: secret || undefined }),
     })
-    const j = await res.json()
-    if (j.integrationUrls) setCreatedWebhook(j)
-    setWebhookModal(false)
-    setWebhookName('')
-    setWebhookSecret('')
-    load()
+    if (ok) { setAdding(false); setName(''); setSecret('') }
   }
 
-  async function deleteToken(id: string) {
-    await fetch(`/api/integrations/api-tokens?id=${id}`, { method: 'DELETE' })
-    load()
+  async function remove(c: Connection) {
+    const ok = await send(`/api/integrations/${c.kind === 'token' ? 'api-tokens' : 'webhooks'}?id=${c.id}`, { method: 'DELETE' })
+    if (ok) setRemoving(null)
   }
 
-  async function deleteWebhook(id: string) {
-    await fetch(`/api/integrations/webhooks?id=${id}`, { method: 'DELETE' })
-    load()
-  }
+  const setCurrency = (c: Connection, currency: string) => send(`/api/integrations/${c.kind === 'token' ? 'api-tokens' : 'webhooks'}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, currency }),
+  })
 
   return (
-    <div className="space-y-6">
-      <Panel title="Webhook API" actions={<button className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">Documentacao</button>}>
-        <p className="px-6 py-6 text-sm text-muted">Gere uma URL e cole no campo “URL para enviar (POST)” da plataforma. O campo “Token para autenticação” pode ficar vazio. Escolha Lowify, Wiapy ou Hotmart; para outras plataformas, use Genérico. Os pedidos mostram o nome que você cadastrar na integração.</p>
-      </Panel>
-      <Panel title={`URLs de integração (${tokens.length}/5)`} actions={<button onClick={() => setTokenModal(true)} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">+ Gerar URL</button>}>
-        {created && <div className="bg-brand/20 px-6 py-4 text-xs"><b>Cole esta URL no campo “URL para enviar (POST)”. Deixe o token de autenticação vazio.</b><div className="mt-3 flex rounded-md bg-ink p-3"><code className="flex-1 break-all">{created}</code><CopyButton text={created} /></div></div>}
-        <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-sm"><thead><tr className="text-left text-[11px] uppercase text-muted"><th className="px-5 py-4">Nome</th><th>Plataforma</th><th>URL para enviar (POST)</th><th>Status</th><th>Ultimo uso</th><th>Criado em</th><th>Acoes</th></tr></thead><tbody>{tokens.map((t) => <tr key={t.id} className="border-t border-line"><td className="px-5 py-4 font-semibold">{t.name}</td><td>{platformLabel(t.platform)}</td><td className="max-w-md py-3 pr-4"><code className="block break-all text-xs">{t.url}</code><div className="mt-2"><CopyButton text={t.url} label="Copiar URL" /></div></td><td><Badge>Ativo</Badge></td><td>{t.last_used_at || '-'}</td><td>{formatDate(t.created_at)}</td><td><button onClick={() => deleteToken(t.id)} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold text-bad">Excluir</button></td></tr>)}</tbody></table></div>
-      </Panel>
-      <Panel title={`Webhooks de plataforma (${webhooks.length})`} actions={<button onClick={() => setWebhookModal(true)} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white">+ Novo Webhook</button>}>
-        {createdWebhook && <WebhookUrlNotice webhook={createdWebhook} />}
-        <div className="divide-y divide-line">{webhooks.length === 0 && <p className="px-6 py-8 text-center text-muted">Nenhum webhook criado.</p>}{webhooks.map((w) => <div key={w.id} className="px-6 py-5"><div className="flex flex-wrap items-center justify-between gap-3"><div className="font-semibold">{w.name} <span className="text-muted">- {platformLabel(w.platform)}</span></div><button onClick={() => deleteWebhook(w.id)} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold text-bad">Excluir</button></div>{w.integrationUrls?.map((u: any) => <div key={u.url} className="mt-3"><div className="mb-2 text-[11px] font-semibold uppercase text-muted">{u.title}</div><div className="flex rounded-md border border-line bg-ink p-3"><code className="flex-1 break-all text-xs">{u.url}</code><CopyButton text={u.url} /></div></div>)}</div>)}</div>
-      </Panel>
-      {tokenModal && <Modal title="Gerar URL de integração" onClose={() => setTokenModal(false)}>{tokenError && <p role="alert" className="text-sm text-bad">{tokenError}</p>}<Field label="NOME DA INTEGRAÇÃO"><input value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm" placeholder="Ex: Hotmart" /></Field><Field label="PLATAFORMA"><select value={platform} onChange={(e) => setPlatform(e.target.value)} className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm"><option value="lowify">Lowify</option><option value="wiapy">Wiapy</option><option value="hotmart">Hotmart</option><option value="generic">Genérico (outra plataforma)</option></select></Field><div className="flex justify-end gap-2"><button onClick={() => setTokenModal(false)} className="rounded-md border border-line px-5 py-2 text-sm">Cancelar</button><button onClick={createToken} className="rounded-md bg-brand px-5 py-2 text-sm font-semibold text-white">Gerar URL</button></div></Modal>}
-      {webhookModal && <Modal title="Novo Webhook" onClose={() => setWebhookModal(false)}><Field label="NOME"><input value={webhookName} onChange={(e) => setWebhookName(e.target.value)} className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm" placeholder="Ex: Lowify principal" /></Field><Field label="PLATAFORMA"><select value={webhookPlatform} onChange={(e) => setWebhookPlatform(e.target.value)} className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm"><option value="lowify">Lowify</option><option value="wiapy">Wiapy</option><option value="hotmart">Hotmart</option><option value="generic">Genérico (outra plataforma)</option></select></Field><Field label="SEGREDO OPCIONAL" hint="Preencha somente se o gateway tambem enviar esse segredo no webhook."><input value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value)} className="w-full rounded-md border border-line bg-ink px-3 py-2 text-sm" placeholder="Ex: minha-chave-secreta" /></Field><div className="flex justify-end gap-2"><button onClick={() => setWebhookModal(false)} className="rounded-md border border-line px-5 py-2 text-sm">Cancelar</button><button onClick={createWebhook} className="rounded-md bg-brand px-5 py-2 text-sm font-semibold text-white">Salvar Webhook</button></div></Modal>}
-    </div>
+    <section className={`card ${open ? '!border-brand/60' : ''}`}>
+      <h2>
+        <button onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 rounded-xl p-4 text-left md:p-5">
+          <Tile className={platform.tile}>{platform.short}</Tile>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">{platform.name}</span>
+            <span className="block text-sm font-normal text-muted">{platform.about}</span>
+          </span>
+          {connected && <Badge>Conectado</Badge>}
+          <Icon name="chevron" className={`h-5 w-5 text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </h2>
+
+      {open && (
+        <div className="space-y-5 border-t border-line p-4 md:p-5">
+          {platform.tip && (
+            <div className="flex items-start gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
+              <Icon name="alert" className="mt-0.5 h-4 w-4 text-warn" /><p>{platform.tip}</p>
+            </div>
+          )}
+          {connected && <p className="text-sm"><b>Cole a URL abaixo na plataforma.</b> <span className="text-muted">{platform.where} Sem esse passo, as vendas não chegam ao painel.</span></p>}
+          {local && <p className="text-sm text-warn">Esta URL aponta para o seu computador e não recebe vendas. Copie a do painel publicado.</p>}
+
+          {connections.map((c) => (
+            <div key={c.id} className="space-y-3">
+              <div className="flex items-center gap-3 text-sm">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{c.name}</div>
+                  {c.kind === 'token' && <div className="text-xs text-muted">{c.lastUsed ? `Último recebimento em ${formatDateTime(c.lastUsed)}` : 'Ainda não recebeu nenhum aviso'}</div>}
+                </div>
+                <button onClick={() => { setError(''); setRemoving(c) }} className="btn btn-danger">Desconectar</button>
+              </div>
+              {platform.id === 'hotmart' ? <p className="text-xs text-muted">Vendas em outra moeda entram em real, pela conversão que a própria Hotmart informa.</p> : (
+                <label className="block text-sm"><span className="flex items-center gap-3">Moeda das vendas
+                  <select value={c.currency} disabled={busy} onChange={(e) => setCurrency(c, e.target.value)} className="field"><option value="BRL">Real (R$)</option><option value="USD">Dólar (US$)</option><option value="EUR">Euro (€)</option></select></span>
+                  <span className="mt-1.5 block text-xs text-muted">Usada quando a plataforma não informa a moeda. Dólar e euro são convertidos pela cotação do dia da venda. Vale para as próximas vendas.</span>
+                </label>
+              )}
+              {c.urls[0] && <UrlBox label={c.urls[0].title} url={c.urls[0].url} />}
+              {c.urls.length > 1 && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer text-muted">URLs para afiliados, co-produtores e recorrência</summary>
+                  <div className="mt-3 space-y-3">{c.urls.slice(1).map((u) => <UrlBox key={u.url} label={u.title} url={u.url} />)}</div>
+                </details>
+              )}
+            </div>
+          ))}
+
+          {!connected || adding ? (
+            <div className="space-y-4">
+              <Field label="Nome da integração" hint="Aparece ao lado de cada venda.">
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder={platform.name} className="field w-full" />
+              </Field>
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted">Segredo (opcional)</summary>
+                <div className="mt-3"><Field label="Segredo enviado pela plataforma" hint="Preencha só se a plataforma também enviar esse valor no webhook. Se não bater, a venda é recusada.">
+                  <input type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} className="field w-full" />
+                </Field></div>
+              </details>
+              <div className="flex gap-2">
+                <button onClick={create} disabled={busy} className="btn btn-primary">{busy ? 'Gerando...' : 'Gerar URL do webhook'}</button>
+                {connected && <button onClick={() => setAdding(false)} className="btn">Cancelar</button>}
+              </div>
+            </div>
+          ) : (
+            <button onClick={() => setAdding(true)} className="btn"><Icon name="plus" /> Adicionar outra URL</button>
+          )}
+          {error && !removing && <p role="alert" className="text-sm text-bad">{error}</p>}
+        </div>
+      )}
+
+      {removing && (
+        <Modal title={`Desconectar ${removing.name}?`} onClose={() => setRemoving(null)}>
+          <p className="text-sm text-muted">A URL para de funcionar na hora e não pode ser recuperada: para voltar, será preciso gerar outra e colar na plataforma. As vendas já recebidas continuam no painel.</p>
+          {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setRemoving(null)} className="btn">Cancelar</button>
+            <button onClick={() => remove(removing)} disabled={busy} className="btn btn-danger">Desconectar</button>
+          </div>
+        </Modal>
+      )}
+    </section>
   )
 }
 
-function WebhookUrlNotice({ webhook }: { webhook: any }) {
-  const primary = webhook.integrationUrls?.[0]?.url || ''
+function UrlBox({ label, url }: { label: string; url: string }) {
   return (
-    <div className="border-b border-line bg-brand/15 px-6 py-5">
-      <div className="text-sm font-semibold text-white">Pronto. Copie a URL abaixo e cole no campo Endpoint URL da {platformLabel(webhook.platform)}.</div>
-      <div className="mt-4 text-[11px] font-semibold uppercase text-muted">URL do webhook</div>
-      <div className="mt-2 flex rounded-md border border-line bg-[#030715] p-3">
-        <code className="flex-1 break-all text-xs text-white/90">{primary}</code>
-        <CopyButton text={primary} />
+    <div>
+      <div className="mb-1.5 text-xs text-muted">{label.replace('padrao', 'do webhook').replace('recorrencia', 'recorrência')}</div>
+      <div className="flex items-center gap-2 rounded-lg border border-line bg-ink p-2 pl-3">
+        <code className="min-w-0 flex-1 truncate text-xs" title={url}>{url}</code><CopyButton text={url} />
       </div>
     </div>
   )
 }
 
-function platformLabel(platform: string) {
-  const labels: Record<string, string> = {
-    lowify: 'Lowify',
-    wiapy: 'Wiapy',
-    hotmart: 'Hotmart',
-    kirvano: 'Kirvano',
-    cakto: 'Cakto',
-    generic: 'Generico',
-  }
-  return labels[platform] || platform
+function Tile({ children, className }: { children: React.ReactNode; className: string }) {
+  return <span aria-hidden="true" className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl font-semibold ${className}`}>{children}</span>
 }
 
-function AppTab() {
-  return <Panel title="Baixe nosso App"><div className="px-6 py-10"><p className="text-muted">Use esta pagina para acessar o ScaleTrack em modo app pelo navegador.</p><div className="mt-5 rounded-md border border-line bg-ink p-4 text-sm">No Chrome: menu do navegador {'->'} Salvar e compartilhar {'->'} Instalar pagina como app.</div></div></Panel>
-}
-
-function FaqTab() {
+function HelpTab() {
   const items = [
-    ['Como o rastreamento funciona?', 'O script captura UTMs e click ids, grava a visita e repassa os parametros para o checkout.'],
-    ['Preciso instalar outro pixel?', 'Nao. O pixel de rastreio desta tela envia eventos server-side pela Conversions API.'],
-    ['Quando o gasto atualiza?', 'A sincronizacao vem da API da Meta pelas contas habilitadas em Facebook Ads.'],
+    ['Como o rastreamento funciona?', 'O script captura UTMs e click ids, grava a visita e repassa os parâmetros para o checkout.'],
+    ['Preciso instalar outro pixel?', 'Não. O pixel de rastreio desta tela envia os eventos pelo servidor, pela API de Conversões da Meta.'],
+    ['Quando o gasto atualiza?', 'A sincronização vem da Meta, pelas contas ligadas na aba Meta Ads.'],
+    ['Dá para usar como aplicativo?', 'Sim. No Chrome, abra o menu do navegador, escolha Salvar e compartilhar e depois Instalar página como app.'],
   ]
-  return <Panel title="Duvidas"><div className="divide-y divide-line">{items.map(([q, a]) => <div key={q} className="px-6 py-5"><div className="font-semibold">{q}</div><p className="mt-2 text-sm text-muted">{a}</p></div>)}</div></Panel>
-}
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return <label className="block space-y-2"><span className="block text-[11px] font-semibold text-white/85">{label}</span>{children}{hint && <span className="block text-[11px] text-muted">{hint}</span>}</label>
+  return <Panel title="Dúvidas"><div className="divide-y divide-line">{items.map(([q, a]) => <div key={q} className="px-4 py-4 md:px-5"><h3 className="font-semibold">{q}</h3><p className="mt-2 text-sm text-muted">{a}</p></div>)}</div></Panel>
 }
 
 function Info({ label, value }: { label: string; value: string }) {
-  return <div><div className="mb-2 text-xs text-muted">{label}</div><div className="text-sm text-white">{value}</div></div>
+  return <div><div className="mb-2 text-xs text-muted">{label}</div><div className="text-sm text-fg">{value}</div></div>
 }
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#020617]/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-[420px] rounded-lg border border-line bg-[#151244] shadow-2xl">
-        <div className="flex items-center justify-between px-6 py-5"><h2 className="font-semibold">{title}</h2><button onClick={onClose} className="text-xl leading-none text-muted hover:text-white">x</button></div>
-        <div className="space-y-4 px-6 pb-6">{children}</div>
-      </div>
-    </div>
-  )
-}
-
-function formatDate(value: string) {
-  return value ? new Intl.DateTimeFormat('pt-BR').format(new Date(value)) : '-'
+/** O banco grava "AAAA-MM-DD HH:MM:SS" em UTC, sem o Z. */
+function formatDateTime(value: string) {
+  const date = new Date(value.includes('T') ? value : `${value.replace(' ', 'T')}Z`)
+  return date.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 }

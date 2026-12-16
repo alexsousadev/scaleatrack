@@ -1,6 +1,77 @@
-import { db, initDb, newId } from './db'
-import { parseAdRef, type Utms } from './utm'
+import { db, initDb, linkBumps, newId } from './db'
+import { parseAdRef, splitNameId, type Utms } from './utm'
+import { fbclidFromFbc } from './attribution'
 import type { NormalizedOrder } from './adapters'
+import { converter } from './fx'
+
+export type MatchedVisit = {
+  visitor_id: string; fbp: string | null; fbc: string | null; ip: string | null; user_agent: string | null
+  landing_url: string | null; offer_id: string | null
+}
+
+/**
+ * Completa campanha/conjunto/anuncio/conta pela tabela sincronizada da Meta.
+ * O nivel de cada id vem do banco: gateways trocam a ordem dos campos.
+ */
+export async function resolveAdRef(dashboardId: string, utms: Utms, clickIds: NonNullable<NormalizedOrder['clickIds']> = {}) {
+  const ref = parseAdRef(utms, clickIds)
+  const loose = [splitNameId(utms.src).id, splitNameId(utms.sck).id]
+  const ids = [...new Set([ref.adId, ref.adsetId, ref.campaignId, ...loose].filter(Boolean))] as string[]
+  let { accountId, campaignId, adsetId, adId } = ref
+  if (ids.length) {
+    const found = await db.execute({
+      sql: `SELECT level, object_id, account_id, campaign_id, adset_id FROM ad_objects
+            WHERE dashboard_id = ? AND object_id IN (${ids.map(() => '?').join(',')})`,
+      args: [dashboardId, ...ids],
+    })
+    const rows = found.rows as any[]
+    const at = (level: string) => rows.find((r) => r.level === level)
+    const ad = at('ad'), adset = at('adset'), campaign = at('campaign')
+    const known = (id: string | null) => rows.some((r) => r.object_id === id)
+    // Um id conhecido vale pelo nivel do banco; um desconhecido mantem a posicao em que veio.
+    adId = ad?.object_id ?? (known(adId) ? null : adId)
+    adsetId = adset?.object_id ?? ad?.adset_id ?? (known(adsetId) ? null : adsetId)
+    campaignId = campaign?.object_id ?? ad?.campaign_id ?? adset?.campaign_id ?? (known(campaignId) ? null : campaignId)
+    accountId = ad?.account_id ?? adset?.account_id ?? campaign?.account_id ?? accountId
+    if (rows.length) ref.trafficSource = 'meta'
+  }
+  return { ...ref, accountId, campaignId, adsetId, adId }
+}
+
+/** Visita que originou a venda: pelo codigo do visitante ou, na falta dele, pelo mesmo clique da Meta. */
+async function findVisit(dashboardId: string, order: NormalizedOrder): Promise<any | null> {
+  const fbclid = order.clickIds?.fbclid || fbclidFromFbc(order.fbc)
+  for (const [column, value] of [['visitor_id', order.visitorId], ['fbclid', fbclid], ['fbp', order.fbp]] as const) {
+    if (!value) continue
+    const r = await db.execute({
+      sql: `SELECT * FROM visits WHERE dashboard_id = ? AND ${column} = ? AND created_at <= ?
+            ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
+      // Folga de 10 min: o relogio do gateway pode estar atrasado em relacao ao nosso.
+      args: [dashboardId, value, new Date(Date.parse(order.createdAt) + 600000).toISOString()],
+    })
+    if (r.rows[0]) return r.rows[0]
+  }
+  return null
+}
+
+/**
+ * Passa todos os valores para a moeda da operacao, pela cotacao do dia da venda.
+ * Altera o proprio pedido: o aviso e o evento da Meta usam os mesmos numeros do painel.
+ */
+export async function convertOrder(dashboardId: string, order: NormalizedOrder, fallback?: string | null) {
+  const row: any = (await db.execute({ sql: `SELECT currency, tz_offset FROM dashboards WHERE id = ?`, args: [dashboardId] })).rows[0]
+  const to = String(row?.currency || 'BRL')
+  const from = order.currency || fallback || 'BRL'
+  order.currency = to
+  if (from === to) return
+  const date = new Date(Date.parse(order.createdAt) + Number(row?.tz_offset ?? -3) * 36e5).toISOString().slice(0, 10)
+  const convert = await converter(from, to, date, date)
+  order.original ??= { currency: from, netCents: order.netCents }
+  order.grossCents = convert(order.grossCents, date)
+  order.netCents = convert(order.netCents, date)
+  if (order.gatewayFeeCents) order.gatewayFeeCents = convert(order.gatewayFeeCents, date)
+  for (const item of order.items) if (item.priceCents) item.priceCents = convert(item.priceCents, date)
+}
 
 /**
  * Grava (ou atualiza) um pedido vindo do webhook, ja resolvendo a atribuicao.
@@ -11,58 +82,32 @@ import type { NormalizedOrder } from './adapters'
  *      engoliu as UTMs -- e o caso mais comum de venda "nao trackeada";
  *   3. nada: o pedido fica como organico.
  */
-export async function ingestOrder(dashboardId: string, platform: string, order: NormalizedOrder, raw: unknown, integration?: { id: string; name: string }) {
+export async function ingestOrder(dashboardId: string, platform: string, order: NormalizedOrder, raw: unknown, integration?: { id: string; name: string; currency?: string | null }) {
   await initDb()
+  await convertOrder(dashboardId, order, integration?.currency)
 
   let utms: Utms = order.utms || {}
   let clickIds = order.clickIds || {}
 
-  const empty = !utms.utm_campaign && !utms.utm_content && !utms.utm_source && !utms.src
-  if (empty && order.visitorId) {
-    const v = await db.execute({
-      sql: `SELECT src, sck, utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid, gclid, ttclid
-            FROM visits WHERE dashboard_id = ? AND visitor_id = ?
-            ORDER BY created_at DESC LIMIT 1`,
-      args: [dashboardId, order.visitorId],
-    })
-    const row: any = v.rows[0]
-    if (row) {
-      utms = {
-        src: row.src,
-        sck: row.sck,
-        utm_source: row.utm_source,
-        utm_medium: row.utm_medium,
-        utm_campaign: row.utm_campaign,
-        utm_content: row.utm_content,
-        utm_term: row.utm_term,
-      }
-      clickIds = { fbclid: row.fbclid, gclid: row.gclid, ttclid: row.ttclid }
+  const empty = !utms.utm_campaign && !utms.utm_content && !utms.utm_source && !splitNameId(utms.src).id
+  const visit = await findVisit(dashboardId, order)
+  const visitorId = order.visitorId ?? visit?.visitor_id ?? null
+  if (empty && visit) {
+    const row: any = visit
+    utms = {
+      src: row.src,
+      sck: row.sck,
+      utm_source: row.utm_source,
+      utm_medium: row.utm_medium,
+      utm_campaign: row.utm_campaign,
+      utm_content: row.utm_content,
+      utm_term: row.utm_term,
     }
+    clickIds = { fbclid: row.fbclid, gclid: row.gclid, ttclid: row.ttclid }
   }
 
-  const ref = parseAdRef(utms, clickIds)
-
-  // Se so veio o id do anuncio, completa conjunto/campanha/conta pela hierarquia.
-  let { accountId, campaignId, adsetId, adId } = ref
-  if (adId) {
-    const r = await db.execute({
-      sql: `SELECT account_id, campaign_id, adset_id FROM ad_objects
-            WHERE dashboard_id = ? AND level = 'ad' AND object_id = ? LIMIT 1`,
-      args: [dashboardId, adId],
-    })
-    const row: any = r.rows[0]
-    if (row) {
-      accountId = accountId || row.account_id
-      campaignId = campaignId || row.campaign_id
-      adsetId = adsetId || row.adset_id
-    }
-  } else if (campaignId) {
-    const r = await db.execute({
-      sql: `SELECT account_id FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign' AND object_id = ? LIMIT 1`,
-      args: [dashboardId, campaignId],
-    })
-    accountId = accountId || ((r.rows[0] as any)?.account_id ?? null)
-  }
+  const ref = await resolveAdRef(dashboardId, utms, clickIds)
+  const { accountId, campaignId, adsetId, adId } = ref
 
   // Custo do produto e imposto cadastrados na aba de custos.
   const productName = order.items[0]?.productName ?? null
@@ -87,11 +132,12 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
             customer_name, customer_email, customer_phone, customer_doc, customer_country, customer_ip,
             currency, gross_cents, net_cents, gateway_fee_cents, tax_cents, cost_cents,
             src, sck, utm_source, utm_medium, utm_campaign, utm_content, utm_term,
-            traffic_source, account_id, campaign_id, adset_id, ad_id, visitor_id,
-            created_at, approved_at, refunded_at, updated_at, raw
-          ) VALUES (?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?, datetime('now'), ?)
+            traffic_source, account_id, campaign_id, adset_id, ad_id, visitor_id, fbp, fbc,
+            created_at, approved_at, refunded_at, updated_at, raw, original_currency, original_net_cents
+          ) VALUES (?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?, datetime('now'), ?, ?, ?)
           ON CONFLICT (dashboard_id, platform, external_id) DO UPDATE SET
             status = excluded.status,
+            currency = excluded.currency,
             payment_method = COALESCE(excluded.payment_method, orders.payment_method),
             gross_cents = excluded.gross_cents,
             net_cents = excluded.net_cents,
@@ -109,13 +155,17 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
             utm_campaign = COALESCE(orders.utm_campaign, excluded.utm_campaign),
             utm_content  = COALESCE(orders.utm_content, excluded.utm_content),
             utm_term     = COALESCE(orders.utm_term, excluded.utm_term),
-            traffic_source = COALESCE(orders.traffic_source, excluded.traffic_source),
+            traffic_source = COALESCE(NULLIF(orders.traffic_source, 'organic'), excluded.traffic_source),
             account_id   = COALESCE(orders.account_id, excluded.account_id),
             campaign_id  = COALESCE(orders.campaign_id, excluded.campaign_id),
             adset_id     = COALESCE(orders.adset_id, excluded.adset_id),
             ad_id        = COALESCE(orders.ad_id, excluded.ad_id),
             visitor_id   = COALESCE(orders.visitor_id, excluded.visitor_id),
+            fbp          = COALESCE(orders.fbp, excluded.fbp),
+            fbc          = COALESCE(orders.fbc, excluded.fbc),
             updated_at   = datetime('now'),
+            original_currency = excluded.original_currency,
+            original_net_cents = excluded.original_net_cents,
             raw          = excluded.raw`,
     args: [
       id, dashboardId, platform, order.externalId, order.status, order.paymentMethod ?? null, order.installments ?? null,
@@ -125,9 +175,9 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
       order.currency ?? 'BRL', order.grossCents, order.netCents, order.gatewayFeeCents ?? 0, taxCents, costCents,
       utms.src ?? null, utms.sck ?? null, utms.utm_source ?? null, utms.utm_medium ?? null,
       utms.utm_campaign ?? null, utms.utm_content ?? null, utms.utm_term ?? null,
-      ref.trafficSource, accountId, campaignId, adsetId, adId, order.visitorId ?? null,
+      ref.trafficSource, accountId, campaignId, adsetId, adId, visitorId, order.fbp ?? visit?.fbp ?? null, order.fbc ?? visit?.fbc ?? null,
       order.createdAt, order.approvedAt ?? null, order.refundedAt ?? null,
-      JSON.stringify(raw).slice(0, 20000),
+      JSON.stringify(raw).slice(0, 20000), order.original?.currency ?? null, order.original?.netCents ?? null,
     ],
   })
 
@@ -144,17 +194,26 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
     })
   }
 
-  await db.execute({ sql: `DELETE FROM order_items WHERE order_id = ?`, args: [orderId] })
-  for (const item of order.items) {
-    await db.execute({
+  // Tudo de uma vez: dois avisos da mesma venda ao mesmo tempo gravavam os itens em dobro.
+  await db.batch([
+    { sql: `DELETE FROM order_items WHERE order_id = ?`, args: [orderId] },
+    ...order.items.map((item) => ({
       sql: `INSERT INTO order_items (id, order_id, dashboard_id, product_id, product_name, plan_name, quantity, price_cents, is_bump)
             VALUES (?,?,?,?,?,?,?,?,?)`,
       args: [
         newId(), orderId, dashboardId, item.productId ?? null, item.productName, item.planName ?? null,
         item.quantity ?? 1, item.priceCents ?? 0, item.isBump ? 1 : 0,
       ],
-    })
-  }
+    })),
+  ], 'write')
 
-  return { orderId, trafficSource: ref.trafficSource, adId, campaignId }
+  // O bump pode chegar antes do principal: cada pedido novo tenta ligar os dois lados.
+  await linkBumps(dashboardId, order.createdAt).catch((e) => console.error('Order bumps:', e?.message))
+  const parent = await db.execute({
+    sql: `SELECT product_name FROM order_items WHERE is_bump = 0 AND order_id = (SELECT parent_id FROM orders WHERE id = ?) LIMIT 1`,
+    args: [orderId],
+  })
+  const parentProduct = parent.rows[0] ? String((parent.rows[0] as any).product_name) : null
+
+  return { parentProduct, orderId, trafficSource: ref.trafficSource, adId, campaignId, visit: visit as MatchedVisit | null, visitorId }
 }

@@ -46,7 +46,7 @@ export default function LoginPage() {
 
   return (
     <main className="min-h-screen grid place-items-center p-4">
-      <form onSubmit={submit} className="w-full max-w-sm bg-panel border border-line rounded-xl p-5 space-y-4">
+      <form onSubmit={submit} className="w-full max-w-sm card space-y-5 p-6">
         <Logo />
         <div>
           <label htmlFor="password" className="block text-sm text-muted mb-2">
@@ -59,13 +59,13 @@ export default function LoginPage() {
             type="password"
             autoComplete="current-password"
             autoFocus
-            className="w-full bg-ink border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-brand"
+            className="field w-full"
           />
         </div>
-        {error && <p className="text-sm text-bad">{error}</p>}
+        {error && <p role="alert" className="text-sm text-bad">{error}</p>}
         <button
           disabled={loading || !password}
-          className="w-full bg-brand disabled:opacity-50 rounded-lg px-4 py-2 text-sm font-medium text-white"
+          className="btn btn-primary w-full"
         >
           {loading ? 'Entrando...' : 'Entrar'}
         </button>

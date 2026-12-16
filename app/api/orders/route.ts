@@ -19,12 +19,13 @@ export async function GET(req: NextRequest) {
     const args: any[] = [dashboardId, range.fromUtc, range.toUtc]
     let sql = `SELECT o.id, COALESCE(NULLIF(o.integration_name, ''), o.platform) AS platform, o.platform AS platform_code, o.external_id, o.status, o.payment_method,
                       o.customer_name, o.customer_email, o.customer_phone, o.customer_country, o.customer_ip,
-                      o.gross_cents, o.net_cents, o.gateway_fee_cents, o.tax_cents, o.cost_cents,
+                      o.gross_cents, o.net_cents, o.gateway_fee_cents, o.tax_cents, o.cost_cents, o.original_currency, o.original_net_cents,
                       o.src, o.sck, o.utm_source, o.utm_medium, o.utm_campaign, o.utm_content, o.utm_term,
                       o.traffic_source, o.account_id, o.campaign_id, o.adset_id, o.ad_id,
                       o.visitor_id, o.fbp, o.fbc, o.created_at, o.approved_at, o.refunded_at,
-                      (SELECT group_concat(product_name, ' + ') FROM order_items i WHERE i.order_id = o.id) AS products,
+                      (SELECT group_concat(product_name, ' + ') FROM (SELECT DISTINCT product_name FROM order_items i WHERE i.order_id = o.id ORDER BY is_bump)) AS products,
                       (SELECT SUM(CASE WHEN is_bump = 1 THEN 1 ELSE 0 END) FROM order_items i WHERE i.order_id = o.id) AS bumps,
+                      (SELECT MIN(is_bump) FROM order_items i WHERE i.order_id = o.id) AS bump_only,
                       (SELECT status FROM capi_queue q
                         WHERE q.dashboard_id = o.dashboard_id
                           AND q.event_name = 'Purchase'
@@ -55,9 +56,9 @@ export async function GET(req: NextRequest) {
     sql += ` ORDER BY o.created_at DESC LIMIT ?`
     args.push(limit)
 
-    const r = await db.execute({ sql, args })
+    const ordersQuery = db.execute({ sql, args })
 
-    const facets = await db.execute({
+    const facetsQuery = db.execute({
       sql: `SELECT 'product' AS kind, i.product_name AS value
               FROM orders o JOIN order_items i ON i.order_id = o.id
              WHERE o.dashboard_id = ? AND o.created_at BETWEEN ? AND ?
@@ -84,6 +85,7 @@ export async function GET(req: NextRequest) {
         dashboardId, range.fromUtc, range.toUtc,
       ],
     })
+    const [r, facets] = await Promise.all([ordersQuery, facetsQuery])
     const options = { products: [] as string[], platforms: [] as string[], campaigns: [] as string[], origins: [] as string[] }
     for (const f of facets.rows as any[]) {
       if (!f.value) continue

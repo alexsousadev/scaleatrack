@@ -7,3 +7,5 @@ local.db-*
 .codex
 META_ACCESS_TOKEN=*
 tsconfig.tsbuildinfo
+
+/backups

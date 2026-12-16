@@ -1,0 +1,261 @@
+/* Regras puras de uma campanha montada no painel: valem na tela, no servidor e nos testes. */
+
+export type LaunchAd = {
+  id: string; name: string; kind: 'image' | 'video'
+  hash?: string; videoId?: string
+  /** Miniatura em data URL, so para a tela. */
+  thumb?: string
+  /** Vazio = usa o texto geral. */
+  message?: string; headline?: string
+}
+
+export type LaunchConfig = {
+  name: string; accountId: string; offerId: string
+  pageId: string; instagramId: string; pixelId: string; event: string
+  structure: 'single' | 'adsets' | 'campaigns'
+  budgetLevel: 'campaign' | 'adset'; budgetCents: number
+  /** volume = maior volume; cap = custo maximo por resultado. */
+  bid: 'volume' | 'cap'; costCapCents: number
+  /** Horario local da operacao, AAAA-MM-DDTHH:MM. Vazio = assim que ativar. */
+  startAt: string
+  worldwide: boolean; countries: string[]; excluded: string[]; locales: number[]
+  ageMin: number; ageMax: number; gender: 0 | 1 | 2; advantage: boolean
+  placements: string[]; mobileOnly: boolean
+  link: string; displayLink: string; message: string; headline: string; description: string; cta: string; urlTags: string
+  /** Extras da Meta que o usuario LIGOU. O resto vai como OPT_OUT. */
+  extras: string[]; multiAdvertiser: boolean
+  ads: LaunchAd[]
+  regional: { categories: string[]; identities: Record<string, string> } | null
+}
+
+export const PLACEMENTS: [key: string, label: string][] = [
+  ['facebook:feed', 'Feed do Facebook'], ['facebook:story', 'Stories do Facebook'], ['facebook:facebook_reels', 'Reels do Facebook'],
+  ['instagram:stream', 'Feed do Instagram'], ['instagram:story', 'Stories do Instagram'], ['instagram:reels', 'Reels do Instagram'],
+  ['facebook:marketplace', 'Marketplace'], ['facebook:instream_video', 'Vídeo in-stream'], ['instagram:explore', 'Explorar do Instagram'],
+  ['audience_network:classic', 'Audience Network'],
+]
+
+export const EVENTS: [string, string][] = [['PURCHASE', 'Compra'], ['INITIATED_CHECKOUT', 'Início de checkout'], ['ADD_TO_CART', 'Adição ao carrinho'], ['LEAD', 'Lead']]
+
+export const CTAS: [string, string][] = [
+  ['LEARN_MORE', 'Saiba mais'], ['SHOP_NOW', 'Comprar agora'], ['BUY_NOW', 'Comprar já'], ['ORDER_NOW', 'Pedir agora'],
+  ['GET_OFFER', 'Obter oferta'], ['DOWNLOAD', 'Baixar'], ['SIGN_UP', 'Cadastre-se'],
+]
+
+type Extra = { key: string; label: string; for?: LaunchAd['kind'] }
+export const EXTRAS: Extra[] = [
+  { key: 'enhance_cta', label: 'Melhorar o botão' },
+  { key: 'inline_comment', label: 'Mostrar comentários relevantes' },
+  { key: 'text_optimizations', label: 'Trocar textos de lugar' },
+  { key: 'text_translation', label: 'Traduzir o texto' },
+  { key: 'site_extensions', label: 'Links extras do site' },
+  { key: 'product_browsing', label: 'Mostrar produtos' },
+  { key: 'image_touchups', label: 'Retocar a imagem', for: 'image' },
+  { key: 'image_brightness_and_contrast', label: 'Ajustar brilho e contraste', for: 'image' },
+  { key: 'image_animation', label: 'Animar a imagem', for: 'image' },
+  { key: 'image_templates', label: 'Aplicar moldura e texto', for: 'image' },
+  { key: 'image_uncrop', label: 'Expandir a imagem', for: 'image' },
+  { key: 'video_auto_crop', label: 'Cortar o vídeo', for: 'video' },
+  { key: 'video_filtering', label: 'Aplicar filtro no vídeo', for: 'video' },
+  { key: 'video_uncrop', label: 'Expandir o vídeo', for: 'video' },
+]
+
+export const emptyLaunch = (): LaunchConfig => ({
+  name: '', accountId: '', offerId: '', pageId: '', instagramId: '', pixelId: '', event: 'PURCHASE',
+  structure: 'single', budgetLevel: 'campaign', budgetCents: 2000, bid: 'volume', costCapCents: 0, startAt: '',
+  worldwide: false, countries: ['BR'], excluded: [], locales: [], ageMin: 18, ageMax: 65, gender: 0, advantage: true,
+  placements: PLACEMENTS.slice(0, 6).map(([k]) => k), mobileOnly: true,
+  link: '', displayLink: '', message: '', headline: '', description: '', cta: 'LEARN_MORE', urlTags: '',
+  extras: [], multiAdvertiser: false, ads: [], regional: null,
+})
+
+/** Completa rascunhos antigos e descarta campos desconhecidos ou do tipo errado. */
+export function normalizeLaunch(raw: any): LaunchConfig {
+  const base = emptyLaunch() as any
+  for (const k of Object.keys(base)) {
+    const v = raw?.[k]
+    if (v === undefined || v === null) continue
+    if (k === 'regional') base.regional = { categories: Array.isArray(v.categories) ? v.categories.map(String) : [], identities: v.identities && typeof v.identities === 'object' ? v.identities : {} }
+    else if (Array.isArray(base[k]) ? Array.isArray(v) : typeof v === typeof base[k]) base[k] = v
+  }
+  base.ads = base.ads.slice(0, 50).filter((a: any) => a && typeof a === 'object').map((a: any) => ({
+    id: String(a.id), name: String(a.name || '').slice(0, 100), kind: a.kind === 'video' ? 'video' : 'image',
+    hash: a.hash ? String(a.hash) : undefined, videoId: a.videoId ? String(a.videoId) : undefined,
+    thumb: typeof a.thumb === 'string' && a.thumb.startsWith('data:image/') && a.thumb.length < 60000 ? a.thumb : undefined,
+    message: a.message ? String(a.message) : undefined, headline: a.headline ? String(a.headline) : undefined,
+  }))
+  return base
+}
+
+const isUrl = (v: string) => { try { return new URL(v).protocol === 'https:' } catch { return false } }
+
+export const STEPS = [
+  { id: 'destino', label: 'Destino' }, { id: 'estrutura', label: 'Estrutura' }, { id: 'publico', label: 'Público' }, { id: 'anuncios', label: 'Anúncios' }, { id: 'revisao', label: 'Revisão' },
+] as const
+export type StepId = (typeof STEPS)[number]['id']
+
+/** O que falta para enviar, com a etapa onde se resolve. `minBudget` em centavos da moeda da conta. */
+export function launchIssues(c: LaunchConfig, minBudget = 0): { step: StepId; text: string }[] {
+  const out: { step: StepId; text: string }[] = []
+  let step: StepId = 'destino'
+  const need = (ok: unknown, text: string) => { if (!ok) out.push({ step, text }) }
+  need(c.accountId, 'Escolha a conta de anúncio.')
+  need(/^\d+$/.test(c.pageId), 'Escolha a página do Facebook.')
+  need(/^\d+$/.test(c.pixelId), 'Escolha o pixel.')
+  need(isUrl(c.link), 'O link da página precisa ser completo e começar com https://')
+  step = 'estrutura'
+  need(c.name.trim(), 'Dê um nome para a campanha.')
+  need(Number.isInteger(c.budgetCents) && c.budgetCents > 0 && c.budgetCents >= minBudget, minBudget ? `O orçamento mínimo desta conta é ${(minBudget / 100).toFixed(2).replace('.', ',')} por dia.` : 'Defina o orçamento diário.')
+  need(c.bid !== 'cap' || c.costCapCents > 0, 'Defina o custo máximo por resultado.')
+  step = 'publico'
+  need(c.worldwide || c.countries.length, 'Escolha pelo menos um país.')
+  need(c.ageMin >= 18 && c.ageMax <= 65 && c.ageMin <= c.ageMax, 'A idade precisa ficar entre 18 e 65, com a mínima menor que a máxima.')
+  need(c.placements.length, 'Escolha pelo menos um posicionamento.')
+  step = 'anuncios'
+  need(c.ads.length, 'Adicione pelo menos uma imagem ou vídeo.')
+  need(c.ads.every((a) => a.name.trim()), 'Todo anúncio precisa de um nome.')
+  need(c.ads.every((a) => (a.kind === 'video' ? a.videoId : a.hash)), 'Há arquivo que não terminou de subir. Remova e adicione de novo.')
+  need(new Set(c.ads.map((a) => a.name.trim())).size === c.ads.length, 'Há dois anúncios com o mesmo nome.')
+  need(c.ads.length ? c.ads.every((a) => (a.message || c.message).trim()) : c.message.trim(), 'Escreva o texto principal.')
+  return out
+}
+export const launchProblems = (c: LaunchConfig, minBudget = 0) => launchIssues(c, minBudget).map((i) => i.text)
+
+/* Formatos tirados do historico de campanhas do usuario (dez/2026). Pagina, pixel e textos nao fazem parte. */
+export type Preset = { id: string; name: string; text: string; budget: Record<string, number>; cap?: Record<string, number>; config: Partial<LaunchConfig> }
+const SPANISH = [7, 23]
+const NO_VERIFICATION = ['BR', 'IN', 'MY', 'SG', 'TH', 'TW', 'VE']
+const STANDARD = { ageMin: 18, ageMax: 65, gender: 0 as const, advantage: true, placements: PLACEMENTS.slice(0, 6).map(([k]) => k), mobileOnly: true, event: 'PURCHASE', bid: 'volume' as const, costCapCents: 0 }
+const WORLD = { ...STANDARD, worldwide: true, countries: [], excluded: NO_VERIFICATION, locales: SPANISH }
+const BRAZIL = { ...STANDARD, worldwide: false, countries: ['BR'], excluded: [], locales: [] }
+export const PRESETS: Preset[] = [
+  { id: 'es-mundo', name: 'Espanhol, mundo todo', text: 'Seu formato mais usado: uma campanha CBO por criativo.', budget: { BRL: 1500, USD: 280 }, config: { ...WORLD, structure: 'campaigns', budgetLevel: 'campaign' } },
+  { id: 'es-latam', name: 'Espanhol, América Latina', text: 'Só Argentina, Chile, Colômbia, Costa Rica, México, Peru e Paraguai.', budget: { BRL: 1500, USD: 280 }, config: { ...WORLD, worldwide: false, countries: ['AR', 'CL', 'CO', 'CR', 'MX', 'PE', 'PY'], excluded: [], structure: 'campaigns', budgetLevel: 'campaign' } },
+  { id: 'br-cbo', name: 'Brasil, CBO', text: 'Uma campanha CBO por criativo, entregando só no Brasil.', budget: { BRL: 1500, USD: 280 }, config: { ...BRAZIL, structure: 'campaigns', budgetLevel: 'campaign' } },
+  { id: 'br-abo', name: 'Brasil, teste ABO', text: 'Uma campanha com um conjunto por criativo, cada um com o próprio orçamento.', budget: { BRL: 1500, USD: 280 }, config: { ...BRAZIL, structure: 'adsets', budgetLevel: 'adset' } },
+  { id: 'es-escala', name: 'Pré-escala em espanhol', text: 'Os criativos que venderam, juntos no mesmo conjunto, com orçamento dobrado.', budget: { BRL: 3000, USD: 560 }, config: { ...WORLD, structure: 'single', budgetLevel: 'campaign' } },
+  { id: 'es-cap', name: 'Custo máximo em espanhol', text: 'Mesmo conjunto, com limite de custo por compra. Confira o valor para a sua oferta.', budget: { BRL: 3000, USD: 560 }, cap: { BRL: 1800 }, config: { ...WORLD, structure: 'single', budgetLevel: 'campaign', bid: 'cap' } },
+]
+
+export function presetConfig(p: Preset, currency: string): Partial<LaunchConfig> {
+  return { ...p.config, ...(p.budget[currency] ? { budgetCents: p.budget[currency] } : {}), ...(p.config.bid === 'cap' ? { costCapCents: p.cap?.[currency] ?? 0 } : {}) }
+}
+
+/** Junta um modelo ao que veio da ultima campanha. Verificacao regional so serve para a mesma area de entrega. */
+export const withPreset = (c: LaunchConfig, p: Preset, currency: string): LaunchConfig => {
+  const next = { ...c, ...presetConfig(p, currency) }
+  return { ...next, regional: next.worldwide && c.worldwide ? c.regional : null }
+}
+
+export type Plan = { key: string; name: string; adsets: { key: string; name: string; ads: { key: string; name: string; ad: LaunchAd }[] }[] }[]
+
+/** Arvore do que sera criado. A chave identifica cada item ao continuar um envio interrompido. */
+export function launchPlan(c: LaunchConfig): Plan {
+  const name = c.name.trim()
+  const full = (a: LaunchAd) => `${name}-${a.name.trim()}`
+  const leaf = (a: LaunchAd) => ({ key: `ad:${a.id}`, name: full(a), ad: a })
+  if (c.structure === 'campaigns') return c.ads.map((a) => ({ key: `c:${a.id}`, name: full(a), adsets: [{ key: `s:${a.id}`, name: full(a), ads: [leaf(a)] }] }))
+  if (c.structure === 'adsets') return [{ key: 'c', name, adsets: c.ads.map((a) => ({ key: `s:${a.id}`, name: full(a), ads: [leaf(a)] })) }]
+  return [{ key: 'c', name, adsets: [{ key: 's', name, ads: c.ads.map(leaf) }] }]
+}
+
+/** Quanto a estrutura inteira pode gastar por dia. */
+export function dailyTotal(c: LaunchConfig) {
+  const plan = launchPlan(c)
+  return c.budgetCents * (c.budgetLevel === 'campaign' ? plan.length : plan.reduce((n, p) => n + p.adsets.length, 0))
+}
+
+const bidStrategy = (c: LaunchConfig) => (c.bid === 'cap' ? 'COST_CAP' : 'LOWEST_COST_WITHOUT_CAP')
+
+export const campaignBody = (c: LaunchConfig, name: string) => ({
+  name, objective: 'OUTCOME_SALES', buying_type: 'AUCTION', status: 'PAUSED', special_ad_categories: [],
+  ...(c.budgetLevel === 'campaign'
+    ? { daily_budget: c.budgetCents, bid_strategy: bidStrategy(c) }
+    : { is_adset_budget_sharing_enabled: false }),
+})
+
+export function targetingOf(c: LaunchConfig) {
+  const positions: Record<string, string[]> = {}
+  for (const p of c.placements) {
+    const [platform, position] = p.split(':')
+    ;(positions[platform] ??= []).push(position)
+  }
+  return {
+    geo_locations: { ...(c.worldwide ? { country_groups: ['worldwide'] } : { countries: c.countries }), location_types: ['home', 'recent'] },
+    ...(c.excluded.length ? { excluded_geo_locations: { countries: c.excluded, location_types: ['home', 'recent'] } } : {}),
+    ...(c.locales.length ? { locales: c.locales } : {}),
+    ...(c.gender ? { genders: [c.gender] } : {}),
+    // Com o publico Advantage+ a idade e sugestao; o limite rigido so aceita 18-65.
+    ...(c.advantage ? { age_min: 18, age_max: 65, age_range: [c.ageMin, c.ageMax] } : { age_min: c.ageMin, age_max: c.ageMax }),
+    targeting_automation: { advantage_audience: c.advantage ? 1 : 0 },
+    publisher_platforms: Object.keys(positions),
+    ...Object.fromEntries(Object.entries(positions).map(([platform, list]) => [`${platform}_positions`, list])),
+    ...(c.mobileOnly ? { device_platforms: ['mobile'] } : {}),
+  }
+}
+
+export const adsetBody = (c: LaunchConfig, name: string, campaignId: string, startTime?: string) => ({
+  name, campaign_id: campaignId, status: 'ACTIVE', billing_event: 'IMPRESSIONS', optimization_goal: 'OFFSITE_CONVERSIONS', destination_type: 'WEBSITE',
+  promoted_object: { pixel_id: c.pixelId, custom_event_type: c.event },
+  attribution_spec: [{ event_type: 'CLICK_THROUGH', window_days: 7 }, { event_type: 'VIEW_THROUGH', window_days: 1 }, { event_type: 'ENGAGED_VIDEO_VIEW', window_days: 1 }],
+  targeting: targetingOf(c),
+  ...(c.budgetLevel === 'adset' ? { daily_budget: c.budgetCents, bid_strategy: bidStrategy(c) } : {}),
+  ...(c.bid === 'cap' ? { bid_amount: c.costCapCents } : {}),
+  ...(startTime ? { start_time: startTime } : {}),
+  ...(c.regional?.categories.length ? { regional_regulated_categories: c.regional.categories } : {}),
+  ...(c.regional && Object.keys(c.regional.identities).length ? { regional_regulation_identities: c.regional.identities } : {}),
+})
+
+export function creativeBody(c: LaunchConfig, ad: LaunchAd, videoThumb?: string) {
+  const message = (ad.message || c.message).trim()
+  const headline = (ad.headline || c.headline).trim()
+  const description = c.description.trim()
+  const caption = c.displayLink.trim()
+  const call_to_action = { type: c.cta, value: { link: c.link, ...(caption && ad.kind === 'video' ? { link_caption: caption } : {}) } }
+  return {
+    object_story_spec: {
+      page_id: c.pageId,
+      ...(c.instagramId ? { instagram_user_id: c.instagramId } : {}),
+      ...(ad.kind === 'video'
+        ? { video_data: { video_id: ad.videoId, image_url: videoThumb, message, ...(headline ? { title: headline } : {}), ...(description ? { link_description: description } : {}), call_to_action } }
+        : { link_data: { link: c.link, image_hash: ad.hash, message, ...(headline ? { name: headline } : {}), ...(description ? { description } : {}), ...(caption ? { caption } : {}), call_to_action } }),
+    },
+    ...(c.urlTags ? { url_tags: c.urlTags } : {}),
+    degrees_of_freedom_spec: {
+      creative_features_spec: Object.fromEntries(EXTRAS.filter((e) => !e.for || e.for === ad.kind).map((e) => [e.key, { enroll_status: c.extras.includes(e.key) ? 'OPT_IN' : 'OPT_OUT' }])),
+    },
+    contextual_multi_ads: { enroll_status: c.multiAdvertiser ? 'OPT_IN' : 'OPT_OUT' },
+  }
+}
+
+/** "2026-12-17T00:05" no fuso da operacao -> ISO com deslocamento. */
+export function startTimeOf(local: string, tzOffset: number) {
+  if (!local) return undefined
+  const sign = tzOffset < 0 ? '-' : '+'
+  return `${local}:00${sign}${String(Math.abs(tzOffset)).padStart(2, '0')}:00`
+}
+
+/** Le a configuracao de um conjunto que ja existe na Meta, para preencher a tela. */
+export function launchFromAdset(campaign: any, adset: any): Partial<LaunchConfig> {
+  const t = adset.targeting || {}
+  const ad = adset.ads?.data?.[0]
+  const story = ad?.creative?.object_story_spec || {}
+  const known = new Set(PLACEMENTS.map(([k]) => k))
+  const placements = (t.publisher_platforms || []).flatMap((p: string) => (t[`${p}_positions`] || []).map((x: string) => `${p}:${x}`)).filter((k: string) => known.has(k))
+  const [ageMin, ageMax] = t.age_range?.length === 2 ? t.age_range : [t.age_min ?? 18, t.age_max ?? 65]
+  const budget = Number(campaign.daily_budget || adset.daily_budget || 0)
+  const groups: string[] = t.geo_locations?.country_groups || []
+  const identities = adset.regional_regulation_identities || {}
+  return {
+    pageId: story.page_id ? String(story.page_id) : '', instagramId: story.instagram_user_id ? String(story.instagram_user_id) : '',
+    pixelId: String(adset.promoted_object?.pixel_id || ''), event: adset.promoted_object?.custom_event_type || 'PURCHASE',
+    budgetLevel: campaign.daily_budget ? 'campaign' : 'adset', ...(budget ? { budgetCents: budget } : {}),
+    ...((campaign.bid_strategy || adset.bid_strategy) === 'COST_CAP' ? { bid: 'cap' as const, costCapCents: Number(adset.bid_amount) || 0 } : { bid: 'volume' as const, costCapCents: 0 }),
+    worldwide: groups.includes('worldwide'), countries: t.geo_locations?.countries || [], excluded: t.excluded_geo_locations?.countries || [],
+    locales: t.locales || [], ageMin, ageMax, gender: t.genders?.length === 1 ? t.genders[0] : 0,
+    advantage: Number(t.targeting_automation?.advantage_audience) === 1,
+    ...(placements.length ? { placements } : {}), mobileOnly: t.device_platforms?.length === 1 && t.device_platforms[0] === 'mobile',
+    ...(ad?.creative?.url_tags ? { urlTags: String(ad.creative.url_tags) } : {}),
+    regional: adset.regional_regulated_categories?.length ? { categories: adset.regional_regulated_categories, identities } : null,
+  }
+}

@@ -1,0 +1,147 @@
+import { db, initDb } from './db'
+import { landingKey } from './attribution'
+import type { Filters, Range } from './metrics'
+import { listOffers, offerOfProduct } from './offer-config'
+
+const n = (v: any) => Number(v || 0)
+export const NO_OFFER = 'Sem oferta identificada'
+
+type Votes = Map<string, Map<string, number>>
+const vote = (votes: Votes, key: string, name: string, weight: number) => {
+  const row = votes.get(key) ?? new Map<string, number>()
+  row.set(name, (row.get(name) ?? 0) + weight)
+  votes.set(key, row)
+}
+const winner = (row?: Map<string, number>) => (row ? [...row].sort((a, b) => b[1] - a[1])[0]?.[0] : undefined)
+
+/**
+ * Descobre a oferta de cada campanha e de cada venda. Vinculo feito a mao vale mais que tudo;
+ * depois, a pagina de vendas e os produtos cadastrados.
+ * No resto, a Meta informa gasto por campanha, nao por produto, entao cada campanha
+ * e ligada a oferta que ela mais vendeu no historico. Campanha sem venda herda a oferta das
+ * outras campanhas com a mesma pagina de destino; sem isso, cai em "Sem oferta identificada".
+ */
+export async function offerResolver(dashboardId: string) {
+  await initDb()
+  const [registered, history, landingRows, manual, campaigns] = await Promise.all([
+    listOffers(dashboardId),
+    db.execute({
+      sql: `SELECT o.campaign_id, i.product_name AS product, COUNT(*) AS total
+            FROM orders o JOIN order_items i ON i.order_id = o.id
+            WHERE o.dashboard_id = ? AND o.campaign_id IS NOT NULL AND i.is_bump = 0
+            GROUP BY o.campaign_id, i.product_name`,
+      args: [dashboardId],
+    }),
+    db.execute({
+      sql: `SELECT DISTINCT campaign_id, landing FROM ad_objects
+            WHERE dashboard_id = ? AND level = 'ad' AND campaign_id IS NOT NULL AND landing <> ''`,
+      args: [dashboardId],
+    }),
+    db.execute({ sql: `SELECT object_id, offer_id FROM offer_links WHERE dashboard_id = ?`, args: [dashboardId] }),
+    db.execute({ sql: `SELECT object_id, account_id FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign'`, args: [dashboardId] }),
+  ])
+
+  const names = new Map(registered.map((o) => [o.id, o.name]))
+  const ofProduct = (product?: string | null) => offerOfProduct(registered, product)?.name
+  const byPage = new Map(registered.flatMap((o) => { const key = landingKey(o.pageUrl); return key ? [[key, o.name] as const] : [] }))
+  const links = new Map((manual.rows as any[]).map((r) => [String(r.object_id), names.get(String(r.offer_id))]))
+  const accountOf = new Map((campaigns.rows as any[]).map((r) => [String(r.object_id), String(r.account_id)]))
+
+  const byCampaign: Votes = new Map()
+  for (const r of history.rows as any[]) vote(byCampaign, r.campaign_id, ofProduct(r.product) ?? r.product, n(r.total))
+  const byLanding: Votes = new Map()
+  const landings = new Map<string, string[]>()
+  for (const r of landingRows.rows as any[]) {
+    landings.set(r.campaign_id, [...(landings.get(r.campaign_id) ?? []), r.landing])
+    for (const [offer, total] of byCampaign.get(r.campaign_id) ?? []) vote(byLanding, r.landing, offer, total)
+  }
+  const first = <T>(list: string[], pick: (v: string) => T | undefined) => { for (const v of list) { const r = pick(v); if (r) return r } return undefined }
+
+  const linked = (campaignId?: string | null) => (campaignId ? links.get(campaignId) ?? links.get(accountOf.get(campaignId) ?? '') : undefined)
+  const ofCampaign = (campaignId?: string | null): string | undefined => {
+    if (!campaignId) return undefined
+    const pages = landings.get(campaignId) ?? []
+    return linked(campaignId) ?? first(pages, (p) => byPage.get(p)) ?? winner(byCampaign.get(campaignId)) ?? first(pages, (p) => winner(byLanding.get(p)))
+  }
+  // Order bump conta na oferta da campanha que trouxe a pessoa, junto do gasto que o gerou.
+  const ofOrder = (product?: string | null, campaignId?: string | null): string =>
+    linked(campaignId) ?? ofProduct(product) ?? ofCampaign(campaignId) ?? (product || NO_OFFER)
+  const idOf = (name: string) => registered.find((o) => o.name === name)?.id ?? null
+  return { ofCampaign, ofOrder, linked, idOf }
+}
+
+/** Order bump vale para a oferta do pedido principal. */
+const MAIN_PRODUCT = `(SELECT product_name FROM order_items i WHERE i.order_id = COALESCE(orders.parent_id, orders.id) ORDER BY i.is_bump, i.price_cents DESC LIMIT 1) AS product`
+
+/** Pedidos e campanhas de uma oferta, para recortar qualquer metrica. */
+export async function offerScope(dashboardId: string, range: Range, name: string): Promise<Pick<Filters, 'orderIds' | 'campaignIds'>> {
+  const resolver = await offerResolver(dashboardId)
+  const [orders, campaigns] = await Promise.all([
+    db.execute({ sql: `SELECT id, campaign_id, ${MAIN_PRODUCT} FROM orders WHERE dashboard_id = ? AND created_at BETWEEN ? AND ?`, args: [dashboardId, range.fromUtc, range.toUtc] }),
+    db.execute({
+      sql: `SELECT object_id AS id FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign'
+            UNION SELECT DISTINCT campaign_id FROM ad_insights WHERE dashboard_id = ? AND campaign_id IS NOT NULL`,
+      args: [dashboardId, dashboardId],
+    }),
+  ])
+  return {
+    orderIds: (orders.rows as any[]).filter((o) => resolver.ofOrder(o.product, o.campaign_id) === name).map((o) => String(o.id)),
+    campaignIds: (campaigns.rows as any[]).map((c) => String(c.id)).filter((id) => (resolver.ofCampaign(id) ?? NO_OFFER) === name),
+  }
+}
+
+/** Lucro por oferta no periodo. */
+export async function getOffers(dashboardId: string, range: Range, filters: Filters = {}) {
+  await initDb()
+  const accounts = filters.adAccountIds ?? []
+  const accountSql = accounts.length ? ` AND account_id IN (${accounts.map(() => '?').join(',')})` : ''
+  const [resolver, spend, orders, active] = await Promise.all([
+    offerResolver(dashboardId),
+    db.execute({
+      sql: `SELECT campaign_id, SUM(spend_cents) AS spend FROM ad_insights
+            WHERE dashboard_id = ? AND date BETWEEN ? AND ?${accountSql} GROUP BY campaign_id HAVING SUM(spend_cents) > 0`,
+      args: [dashboardId, range.fromLocal, range.toLocal, ...accounts],
+    }),
+    db.execute({
+      sql: `SELECT id, campaign_id, created_at, net_cents, cost_cents + tax_cents AS cost, parent_id, ${MAIN_PRODUCT},
+                   (SELECT product_name FROM order_items i WHERE i.order_id = orders.id ORDER BY i.is_bump LIMIT 1) AS own_product
+            FROM orders WHERE dashboard_id = ? AND created_at BETWEEN ? AND ? AND status = 'paid'${accountSql}
+            ORDER BY created_at DESC`,
+      args: [dashboardId, range.fromUtc, range.toUtc, ...accounts],
+    }),
+    db.execute({
+      sql: `SELECT o.object_id FROM ad_objects o JOIN ad_accounts a ON a.dashboard_id = o.dashboard_id AND a.account_id = o.account_id
+            WHERE o.dashboard_id = ? AND o.level = 'campaign' AND o.effective_status = 'ACTIVE' AND a.enabled = 1`,
+      args: [dashboardId],
+    }),
+  ])
+
+  const offers = new Map<string, { id: string | null; name: string; revenue: number; spend: number; cost: number; sales: number; campaigns: number; active: boolean }>()
+  const entry = (name: string) => {
+    const row = offers.get(name) ?? { id: resolver.idOf(name), name, revenue: 0, spend: 0, cost: 0, sales: 0, campaigns: 0, active: false }
+    offers.set(name, row)
+    return row
+  }
+  const live = new Set((active.rows as any[]).map((r) => r.object_id))
+  for (const r of spend.rows as any[]) {
+    const row = entry(resolver.ofCampaign(r.campaign_id) ?? NO_OFFER)
+    row.spend += n(r.spend)
+    row.campaigns++
+    if (row.name !== NO_OFFER && live.has(r.campaign_id)) row.active = true
+  }
+  const sales = (orders.rows as any[]).map((r) => {
+    const offer = resolver.ofOrder(r.product, r.campaign_id)
+    const row = entry(offer)
+    row.revenue += n(r.net_cents)
+    row.cost += n(r.cost)
+    if (!r.parent_id) row.sales++
+    return { id: r.id, product: r.own_product, bump: !!r.parent_id, offer, createdAt: r.created_at, revenue: n(r.net_cents) }
+  })
+
+  const rows = [...offers.values()].map((r) => ({ ...r, profit: r.revenue - r.spend - r.cost, roas: r.spend > 0 ? r.revenue / r.spend : null }))
+  return {
+    positive: rows.filter((r) => r.profit >= 0).sort((a, b) => b.profit - a.profit),
+    negative: rows.filter((r) => r.profit < 0).sort((a, b) => a.profit - b.profit),
+    latest: sales.slice(0, 6),
+  }
+}

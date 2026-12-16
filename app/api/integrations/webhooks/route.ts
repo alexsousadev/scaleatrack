@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
     const r = await db.execute({
-      sql: `SELECT id, name, platform, enabled, created_at FROM webhooks WHERE dashboard_id = ? ORDER BY created_at DESC`,
+      sql: `SELECT id, name, platform, currency, enabled, created_at FROM webhooks WHERE dashboard_id = ? ORDER BY created_at DESC`,
       args: [dashboardId],
     })
     return NextResponse.json({
@@ -56,6 +56,21 @@ export async function POST(req: NextRequest) {
       args: [id, dashboardId, name || normalizedPlatform, normalizedPlatform, secret || null],
     })
     return NextResponse.json({ id, name: name || normalizedPlatform, platform: normalizedPlatform, integrationUrls: urlsFor(req, normalizedPlatform, id) })
+  } catch (e) {
+    return errorResponse(e)
+  }
+}
+
+const CURRENCIES = ['BRL', 'USD', 'EUR']
+
+/** Moeda da conexao, para plataformas que nao informam no webhook. Vale para as proximas vendas. */
+export async function PATCH(req: NextRequest) {
+  try {
+    const { id, currency } = await req.json()
+    if (!CURRENCIES.includes(currency)) return NextResponse.json({ error: 'Moeda inválida.' }, { status: 400 })
+    await initDb()
+    await db.execute({ sql: `UPDATE webhooks SET currency = ? WHERE id = ?`, args: [currency, String(id || '')] })
+    return NextResponse.json({ ok: true })
   } catch (e) {
     return errorResponse(e)
   }

@@ -30,6 +30,9 @@ export type Filters = {
   platforms?: string[] | null
   trafficSource?: string | null
   adAccountIds?: string[] | null
+  /** Recorte de uma oferta: os dois juntos, montados por offerScope(). */
+  orderIds?: string[] | null
+  campaignIds?: string[] | null
 }
 
 function filterSql(filters: Filters, args: any[]): string {
@@ -52,11 +55,17 @@ function filterSql(filters: Filters, args: any[]): string {
       .join(',')}))`
     args.push(...filters.productNames)
   }
+  if (filters.orderIds) {
+    sql += ` AND o.id IN (SELECT value FROM json_each(?))`
+    args.push(JSON.stringify(filters.orderIds))
+  }
   return sql
 }
 
 const APPROVED = `o.status = 'paid'`
 const PENDING = `o.status = 'waiting_payment'`
+/** Order bump soma no faturamento, mas faz parte da venda principal: nao conta como outra venda. */
+const IS_SALE = `(o.parent_id IS NULL)`
 
 export type Summary = Awaited<ReturnType<typeof getSummary>>
 
@@ -68,24 +77,28 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
 
   const totalsQuery = db.execute({
     sql: `SELECT
-            COUNT(*)                                                    AS total,
-            SUM(CASE WHEN ${APPROVED} THEN 1 ELSE 0 END)                AS approved,
-            SUM(CASE WHEN ${PENDING} THEN 1 ELSE 0 END)                 AS pending,
-            SUM(CASE WHEN o.status = 'refused' THEN 1 ELSE 0 END)       AS refused,
-            SUM(CASE WHEN o.status = 'refunded' THEN 1 ELSE 0 END)      AS refunded,
-            SUM(CASE WHEN o.status = 'chargedback' THEN 1 ELSE 0 END)   AS chargedback,
+            SUM(${IS_SALE})                                                    AS total,
+            SUM(CASE WHEN ${APPROVED} THEN ${IS_SALE} ELSE 0 END)                AS approved,
+            SUM(CASE WHEN ${PENDING} THEN ${IS_SALE} ELSE 0 END)                 AS pending,
+            SUM(CASE WHEN o.status = 'refused' THEN ${IS_SALE} ELSE 0 END)       AS refused,
+            SUM(CASE WHEN o.status = 'refunded' THEN ${IS_SALE} ELSE 0 END)      AS refunded,
+            SUM(CASE WHEN o.status = 'chargedback' THEN ${IS_SALE} ELSE 0 END)   AS chargedback,
             SUM(CASE WHEN ${APPROVED} THEN o.net_cents ELSE 0 END)      AS net_revenue,
             SUM(CASE WHEN ${APPROVED} THEN o.gross_cents ELSE 0 END)    AS gross_revenue,
             SUM(CASE WHEN ${PENDING} THEN o.net_cents ELSE 0 END)       AS pending_revenue,
+            SUM(CASE WHEN o.status = 'refunded' THEN o.net_cents ELSE 0 END)     AS refunded_revenue,
             SUM(CASE WHEN ${APPROVED} THEN o.cost_cents ELSE 0 END)     AS cost,
             SUM(CASE WHEN ${APPROVED} THEN o.tax_cents ELSE 0 END)      AS tax,
-            SUM(CASE WHEN o.payment_method = 'credit_card' THEN 1 ELSE 0 END)                         AS cc_total,
-            SUM(CASE WHEN o.payment_method = 'credit_card' AND ${APPROVED} THEN 1 ELSE 0 END)         AS cc_approved,
-            SUM(CASE WHEN o.payment_method = 'credit_card' AND o.status = 'refused' THEN 1 ELSE 0 END) AS cc_refused
+            SUM(CASE WHEN o.payment_method = 'credit_card' THEN ${IS_SALE} ELSE 0 END)                         AS cc_total,
+            SUM(CASE WHEN o.payment_method = 'credit_card' AND ${APPROVED} THEN ${IS_SALE} ELSE 0 END)         AS cc_approved,
+            SUM(CASE WHEN o.payment_method = 'credit_card' AND o.status = 'refused' THEN ${IS_SALE} ELSE 0 END) AS cc_refused
           FROM orders o WHERE ${where}`,
     args,
   })
   const n = (v: any) => Number(v || 0)
+  // created_at e UTC. A diferenca sai do proprio periodo, que ja respeita o fuso do dashboard.
+  const shift = `${(Date.parse(`${range.fromLocal}T00:00:00Z`) - Date.parse(range.fromUtc)) / 60000} minutes`
+  const localTime = `datetime(o.created_at, '${shift}')`
 
   const spendArgs: any[] = [dashboardId, range.fromLocal, range.toLocal]
   let spendWhere = `dashboard_id = ? AND date BETWEEN ? AND ?`
@@ -97,8 +110,13 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     spendWhere += ` AND platform = ?`
     spendArgs.push(filters.trafficSource)
   }
+  if (filters.campaignIds) {
+    spendWhere += ` AND campaign_id IN (SELECT value FROM json_each(?))`
+    spendArgs.push(JSON.stringify(filters.campaignIds))
+  }
   const spendQuery = db.execute({
-    sql: `SELECT SUM(spend_cents) AS spend, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(link_clicks) AS link_clicks
+    sql: `SELECT SUM(spend_cents) AS spend, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(link_clicks) AS link_clicks,
+                 SUM(landing_page_views) AS landing_views, SUM(initiate_checkouts) AS ic
           FROM ad_insights WHERE ${spendWhere}`,
     args: spendArgs,
   })
@@ -110,17 +128,17 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
 
   // Series por hora e por dia, ja no fuso do dashboard.
   const byDayQuery = db.execute({
-    sql: `SELECT substr(o.created_at, 1, 10) AS day,
+    sql: `SELECT substr(${localTime}, 1, 10) AS day,
                  SUM(CASE WHEN ${APPROVED} THEN o.net_cents ELSE 0 END) AS revenue,
-                 SUM(CASE WHEN ${APPROVED} THEN 1 ELSE 0 END)           AS sales
+                 SUM(CASE WHEN ${APPROVED} THEN ${IS_SALE} ELSE 0 END)           AS sales
           FROM orders o WHERE ${where} GROUP BY day ORDER BY day`,
     args: [...args],
   })
 
   const byHourQuery = db.execute({
-    sql: `SELECT CAST(substr(o.created_at, 12, 2) AS INTEGER) AS hour,
+    sql: `SELECT CAST(substr(${localTime}, 12, 2) AS INTEGER) AS hour,
                  SUM(CASE WHEN ${APPROVED} THEN o.net_cents ELSE 0 END) AS revenue,
-                 SUM(CASE WHEN ${APPROVED} THEN 1 ELSE 0 END)           AS sales
+                 SUM(CASE WHEN ${APPROVED} THEN ${IS_SALE} ELSE 0 END)           AS sales
           FROM orders o WHERE ${where} GROUP BY hour ORDER BY hour`,
     args: [...args],
   })
@@ -128,8 +146,9 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
   const byProductQuery = db.execute({
     sql: `SELECT i.product_name AS name,
                  COUNT(DISTINCT o.id)                                     AS sales,
+                 MIN(i.is_bump)                                           AS bump,
                  SUM(CASE WHEN ${APPROVED} THEN o.net_cents ELSE 0 END)   AS revenue
-          FROM orders o JOIN order_items i ON i.order_id = o.id
+          FROM orders o JOIN (SELECT DISTINCT order_id, product_name, is_bump FROM order_items) i ON i.order_id = o.id
           WHERE ${where} AND ${APPROVED}
           GROUP BY i.product_name ORDER BY revenue DESC LIMIT 20`,
     args: [...args],
@@ -137,8 +156,8 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
 
   const byPaymentMethodQuery = db.execute({
     sql: `SELECT COALESCE(o.payment_method, 'outro') AS method,
-                 COUNT(*) AS total,
-                 SUM(CASE WHEN ${APPROVED} THEN 1 ELSE 0 END) AS sales,
+                 SUM(${IS_SALE}) AS total,
+                 SUM(CASE WHEN ${APPROVED} THEN ${IS_SALE} ELSE 0 END) AS sales,
                  SUM(CASE WHEN ${APPROVED} THEN o.net_cents ELSE 0 END) AS revenue
           FROM orders o WHERE ${where} GROUP BY method ORDER BY total DESC`,
     args: [...args],
@@ -146,7 +165,7 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
 
   const byPlacementQuery = db.execute({
     sql: `SELECT COALESCE(NULLIF(o.utm_term, ''), 'Outros') AS placement,
-                 SUM(CASE WHEN ${APPROVED} THEN 1 ELSE 0 END) AS sales,
+                 SUM(CASE WHEN ${APPROVED} THEN ${IS_SALE} ELSE 0 END) AS sales,
                  SUM(CASE WHEN ${APPROVED} THEN o.net_cents ELSE 0 END) AS revenue
           FROM orders o WHERE ${where} GROUP BY placement ORDER BY sales DESC`,
     args: [...args],
@@ -164,14 +183,14 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
 
   const bySourceQuery = db.execute({
     sql: `SELECT COALESCE(o.traffic_source, 'organic') AS source,
-                 COUNT(*) AS orders,
+                 SUM(${IS_SALE}) AS orders,
                  SUM(CASE WHEN ${APPROVED} THEN o.net_cents ELSE 0 END) AS revenue
           FROM orders o WHERE ${where} GROUP BY source ORDER BY revenue DESC`,
     args: [...args],
   })
 
   const untrackedQuery = db.execute({
-    sql: `SELECT COUNT(*) AS c FROM orders o WHERE ${where} AND ${APPROVED} AND o.ad_id IS NULL AND o.campaign_id IS NULL`,
+    sql: `SELECT SUM(${IS_SALE}) AS c FROM orders o WHERE ${where} AND ${APPROVED} AND o.ad_id IS NULL AND o.campaign_id IS NULL`,
     args: [...args],
   })
 
@@ -247,7 +266,8 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
   const spend = n(s.spend)
   const cost = n(t.cost)
   const tax = n(t.tax)
-  const otherExpenses = n((expenses.rows[0] as any)?.total)
+  // Despesa geral da operacao nao pertence a uma oferta so.
+  const otherExpenses = filters.campaignIds ? 0 : n((expenses.rows[0] as any)?.total)
   const profit = netRevenue - spend - cost - tax - otherExpenses
 
   const approved = n(t.approved)
@@ -317,6 +337,7 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     revenue: netRevenue,
     grossRevenue: n(t.gross_revenue),
     pendingRevenue: n(t.pending_revenue),
+    refundedRevenue: n(t.refunded_revenue),
     spend,
     cost,
     tax,
@@ -341,6 +362,8 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     cpt: total > 0 && spend > 0 ? Math.round(spend / total) : null,
     cpp: pending > 0 && spend > 0 ? Math.round(spend / pending) : null,
     approvalRate: n(t.cc_total) > 0 ? n(t.cc_approved) / n(t.cc_total) : null,
+    /** So numeros da Meta, sem estimativa. */
+    metaFunnel: { clicks, landing: n(s.landing_views), ic: n(s.ic) },
     impressions: n(s.impressions),
     clicks,
     totalClicks: traffic.totalClicks,
@@ -384,13 +407,13 @@ export async function getByUtm(dashboardId: string, groupBy: string, range: Rang
   const idExpr =
     groupBy === 'utmCampaign' ? 'o.campaign_id' : groupBy === 'utmMedium' ? 'o.adset_id' : groupBy === 'utmContent' ? 'o.ad_id' : 'NULL'
 
-  const rows = await db.execute({
+  const rowsQuery = db.execute({
     sql: `SELECT COALESCE(${col}, '(vazio)') AS value,
                  ${idExpr} AS object_id,
-                 COUNT(*)                                                  AS total_orders,
-                 SUM(CASE WHEN ${APPROVED} THEN 1 ELSE 0 END)              AS approved_orders,
-                 SUM(CASE WHEN ${PENDING} THEN 1 ELSE 0 END)               AS pending_orders,
-                 SUM(CASE WHEN o.status = 'refunded' THEN 1 ELSE 0 END)    AS refunded_orders,
+                 SUM(${IS_SALE})                                                  AS total_orders,
+                 SUM(CASE WHEN ${APPROVED} THEN ${IS_SALE} ELSE 0 END)              AS approved_orders,
+                 SUM(CASE WHEN ${PENDING} THEN ${IS_SALE} ELSE 0 END)               AS pending_orders,
+                 SUM(CASE WHEN o.status = 'refunded' THEN ${IS_SALE} ELSE 0 END)    AS refunded_orders,
                  SUM(CASE WHEN ${APPROVED} THEN o.net_cents ELSE 0 END)    AS revenue,
                  SUM(CASE WHEN ${APPROVED} THEN o.gross_cents ELSE 0 END)  AS gross_revenue,
                  SUM(CASE WHEN ${APPROVED} THEN o.cost_cents + o.tax_cents ELSE 0 END) AS cost
@@ -400,12 +423,13 @@ export async function getByUtm(dashboardId: string, groupBy: string, range: Rang
     args,
   })
 
-  const spendRows = await db.execute({
+  const spendQuery = db.execute({
     sql: `SELECT ${groupBy === 'utmCampaign' ? 'campaign_id' : groupBy === 'utmMedium' ? 'adset_id' : 'ad_id'} AS object_id,
                  SUM(spend_cents) AS spend, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(link_clicks) AS link_clicks
           FROM ad_insights WHERE dashboard_id = ? AND date BETWEEN ? AND ? GROUP BY object_id`,
     args: [dashboardId, range.fromLocal, range.toLocal],
   })
+  const [rows, spendRows] = await Promise.all([rowsQuery, spendQuery])
   const spendBy = new Map<string, any>()
   for (const r of spendRows.rows as any[]) if (r.object_id) spendBy.set(String(r.object_id), r)
 
@@ -435,12 +459,12 @@ export async function getAdObjects(
     args.push(parentId)
   }
 
-  const salesRows = await db.execute({
+  const salesQuery = db.execute({
     sql: `SELECT o.${col} AS object_id,
-                 COUNT(*)                                                  AS total_orders,
-                 SUM(CASE WHEN ${APPROVED} THEN 1 ELSE 0 END)              AS approved_orders,
-                 SUM(CASE WHEN ${PENDING} THEN 1 ELSE 0 END)               AS pending_orders,
-                 SUM(CASE WHEN o.status = 'refunded' THEN 1 ELSE 0 END)    AS refunded_orders,
+                 SUM(${IS_SALE})                                                  AS total_orders,
+                 SUM(CASE WHEN ${APPROVED} THEN ${IS_SALE} ELSE 0 END)              AS approved_orders,
+                 SUM(CASE WHEN ${PENDING} THEN ${IS_SALE} ELSE 0 END)               AS pending_orders,
+                 SUM(CASE WHEN o.status = 'refunded' THEN ${IS_SALE} ELSE 0 END)    AS refunded_orders,
                  SUM(CASE WHEN ${APPROVED} THEN o.net_cents ELSE 0 END)    AS revenue,
                  SUM(CASE WHEN ${APPROVED} THEN o.gross_cents ELSE 0 END)  AS gross_revenue,
                  SUM(CASE WHEN ${APPROVED} THEN o.cost_cents + o.tax_cents ELSE 0 END) AS cost
@@ -448,20 +472,27 @@ export async function getAdObjects(
           GROUP BY object_id`,
     args,
   })
-  const salesBy = new Map<string, any>()
-  for (const r of salesRows.rows as any[]) salesBy.set(String(r.object_id), r)
-
   const spendArgs: any[] = [dashboardId, range.fromLocal, range.toLocal]
   let spendWhere = `dashboard_id = ? AND date BETWEEN ? AND ? AND ${col} IS NOT NULL`
   if (parentId && parentCol) {
     spendWhere += ` AND ${parentCol} = ?`
     spendArgs.push(parentId)
   }
-  const spendRows = await db.execute({
+  // O filtro de conta precisa valer tambem pro gasto e pros objetos ativos, nao so pros pedidos.
+  const accountIds = filters.adAccountIds ?? []
+  const accountSql = accountIds.length ? ` AND account_id IN (${accountIds.map(() => '?').join(',')})` : ''
+  spendWhere += accountSql
+  spendArgs.push(...accountIds)
+  if (filters.campaignIds) {
+    spendWhere += ` AND campaign_id IN (SELECT value FROM json_each(?))`
+    spendArgs.push(JSON.stringify(filters.campaignIds))
+  }
+  const spendQuery = db.execute({
     sql: `SELECT ${col} AS object_id, SUM(spend_cents) AS spend, SUM(impressions) AS impressions,
                  SUM(clicks) AS clicks, SUM(link_clicks) AS link_clicks,
                  SUM(landing_page_views) AS visits,
-                 SUM(initiate_checkouts) AS ic
+                 SUM(initiate_checkouts) AS ic,
+                 SUM(video_3s) AS video_3s, SUM(thruplays) AS thruplays
           FROM ad_insights WHERE ${spendWhere}
           GROUP BY object_id`,
     args: spendArgs,
@@ -473,21 +504,32 @@ export async function getAdObjects(
     namesWhere += ` AND ${parentCol} = ?`
     namesArgs.push(parentId)
   }
-  const names = await db.execute({
+  namesWhere += accountSql
+  namesArgs.push(...accountIds)
+  const namesQuery = db.execute({
     sql: `SELECT object_id, name, status, effective_status, account_id, campaign_id, adset_id,
                  bid_amount_cents, bid_strategy,
                  budget_cents, daily_budget_cents, lifetime_budget_cents, budget_remaining_cents,
+                 decision,
                  (SELECT a.enabled FROM ad_accounts a
                    WHERE a.dashboard_id = ad_objects.dashboard_id AND a.account_id = ad_objects.account_id
-                   LIMIT 1) AS account_enabled
+                   LIMIT 1) AS account_enabled,
+                 (SELECT a.currency FROM ad_accounts a
+                   WHERE a.dashboard_id = ad_objects.dashboard_id AND a.account_id = ad_objects.account_id
+                   LIMIT 1) AS account_currency
           FROM ad_objects WHERE ${namesWhere}`,
     args: namesArgs,
   })
+  const [salesRows, spendRows, names] = await Promise.all([salesQuery, spendQuery, namesQuery])
+  const salesBy = new Map<string, any>()
+  for (const r of salesRows.rows as any[]) salesBy.set(String(r.object_id), r)
   const nameBy = new Map<string, any>()
   for (const r of names.rows as any[]) nameBy.set(String(r.object_id), r)
 
   // Objetos ativos entram mesmo sem gasto/venda no periodo (campanha recem-ligada, sync atrasado).
+  const scope = filters.campaignIds ? new Set(filters.campaignIds) : null
   const isActive = (r: any) =>
+    (!scope || scope.has(String(level === 'campaign' ? r.object_id : r.campaign_id))) &&
     Number(r.account_enabled) === 1 && String(r.effective_status ?? r.status ?? '').toUpperCase() === 'ACTIVE'
   const ids = new Set<string>([
     ...Array.from(salesBy.keys()),
@@ -506,6 +548,8 @@ export async function getAdObjects(
         name: meta?.name ?? `(${level} ${id})`,
         status: meta?.effective_status ?? meta?.status ?? null,
         accountId: meta?.account_id ?? null,
+        // Orcamento e lance ficam na moeda da conta; o gasto ja vem convertido.
+        accountCurrency: meta?.account_currency ?? null,
         campaignId: meta?.campaign_id ?? null,
         adsetId: meta?.adset_id ?? null,
         adId: level === 'ad' ? id : null,
@@ -515,6 +559,7 @@ export async function getAdObjects(
         dailyBudget: n(meta?.daily_budget_cents),
         lifetimeBudget: n(meta?.lifetime_budget_cents),
         budgetRemaining: n(meta?.budget_remaining_cents),
+        decision: meta?.decision ?? null,
         ...decorate(salesBy.get(id) ?? {}, spendBy.get(id)),
       }
     })
@@ -566,5 +611,7 @@ function decorate(sales: any, spendRow: any) {
     ctr: traffic.ctr,
     cpm: impressions > 0 ? Math.round((spend / impressions) * 1000) : null,
     cpc: traffic.cpc,
+    video3s: n(spendRow?.video_3s),
+    thruplays: n(spendRow?.thruplays),
   }
 }

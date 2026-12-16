@@ -42,6 +42,31 @@
 4. **[2026-10-15] Cliques vs Cliques no link em métricas de anúncio**
    A Meta reporta `clicks` (interações totais) e `link_clicks` (cliques de destino). Usar `clicks` inflava o volume e barateava o CPC artificialmente.
    Do instead: basear Cliques, CPC, CTR e Connect em `link_clicks` (via `adClickMetrics` em `lib/ad-click-metrics.ts`).
+5. **[2026-10-15] Coluna decision em ad_objects para vereditos manuais**
+   Permite persistir sugestões/decisões de cada campanha ('Pausar', 'Observar', 'Manter') e exibir na coluna Veredito.
+   Do instead: persistir em `ad_objects.decision` e usar em `verdict(r)` na UI.
+6. **[2026-12-16] Campanha ACTIVE no banco que nao existe mais na Meta**
+   A Graph API omite excluidos/arquivados, entao o upsert nunca os corrige.
+   Do instead: apos listar tudo, marcar como ARCHIVED o que nao voltou (`syncMetaStatuses`).
+7. **[2026-12-16] Campanha ativa em conta nao importada/desativada**
+   Do instead: ler o aviso ao lado de "Atualizar contas" e ativar a conta em Integracoes.
+
+## Rastreamento
+1. **[2026-12-16] Hotmart devolve src/sck/xcod em `data.purchase.origin`, nao em `tracking`**
+   O `sck` costuma trazer `FBhQwK21wXxR<campanha>hQwK21wXxR<conjunto>hQwK21wXxR<anuncio>hQwK21wXxR<posicao>`.
+   Do instead: ler via `unpackTrackingCode` (`lib/attribution.ts`).
+2. **[2026-12-16] Wiapy cola `::<fbclid>::` no fim das UTMs**
+   Do instead: separar com `splitUtmSuffix` antes de extrair o id.
+3. **[2026-12-16] `sendBeacon` com `application/json` entre dominios e bloqueado**
+   Do instead: enviar como `text/plain` (o `req.json()` le igual).
+4. **[2026-12-16] `created_at` de visitas/eventos deve ser ISO**
+   `datetime('now')` usa espaco no lugar do `T` e some do filtro do dia.
+
+## Interface
+1. **[2026-12-16] Estilos compartilhados**
+   Do instead: usar `.btn`, `.field`, `.card`, `.tabs/.tab`, `.chip` (`app/globals.css`) e `Modal`, `Table`, `CardGroup`, `Loading`, `Empty` (`app/components/ui.tsx`); sem cores em hex nas telas.
+2. **[2026-12-16] "User request limit reached" na Meta**
+   Do instead: nao disparar sync por carregamento de pagina; o ultimo horario fica em `localStorage`.
 
 ## Deploy & Servidores (Hostinger / Vercel)
 1. **[2026-10-11] Hostinger / Ambientes sem GLIBC 2.29 com Next.js**
@@ -70,3 +95,8 @@
    Do instead: `set -a; source .env.local; set +a` e `curl graph.facebook.com/$V/me/permissions?access_token=$META_ACCESS_TOKEN`.
 
 
+- Moeda: valores no banco ficam sempre na moeda da operação. Vendas passam por `convertOrder` (lib/orders.ts), gasto da Meta por `converter` (lib/fx.ts). Hotmart paga em USD e já manda a conversão em `commissions[].currency_conversion`.
+- Order bump da Hotmart: pedido separado. `is_order_bump` vem true também no principal; só o bump tem `parent_purchase_transaction`. Ligado por `orders.parent_id` e não conta como outra venda.
+- Subir `INSIGHTS_VERSION` (lib/meta-sync.ts) faz cada conta buscar 90 dias de novo uma vez. Imagens da Meta vencem em poucos dias: `ad_media.expires_at`.
+- Vínculo de oferta: campanha manual > conta manual > página > histórico (lib/offers.ts). Pixel de oferta tem `offer_id`; o geral não.
+- Banco Turso em us-west-2 (~200 ms por viagem): `db.execute` agrupa SELECTs do mesmo instante em um lote; disparar consultas independentes com Promise.all, nunca em fila. Telas leem por `cachedJson`.

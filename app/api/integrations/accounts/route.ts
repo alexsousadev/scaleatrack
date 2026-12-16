@@ -11,7 +11,9 @@ export async function GET(req: NextRequest) {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
     const r = await db.execute({
-      sql: `SELECT id, platform, profile_name, business_id, business_name, account_id, name, currency, account_status, enabled
+      sql: `SELECT id, platform, profile_name, business_id, business_name, account_id, name, currency, account_status, enabled, insights_synced_at,
+                   (SELECT COUNT(*) FROM ad_objects o WHERE o.dashboard_id = ad_accounts.dashboard_id AND o.account_id = ad_accounts.account_id
+                      AND o.level = 'campaign' AND o.effective_status = 'ACTIVE') AS active_campaigns
             FROM ad_accounts WHERE dashboard_id = ? ORDER BY platform, name`,
       args: [dashboardId],
     })
@@ -24,7 +26,24 @@ export async function GET(req: NextRequest) {
 /** Conecta um token e importa as contas de anuncio dele. */
 export async function POST(req: NextRequest) {
   try {
-    const { dashboardId, accessToken, profileName } = await req.json()
+    const { dashboardId, accessToken, profileName, copyFrom } = await req.json()
+    // Operacao nova aproveita a conexao de outra, sem colar o token de novo. Entra tudo desligado.
+    if (copyFrom) {
+      await initDb()
+      const rows = await db.execute({
+        sql: `SELECT platform, profile_name, business_id, business_name, account_id, name, currency, account_status, access_token
+              FROM ad_accounts WHERE dashboard_id = ?`,
+        args: [copyFrom],
+      })
+      for (const a of rows.rows as any[]) {
+        await db.execute({
+          sql: `INSERT INTO ad_accounts (id, dashboard_id, platform, profile_name, business_id, business_name, account_id, name, currency, account_status, access_token, enabled)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,0) ON CONFLICT (dashboard_id, platform, account_id) DO NOTHING`,
+          args: [newId(), dashboardId, a.platform, a.profile_name, a.business_id, a.business_name, a.account_id, a.name, a.currency, a.account_status, a.access_token],
+        })
+      }
+      return NextResponse.json({ imported: rows.rows.length })
+    }
     const token = accessToken || process.env.META_ACCESS_TOKEN
     if (!token) return NextResponse.json({ error: 'token da Meta ausente' }, { status: 400 })
 

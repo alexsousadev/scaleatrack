@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { db, initDb, newId } from '@/lib/db'
-import { enqueueCapi } from '@/lib/capi'
+import { after, NextRequest, NextResponse } from 'next/server'
+import { dashboardExists, db, newId } from '@/lib/db'
+import { enqueueCapi, flushCapiQueue, type CapiEvent } from '@/lib/capi'
+import { findOffer, pixelsFor } from '@/lib/offer-config'
+import { domainAllowed, normalizeVisitorId } from '@/lib/attribution'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -15,12 +17,19 @@ export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS })
 }
 
-const EVENT_TO_CAPI: Record<string, 'PageView' | 'InitiateCheckout' | 'Lead' | 'AddToCart'> = {
-  page_view: 'PageView',
-  initiate_checkout: 'InitiateCheckout',
-  lead: 'Lead',
-  add_to_cart: 'AddToCart',
+/** Evento do script -> evento da Meta e a coluna do pixel que o habilita. Compra so entra pelo webhook. */
+const EVENTS: Record<string, { name: CapiEvent['eventName']; flag: string } | null> = {
+  page_view: { name: 'PageView', flag: 'send_page_view' },
+  view_content: null,
+  initiate_checkout: { name: 'InitiateCheckout', flag: 'send_initiate_checkout' },
+  lead: { name: 'Lead', flag: 'send_lead' },
+  add_to_cart: { name: 'AddToCart', flag: 'send_add_to_cart' },
 }
+
+const UTM_KEYS = ['src', 'sck', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const
+const CLICK_KEYS = ['fbclid', 'gclid', 'ttclid'] as const
+
+const text = (v: unknown, max = 500) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
 
 export async function POST(req: NextRequest) {
   let body: any
@@ -30,76 +39,69 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false }, { status: 400, headers: CORS })
   }
 
-  const dashboardId = String(body?.dashboardId || '')
+  const dashboardId = text(body?.dashboardId, 64)
   const type = String(body?.type || '')
-  if (!dashboardId || !type) return NextResponse.json({ ok: false }, { status: 400, headers: CORS })
+  if (!dashboardId || !Object.hasOwn(EVENTS, type)) return NextResponse.json({ ok: false }, { status: 400, headers: CORS })
+  if (!(await dashboardExists(dashboardId))) return NextResponse.json({ ok: false }, { status: 404, headers: CORS })
 
-  await initDb()
+  const offerId = (await findOffer(dashboardId, text(body.offerId, 64)))?.id ?? null
 
-  const ip =
-    req.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
-    req.headers.get('x-real-ip') ||
-    null
-  const ua = req.headers.get('user-agent')
+  const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() || req.headers.get('x-real-ip') || null
+  const ua = text(req.headers.get('user-agent'))
   const country = req.headers.get('x-vercel-ip-country') || req.headers.get('cf-ipcountry')
 
-  const utms = body.utms || {}
-  const clickIds = body.clickIds || {}
+  const visitorId = normalizeVisitorId(body.visitorId)
+  const sessionId = text(body.sessionId, 64)
+  const url = text(body.url, 2000)
+  const eventId = text(body.eventId, 100) || newId()
+  const fbp = text(body.fbp, 200)
+  const fbc = text(body.fbc)
+  const utms = Object.fromEntries(UTM_KEYS.map((k) => [k, text(body.utms?.[k])]))
+  const clicks = Object.fromEntries(CLICK_KEYS.map((k) => [k, text(body.clickIds?.[k])]))
+  // ISO, igual aos pedidos: datetime('now') usa espaco no lugar do "T" e some dos filtros por periodo.
+  const now = new Date().toISOString()
 
-  // Uma visita por sessao: e ela que resgata a UTM quando o gateway nao repassa.
-  if (type === 'page_view' && body.sessionId) {
-    const existing = await db.execute({
-      sql: `SELECT id FROM visits WHERE dashboard_id = ? AND session_id = ? LIMIT 1`,
-      args: [dashboardId, String(body.sessionId)],
-    })
-    if (!existing.rows.length) {
+  // Um registro por sessao e por clique: um anuncio novo na mesma sessao e outro ponto da jornada.
+  if (type === 'page_view' && visitorId && sessionId) {
+    const last: any = (await db.execute({
+      sql: `SELECT utm_campaign, utm_content, fbclid, gclid, ttclid, offer_id FROM visits
+            WHERE dashboard_id = ? AND visitor_id = ? AND session_id = ? ORDER BY created_at DESC LIMIT 1`,
+      args: [dashboardId, visitorId, sessionId],
+    })).rows[0]
+    const touch = [utms.utm_campaign, utms.utm_content, clicks.fbclid, clicks.gclid, clicks.ttclid, offerId]
+    const same = last && touch.join('|') === [last.utm_campaign, last.utm_content, last.fbclid, last.gclid, last.ttclid, last.offer_id].join('|')
+    if (!same) {
       await db.execute({
         sql: `INSERT INTO visits (id, dashboard_id, visitor_id, session_id, landing_url, referrer,
                                   src, sck, utm_source, utm_medium, utm_campaign, utm_content, utm_term,
-                                  fbclid, gclid, ttclid, fbp, fbc, ip, user_agent, country)
-              VALUES (?,?,?,?,?,?, ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?)`,
+                                  fbclid, gclid, ttclid, fbp, fbc, ip, user_agent, country, created_at, offer_id)
+              VALUES (?,?,?,?,?,?, ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?)`,
         args: [
-          newId(), dashboardId, String(body.visitorId || ''), String(body.sessionId),
-          body.landing ?? body.url ?? null, body.referrer ?? null,
-          utms.src ?? null, utms.sck ?? null, utms.utm_source ?? null, utms.utm_medium ?? null,
-          utms.utm_campaign ?? null, utms.utm_content ?? null, utms.utm_term ?? null,
-          clickIds.fbclid ?? null, clickIds.gclid ?? null, clickIds.ttclid ?? null,
-          body.fbp ?? null, body.fbc ?? null, ip, ua, country,
+          newId(), dashboardId, visitorId, sessionId, url, text(body.referrer, 2000),
+          ...UTM_KEYS.map((k) => utms[k]), ...CLICK_KEYS.map((k) => clicks[k]),
+          fbp, fbc, ip, ua, country, now, offerId,
         ],
       })
     }
   }
 
   await db.execute({
-    sql: `INSERT INTO events (id, dashboard_id, visitor_id, session_id, type, url, event_id, payload)
-          VALUES (?,?,?,?,?,?,?,?)`,
-    args: [
-      newId(), dashboardId, body.visitorId ?? null, body.sessionId ?? null, type,
-      body.url ?? null, body.eventId ?? null, JSON.stringify({ ...body, ip, ua }).slice(0, 8000),
-    ],
+    sql: `INSERT INTO events (id, dashboard_id, visitor_id, session_id, type, url, event_id, created_at, offer_id)
+          VALUES (?,?,?,?,?,?,?,?,?)`,
+    args: [newId(), dashboardId, visitorId, sessionId, type, url, eventId, now, offerId],
   })
 
-  // Espelha o evento no server-side pros pixels que pedem esse evento.
-  const capiName = EVENT_TO_CAPI[type]
-  if (capiName && capiName !== 'PageView') {
-    const flagColumn =
-      capiName === 'InitiateCheckout' ? 'send_initiate_checkout' : capiName === 'Lead' ? 'send_lead' : 'send_add_to_cart'
-    const pixels = await db.execute({
-      sql: `SELECT id FROM pixels WHERE dashboard_id = ? AND enabled = 1 AND ${flagColumn} = 1`,
-      args: [dashboardId],
-    })
-    for (const p of pixels.rows as any[]) {
+  // Espelha no server-side com o mesmo event_id do pixel do navegador.
+  const mapped = EVENTS[type]
+  if (mapped && body.skipCapi !== true) {
+    const targets = (await pixelsFor(dashboardId, offerId)).filter((p) => p[mapped.flag] && domainAllowed(p.allowed_domain, url))
+    for (const p of targets) {
       await enqueueCapi(dashboardId, String(p.id), {
-        eventName: capiName,
-        eventId: String(body.eventId || newId()),
-        eventTime: Math.floor(Date.now() / 1000),
-        sourceUrl: body.url ?? null,
-        ip,
-        userAgent: ua,
-        fbp: body.fbp ?? null,
-        fbc: body.fbc ?? null,
+        eventName: mapped.name, eventId, eventTime: Math.floor(Date.now() / 1000), sourceUrl: url,
+        ip, userAgent: ua, country, fbp, fbc, visitorId,
       })
     }
+    if (targets.length) after(() => flushCapiQueue(20).catch((e) => console.error('CAPI:', e?.message)))
   }
 
   return NextResponse.json({ ok: true }, { headers: CORS })

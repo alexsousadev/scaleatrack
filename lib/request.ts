@@ -2,6 +2,9 @@ import { NextRequest } from 'next/server'
 import { db, initDb } from './db'
 import { buildRange, type Filters, type Range } from './metrics'
 
+// Fuso e moeda nao mudam depois de criada a operacao.
+const known = new Map<string, { row: any; at: number }>()
+
 /** Le dashboardId + periodo + filtros da querystring. */
 export async function readContext(req: NextRequest): Promise<{ dashboardId: string; range: Range; filters: Filters; tzOffset: number; currency: string }> {
   const q = req.nextUrl.searchParams
@@ -9,9 +12,13 @@ export async function readContext(req: NextRequest): Promise<{ dashboardId: stri
   if (!dashboardId) throw new Response('dashboardId ausente', { status: 400 })
 
   await initDb()
-  const d = await db.execute({ sql: `SELECT tz_offset, currency FROM dashboards WHERE id = ?`, args: [dashboardId] })
-  if (!d.rows.length) throw new Response('dashboard nao encontrado', { status: 404 })
-  const row: any = d.rows[0]
+  let hit = known.get(dashboardId)
+  if (!hit || Date.now() - hit.at > 300000) {
+    const d = await db.execute({ sql: `SELECT tz_offset, currency FROM dashboards WHERE id = ?`, args: [dashboardId] })
+    if (!d.rows.length) throw new Response('dashboard nao encontrado', { status: 404 })
+    known.set(dashboardId, (hit = { row: d.rows[0], at: Date.now() }))
+  }
+  const row: any = hit.row
   const tzOffset = Number(row?.tz_offset ?? -3)
 
   const today = new Date(Date.now() + tzOffset * 3600 * 1000).toISOString().slice(0, 10)

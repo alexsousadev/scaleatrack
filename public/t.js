@@ -9,7 +9,11 @@
  *   2. guarda em localStorage + cookie no dominio raiz, com janela de atribuicao;
  *   3. carimba TODOS os links da pagina com essas UTMs, pra elas atravessarem
  *      ate o checkout (e voltarem pra gente no webhook do gateway);
- *   4. manda page_view e initiate_checkout pro coletor.
+ *   4. manda page_view e initiate_checkout pro coletor, e dispara o pixel da Meta
+ *      no navegador com o mesmo event_id, pra ela nao contar em dobro.
+ *
+ * Consentimento (LGPD): com data-consent="required" nada e lido, gravado ou enviado
+ * ate a pagina chamar Tracker.grantConsent() (ex.: no botao "Aceitar" do aviso).
  */
 (function () {
   'use strict'
@@ -26,7 +30,27 @@
 
   var DASHBOARD = tag.getAttribute('data-id')
   if (!DASHBOARD) return
+  // Com a oferta, os eventos vao pro pixel dela e o clique usa os links de checkout cadastrados.
+  var OFFER = tag.getAttribute('data-offer')
 
+  var CONSENT = '_rt_consent'
+  if (tag.getAttribute('data-consent') === 'required') {
+    var granted = null
+    try { granted = localStorage.getItem(CONSENT) } catch (e) {}
+    if (granted !== '1') {
+      window.Tracker = {
+        grantConsent: function () {
+          window.Tracker.grantConsent = function () {}
+          try { localStorage.setItem(CONSENT, '1') } catch (e) {}
+          start()
+        },
+      }
+      return
+    }
+  }
+  start()
+
+  function start() {
   var ENDPOINT = tag.getAttribute('data-endpoint') || new URL(tag.src, location.href).origin
   var WINDOW_DAYS = parseInt(tag.getAttribute('data-window') || '30', 10)
   var MODEL = tag.getAttribute('data-model') || 'last' // last | first
@@ -39,7 +63,7 @@
   /* ---------------- utilidades ---------------- */
 
   function uuid() {
-    if (crypto && crypto.randomUUID) return crypto.randomUUID()
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID()
     return 'xxxxxxxxxxxx4xxxyxxxxxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
       var r = (Math.random() * 16) | 0
       return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16)
@@ -65,7 +89,9 @@
 
   function getCookie(name) {
     var m = document.cookie.match('(^|;)\\s*' + name + '\\s*=\\s*([^;]+)')
-    return m ? decodeURIComponent(m.pop()) : null
+    if (!m) return null
+    var v = m.pop()
+    try { return decodeURIComponent(v) } catch (e) { return v }
   }
 
   function lsGet(k) {
@@ -109,7 +135,8 @@
   }
   setCookie(VISITOR, visitorId, 365)
 
-  var sessionId = sessionStorage.getItem(SESSION)
+  var sessionId = null
+  try { sessionId = sessionStorage.getItem(SESSION) } catch (e) {}
   if (!sessionId) {
     sessionId = uuid()
     try {
@@ -148,13 +175,12 @@
     writeStore(attr)
   }
 
-  /* _fbc / _fbp: o pixel da Meta cria, mas se o usuario chegou com fbclid e o
-     pixel ainda nao rodou, a gente monta o _fbc pra nao perder a atribuicao. */
-  var fbp = getCookie('_fbp')
-  var fbc = getCookie('_fbc')
-  if (!fbc && attr.fbclid) {
-    fbc = 'fb.1.' + Date.now() + '.' + attr.fbclid
-    setCookie('_fbc', fbc, 90)
+  /* _fbc / _fbp: o pixel da Meta cria, mas aqui eles precisam existir antes do
+     primeiro envio. O pixel reaproveita os cookies que ja encontra. */
+  if (!getCookie('_fbp')) setCookie('_fbp', 'fb.1.' + Date.now() + '.' + Math.floor(Math.random() * 1e10), 90)
+  var storedFbc = getCookie('_fbc')
+  if (attr.fbclid && (!storedFbc || (incoming.fbclid && storedFbc.split('.').slice(3).join('.') !== incoming.fbclid))) {
+    setCookie('_fbc', 'fb.1.' + (attr.ts || Date.now()) + '.' + attr.fbclid, 90)
   }
 
   /* ---------------- carimbo nos links ---------------- */
@@ -169,6 +195,32 @@
     })
     out.rt_vid = visitorId
     return out
+  }
+
+  /** "nome|123", "nome|123::sufixo" ou "123" -> "123" */
+  function adId(v) {
+    var m = String(v || '').split('::')[0].match(/(?:^|\|)(\d{6,})$/)
+    return m ? m[1] : '0'
+  }
+
+  /** Codigo curto que a Hotmart devolve no webhook. Formato em lib/attribution.ts. */
+  function trackingCode() {
+    var source = String(attr.utm_source || (attr.fbclid ? 'fb' : '')).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)
+    return ['rt1', visitorId.replace(/-/g, ''), adId(attr.utm_campaign), adId(attr.utm_medium), adId(attr.utm_content), source].join('-')
+  }
+
+  /** Cada checkout devolve campos diferentes: o codigo do visitante vai no que ele preserva. */
+  function addCheckoutCode(u) {
+    if (!/^[0-9a-f-]{32,36}$/i.test(visitorId)) return
+    var host = u.hostname.toLowerCase()
+    if (/(^|\.)hotmart\.com$/.test(host)) {
+      // Nao sobrescreve: outro rastreador da pagina pode ja ter preenchido.
+      if (!u.searchParams.get('sck')) u.searchParams.set('sck', trackingCode())
+      if (!u.searchParams.get('xcod')) u.searchParams.set('xcod', trackingCode())
+    } else if (/wiap|lowify/.test(host)) {
+      var term = u.searchParams.get('utm_term') || ''
+      if (term.indexOf('::') === -1) u.searchParams.set('utm_term', term + '::rt-' + visitorId.replace(/-/g, ''))
+    }
   }
 
   function decorate(href) {
@@ -187,6 +239,7 @@
       // nao sobrescreve o que ja foi posto na mao no link
       if (!u.searchParams.get(k)) u.searchParams.set(k, add[k])
     })
+    addCheckoutCode(u)
     return u.toString()
   }
 
@@ -194,10 +247,9 @@
     var links = (root || document).querySelectorAll('a[href]')
     for (var i = 0; i < links.length; i++) {
       var a = links[i]
-      if (a.__rt) continue
-      a.__rt = 1
       var next = decorate(a.getAttribute('href'))
-      if (next) a.setAttribute('href', next)
+      // so grava se mudou, pra nao disparar outros observadores a toa
+      if (next && next !== a.getAttribute('href')) a.setAttribute('href', next)
     }
   }
 
@@ -214,7 +266,9 @@
         for (var i = 0; i < muts.length; i++) {
           var added = muts[i].addedNodes
           for (var j = 0; j < added.length; j++) {
-            if (added[j].nodeType === 1) decorateAll(added[j])
+            if (added[j].nodeType !== 1) continue
+            if (added[j].matches && added[j].matches('a[href]')) decorateAll(added[j].parentNode)
+            else decorateAll(added[j])
           }
         }
       }).observe(document.documentElement, { childList: true, subtree: true })
@@ -223,9 +277,16 @@
 
   /* ---------------- envio de eventos ---------------- */
 
+  var FB_EVENTS = { page_view: 'PageView', initiate_checkout: 'InitiateCheckout', lead: 'Lead', add_to_cart: 'AddToCart', view_content: 'ViewContent' }
+  var lastSent = {}
+
   function send(type, extra) {
+    // clique duplo no botao nao vira dois checkouts
+    if (type !== 'page_view' && lastSent[type] && Date.now() - lastSent[type] < 10000) return
+    lastSent[type] = Date.now()
     var body = {
       dashboardId: DASHBOARD,
+      offerId: OFFER || null,
       type: type,
       visitorId: visitorId,
       sessionId: sessionId,
@@ -233,8 +294,8 @@
       referrer: document.referrer || null,
       landing: attr.landing || null,
       eventId: uuid(),
-      fbp: fbp || null,
-      fbc: fbc || null,
+      fbp: getCookie('_fbp'),
+      fbc: getCookie('_fbc'),
       utms: {
         src: attr.src || null,
         sck: attr.sck || null,
@@ -250,56 +311,129 @@
     }
     if (extra) for (var k in extra) body[k] = extra[k]
 
+    if (type === 'page_view' && pagePixel) body.skipCapi = true
+    else firePixel(type, body.eventId)
+
     var json = JSON.stringify(body)
     var endpoint = ENDPOINT + '/api/collect'
     try {
       if (navigator.sendBeacon) {
-        navigator.sendBeacon(endpoint, new Blob([json], { type: 'application/json' }))
-        return
+        // text/plain evita o preflight de CORS, que o navegador recusa no sendBeacon com JSON.
+        // sendBeacon devolve false quando recusa o envio: ai segue pro fetch
+        if (navigator.sendBeacon(endpoint, new Blob([json], { type: 'text/plain' }))) return
       }
     } catch (e) {}
-    fetch(endpoint, { method: 'POST', body: json, headers: { 'Content-Type': 'application/json' }, keepalive: true, mode: 'cors' }).catch(
+    fetch(endpoint, { method: 'POST', body: json, headers: { 'Content-Type': 'text/plain' }, keepalive: true, mode: 'cors' }).catch(
       function () {}
     )
   }
 
-  send('page_view')
+  /* ---------------- pixel da Meta no navegador ---------------- */
 
-  /* ---------------- InitiateCheckout ---------------- */
+  var pixels = []
+  /** true quando a pagina ja tinha o proprio pixel: o PageView dela vale, o nosso sairia em dobro. */
+  var pagePixel = false
 
-  var config = null
-  fetch(ENDPOINT + '/api/pixel-config?id=' + encodeURIComponent(DASHBOARD))
-    .then(function (r) {
-      return r.json()
+  function setupPixel() {
+    var ids = []
+    pixels.forEach(function (p) {
+      if (p.browser) (p.metaIds || []).forEach(function (id) { if (ids.indexOf(id) === -1) ids.push(id) })
     })
+    var known = []
+    if (window.fbq) {
+      try {
+        if (window.fbq.getState) known = window.fbq.getState().pixels.map(function (p) { return String(p.id) })
+      } catch (e) {}
+      ;(window.fbq.queue || []).forEach(function (c) { if (c && c[0] === 'init') known.push(String(c[1])) })
+    }
+    var configured = []
+    pixels.forEach(function (p) { configured = configured.concat(p.metaIds || []) })
+    pagePixel = configured.some(function (id) { return known.indexOf(id) !== -1 })
+    if (!ids.length) return
+    if (!window.fbq) {
+      var n = (window.fbq = function () {
+        n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments)
+      })
+      if (!window._fbq) window._fbq = n
+      n.push = n
+      n.loaded = true
+      n.version = '2.0'
+      n.queue = []
+      var js = document.createElement('script')
+      js.async = true
+      js.src = 'https://connect.facebook.net/en_US/fbevents.js'
+      document.head.appendChild(js)
+    }
+    ids.forEach(function (id) {
+      if (known.indexOf(id) === -1) window.fbq('init', id, { external_id: visitorId.replace(/-/g, '') })
+    })
+  }
+
+  function firePixel(type, eventId) {
+    if (!window.fbq || !FB_EVENTS[type]) return
+    pixels.forEach(function (p) {
+      if (!p.browser) return
+      ;(p.metaIds || []).forEach(function (id) {
+        window.fbq('trackSingle', id, FB_EVENTS[type], {}, { eventID: eventId })
+      })
+    })
+  }
+
+  /* ---------------- configuracao e page_view ---------------- */
+
+  function allowedHere(rules) {
+    var list = String(rules || '').split(/[\n,]+/).map(function (item) {
+      return item.replace(/^https?:\/\//i, '').toLowerCase().trim()
+    }).filter(Boolean)
+    if (!list.length) return true
+    var host = location.hostname.toLowerCase()
+    var path = location.pathname.toLowerCase()
+    return list.some(function (allowed) {
+      var slash = allowed.indexOf('/')
+      var h = slash >= 0 ? allowed.slice(0, slash) : allowed
+      var p = slash >= 0 ? allowed.slice(slash) : ''
+      return (host === h || host.slice(-(h.length + 1)) === '.' + h) && (!p || path.indexOf(p) === 0)
+    })
+  }
+
+  // O page_view espera a config (pro pixel sair com o mesmo id), mas nunca mais que 1,5s
+  // e sai na hora se a pessoa deixar a pagina.
+  var viewed = false
+  function pageView() {
+    if (viewed) return
+    viewed = true
+    send('page_view')
+  }
+  setTimeout(pageView, 1500)
+  window.addEventListener('pagehide', pageView)
+
+  fetch(ENDPOINT + '/api/pixel-config?id=' + encodeURIComponent(DASHBOARD) + (OFFER ? '&offer=' + encodeURIComponent(OFFER) : ''))
+    .then(function (r) { return r.json() })
     .then(function (c) {
-      if (c && c.allowedDomain) {
-        var host = location.hostname.toLowerCase()
-        var path = location.pathname.toLowerCase()
-        var ok = String(c.allowedDomain)
-          .split(/[\n,]+/)
-          .map(function (item) {
-            return item.replace(/^https?:\/\//i, '').toLowerCase().trim()
-          })
-          .filter(Boolean)
-          .some(function (allowed) {
-            var slash = allowed.indexOf('/')
-            var allowedHost = slash >= 0 ? allowed.slice(0, slash) : allowed
-            var allowedPath = slash >= 0 ? allowed.slice(slash) : ''
-            var hostOk = host === allowedHost || host.slice(-(allowedHost.length + 1)) === '.' + allowedHost
-            return hostOk && (!allowedPath || path.indexOf(allowedPath) === 0)
-          })
-        if (!ok) return
-      }
-      if (c && c.dashboardId) {
-        DASHBOARD = c.dashboardId
-      }
-      config = c
+      if (c && c.dashboardId) DASHBOARD = c.dashboardId
+      pixels = ((c && c.pixels) || []).filter(function (p) { return allowedHere(p.allowedDomain) })
+      setupPixel()
     })
     .catch(function () {})
+    .then(pageView)
+
+  /** "https://www.pay.x.com/ABC/?off=1" -> "pay.x.com/abc": os parametros mudam a cada visita. */
+  function linkKey(href) {
+    try {
+      var u = new URL(href, location.href)
+      return (u.hostname.replace(/^www\./, '') + u.pathname).toLowerCase().replace(/\/+$/, '')
+    } catch (e) {
+      return null
+    }
+  }
 
   function matches(el, rule) {
     if (!rule || !rule.type || !rule.value) return false
+    if (rule.type === 'checkout_links') {
+      var target = el.getAttribute && (el.getAttribute('href') || el.getAttribute('data-href') || el.getAttribute('action'))
+      var key = target && !/^(#|javascript:)/i.test(target) && linkKey(target)
+      return !!key && rule.value.some(function (link) { return linkKey(link) === key })
+    }
     var value = String(rule.value).toLowerCase()
     if (rule.type === 'button_text_match') {
       return (el.innerText || el.textContent || '').toLowerCase().indexOf(value) !== -1
@@ -322,20 +456,18 @@
   document.addEventListener(
     'click',
     function (ev) {
-      if (!config) return
       var el = ev.target
+      // Ultima chance: outro script pode ter trocado o link depois do carregamento.
+      var link = el && el.closest && el.closest('a[href]')
+      if (link) {
+        var next = decorate(link.getAttribute('href'))
+        if (next && next !== link.getAttribute('href')) link.setAttribute('href', next)
+      }
       for (var depth = 0; el && depth < 6; depth++, el = el.parentElement) {
-        if (config.initiateCheckout && matches(el, config.initiateCheckout)) {
-          send('initiate_checkout', { label: (el.innerText || '').slice(0, 80) })
-          return
-        }
-        if (config.addToCart && matches(el, config.addToCart)) {
-          send('add_to_cart', { label: (el.innerText || '').slice(0, 80) })
-          return
-        }
-        if (config.lead && matches(el, config.lead)) {
-          send('lead', { label: (el.innerText || '').slice(0, 80) })
-          return
+        for (var i = 0; i < pixels.length; i++) {
+          var p = pixels[i]
+          var type = matches(el, p.initiateCheckout) ? 'initiate_checkout' : matches(el, p.addToCart) ? 'add_to_cart' : matches(el, p.lead) ? 'lead' : null
+          if (type) return send(type)
         }
       }
     },
@@ -353,5 +485,7 @@
       send(type, extra)
     },
     decorate: decorate,
+    grantConsent: function () {},
+  }
   }
 })()

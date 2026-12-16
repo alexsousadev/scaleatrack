@@ -1,12 +1,13 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Table, money, num, ratio, usePanel, useQuery } from '../../components/ui'
+import { cachedJson } from '../../components/cached-json'
+import { Loading, Table, money, num, ratio, usePanel, useQuery } from '../../components/ui'
 
 const GROUPS = [
   { id: 'utmCampaign', label: 'Campanha' },
   { id: 'utmMedium', label: 'Conjunto' },
-  { id: 'utmContent', label: 'Anuncio' },
+  { id: 'utmContent', label: 'Anúncio' },
   { id: 'utmSource', label: 'Origem' },
   { id: 'utmTerm', label: 'Posicionamento' },
   { id: 'src', label: 'src' },
@@ -22,29 +23,26 @@ export default function UtmsPage() {
   useEffect(() => {
     if (!query) return
     setLoading(true)
-    fetch(`/api/metrics/utms?${query}&groupBy=${groupBy}`)
-      .then((r) => r.json())
-      .then((j) => setRows(j.results || []))
-      .finally(() => setLoading(false))
+    let active = true
+    cachedJson(`/api/metrics/utms?${query}&groupBy=${groupBy}`, (j) => { if (active) { setRows(j.results || []); setLoading(false) } })
+      .catch(() => { if (active) setLoading(false) })
+    return () => { active = false }
   }, [query, groupBy])
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
+      <div className="tabs" role="tablist" aria-label="Agrupar por">
         {GROUPS.map((g) => (
-          <button key={g.id} onClick={() => setGroupBy(g.id)}
-                  className={`text-xs px-3 py-1.5 rounded-lg border ${groupBy === g.id ? 'border-brand bg-brand/15' : 'border-line text-muted hover:text-white'}`}>
-            {g.label}
-          </button>
+          <button key={g.id} role="tab" aria-selected={groupBy === g.id} onClick={() => setGroupBy(g.id)} className="tab">{g.label}</button>
         ))}
       </div>
 
       {loading ? (
-        <p className="text-muted">Carregando...</p>
+        <Loading rows={5} />
       ) : (
         <Table
           rows={rows}
-          empty="Nenhuma venda com UTM nesse periodo."
+          empty="Nenhuma venda com UTM nesse período."
           columns={[
             { key: 'value', label: 'Valor da UTM', render: (r) => <span className="truncate block max-w-[280px]" title={r.value}>{r.value}</span> },
             { key: 'spend', label: 'Gasto', align: 'right', render: (r) => money(r.spend, currency) },

@@ -1,7 +1,7 @@
 import { normalizeLowify } from './lowify'
 import { normalizeHotmart } from './hotmart'
 import { normalizeWiapy } from './wiapy'
-import { NormalizedOrder, OrderStatus, extractUtms, mapStatus, pick, toCents, toIso } from './base'
+import { NormalizedOrder, OrderStatus, currencyIn, extractUtms, mapStatus, pick, toCents, toIso } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
   PAID: 'paid',
@@ -49,7 +49,7 @@ export function normalizeGeneric(payload: any): NormalizedOrder | null {
     customerCountry: pick(payload, ['customer.country']) ?? null,
     customerIp: pick(payload, ['customer.ip', 'ip']) ?? null,
 
-    currency: (pick(payload, ['currency']) as string) ?? 'BRL',
+    currency: currencyIn(payload, pick(payload, ['gross', 'total', 'amount', 'value', 'data.amount'])),
     grossCents: gross,
     netCents: netRaw != null ? toCents(netRaw) : gross,
 

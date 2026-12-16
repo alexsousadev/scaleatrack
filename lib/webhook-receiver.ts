@@ -1,9 +1,11 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { normalize } from '@/lib/adapters'
 import { ingestOrder } from '@/lib/orders'
 import { integrationPlatform } from '@/lib/integration-platform'
-import { enqueueCapi } from '@/lib/capi'
+import { enqueueCapi, flushCapiQueue } from '@/lib/capi'
+import { offerOfSale, pixelAllowed, pixelsFor } from '@/lib/offer-config'
+import { notifyOrder } from '@/lib/notifications'
 
 type WebhookPayload = {
   payload: any
@@ -31,7 +33,7 @@ async function findWebhook(platform: string, webhookId: string) {
   await initDb()
   if (webhookId.startsWith('lt_')) {
     const result = await db.execute({
-      sql: `SELECT id, dashboard_id, enabled, name, platform FROM api_tokens WHERE token = ?`,
+      sql: `SELECT id, dashboard_id, enabled, name, platform, currency FROM api_tokens WHERE token = ?`,
       args: [webhookId],
     })
     const token: any = result.rows[0]
@@ -92,14 +94,19 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
   const result = await ingestOrder(h.dashboard_id, h.platform, order, payload, {
     id: h.apiTokenId ? `token:${h.id}` : `webhook:${h.id}`,
     name: h.name || adapter,
+    currency: h.currency,
   })
 
   const wantPending = order.status === 'waiting_payment'
-  const pixels = await db.execute({
-    sql: `SELECT * FROM pixels WHERE dashboard_id = ? AND enabled = 1`,
-    args: [h.dashboard_id],
-  })
-  for (const p of pixels.rows as any[]) {
+  const main = order.items.find((i) => !i.isBump) ?? order.items[0]
+  const pixels = await pixelsFor(h.dashboard_id, await offerOfSale(h.dashboard_id, result.parentProduct ?? main?.productName, result.visit?.offer_id))
+  // A Meta recusa eventos com mais de 7 dias (a Hotmart reenvia vendas antigas).
+  const eventTime = Math.floor(new Date(order.approvedAt || order.createdAt).getTime() / 1000)
+  const tooOld = Date.now() / 1000 - eventTime > 7 * 86400
+  const visit = result.visit
+  for (const p of tooOld ? [] : pixels) {
+    // Com a pagina de origem conhecida, a compra vai so pro pixel daquele dominio.
+    if (!pixelAllowed(p, visit?.landing_url)) continue
     const sendsPending = p.send_purchase_type === 'paid_and_pending_sales'
     if (order.status !== 'paid' && !(wantPending && sendsPending)) continue
 
@@ -109,17 +116,25 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
     await enqueueCapi(h.dashboard_id, String(p.id), {
       eventName: 'Purchase',
       eventId: `${h.platform}-${order.externalId}`,
-      eventTime: Math.floor(new Date(order.approvedAt || order.createdAt).getTime() / 1000),
+      eventTime,
+      sourceUrl: visit?.landing_url,
       valueCents,
       currency: order.currency || 'BRL',
       email: order.customerEmail,
       phone: order.customerPhone,
       firstName: order.customerName?.split(' ')[0] ?? null,
       country: order.customerCountry,
-      ip: order.customerIp,
-      externalId: order.customerEmail,
+      // IP e navegador precisam ser do mesmo aparelho: ou os dois da visita, ou os dois do checkout.
+      ip: visit?.user_agent ? visit.ip : order.customerIp,
+      userAgent: visit?.user_agent ?? order.userAgent,
+      fbp: visit?.fbp ?? order.fbp,
+      fbc: visit?.fbc ?? order.fbc,
+      visitorId: result.visitorId,
     })
   }
+
+  after(() => notifyOrder(h.dashboard_id, h.platform, order).catch((e) => console.error('Aviso:', e?.message)))
+  after(() => flushCapiQueue(20).catch((e) => console.error('CAPI:', e?.message)))
 
   return NextResponse.json({ ok: true, orderId: result.orderId, trafficSource: result.trafficSource })
 }

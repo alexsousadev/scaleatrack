@@ -1,7 +1,9 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { money, num, usePanel, useQuery } from '../../components/ui'
+import { cachedJson } from '../../components/cached-json'
+import Icon from '../../components/icons'
+import { Empty, Loading, money, num, usePanel, useQuery } from '../../components/ui'
 
 const STATUS_LABEL: Record<string, { label: string; color: string }> = {
   paid: { label: 'Pago', color: 'text-good' },
@@ -12,12 +14,12 @@ const STATUS_LABEL: Record<string, { label: string; color: string }> = {
 }
 
 const SOURCE_LABEL: Record<string, string> = {
-  meta: 'FB',
-  facebook: 'FB',
+  meta: 'Facebook',
+  facebook: 'Facebook',
   google: 'Google',
   tiktok: 'TikTok',
   kwai: 'Kwai',
-  organic: 'Org',
+  organic: 'Orgânico',
 }
 
 function maskEmail(email?: string | null) {
@@ -60,14 +62,15 @@ export default function PedidosPage() {
     if (campaign) params.set('campaign', campaign)
     params.set('limit', '300')
 
-    const load = () => fetch(`/api/orders?${params.toString()}`)
-      .then((r) => r.json())
-      .then((j) => {
+    let active = true
+    const load = () => cachedJson(`/api/orders?${params.toString()}`, (j) => {
+        if (!active) return
+        setLoading(false)
         setRows(j.orders || [])
         setOptions(j.options || { products: [], platforms: [], campaigns: [], origins: [] })
       })
       .catch(() => {})
-      .finally(() => setLoading(false))
+      .finally(() => { if (active) setLoading(false) })
     setLoading(true)
     void load()
     const refresh = () => { if (document.visibilityState === 'visible') void load() }
@@ -75,6 +78,7 @@ export default function PedidosPage() {
     window.addEventListener('scaletrack:meta-sync', refresh)
     window.addEventListener('focus', refresh)
     return () => {
+      active = false
       window.clearInterval(timer)
       window.removeEventListener('scaletrack:meta-sync', refresh)
       window.removeEventListener('focus', refresh)
@@ -82,8 +86,8 @@ export default function PedidosPage() {
   }, [query, status, origin, product, platform, campaign])
 
   const title = useMemo(() => {
-    if (status === 'paid') return `${num(rows.length)} vendas no periodo`
-    return `${num(rows.length)} pedidos no periodo`
+    if (status === 'paid') return `${num(rows.length)} vendas no período`
+    return `${num(rows.length)} pedidos no período`
   }, [rows.length, status])
 
   function exportCsv() {
@@ -93,7 +97,7 @@ export default function PedidosPage() {
       r.customer_name || '',
       r.customer_email || '',
       r.products || '',
-      String((Number(r.net_cents || r.gross_cents || 0) / 100).toFixed(2)).replace('.', ','),
+      String((Number(r.net_cents ?? r.gross_cents ?? 0) / 100).toFixed(2)).replace('.', ','),
       r.platform || '',
       r.traffic_source || r.utm_source || '',
       r.utm_campaign || '',
@@ -110,24 +114,8 @@ export default function PedidosPage() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Vendas</h1>
-          <p className="text-sm text-muted mt-1">{title}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Filter value={origin} onChange={setOrigin} label="Todas as origens" values={options.origins} />
-          <Filter value={product} onChange={setProduct} label="Todos os produtos" values={options.products} wide />
-          <Filter value={platform} onChange={setPlatform} label="Todas as plataformas" values={options.platforms} />
-          <Filter value={campaign} onChange={setCampaign} label="Todas as campanhas" values={options.campaigns} wide />
-          <button onClick={exportCsv} className="text-xs px-3 py-2 rounded-lg border border-line hover:border-brand">
-            Exportar
-          </button>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
+    <div className="space-y-4">
+      <div className="tabs" role="tablist" aria-label="Situação">
         {[
           ['paid', 'Pagas'],
           ['', 'Todas'],
@@ -135,67 +123,59 @@ export default function PedidosPage() {
           ['refunded', 'Reembolsos'],
           ['chargedback', 'Chargebacks'],
         ].map(([id, label]) => (
-          <button key={label} onClick={() => setStatus(id)}
-                  className={`text-xs px-3 py-1.5 rounded-lg border ${status === id ? 'border-brand bg-brand/15' : 'border-line text-muted hover:text-white'}`}>
-            {label}
-          </button>
+          <button key={label} role="tab" aria-selected={status === id} onClick={() => setStatus(id)} className="tab">{label}</button>
         ))}
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <Filter value={origin} onChange={setOrigin} label="Origem" values={options.origins} />
+        <Filter value={product} onChange={setProduct} label="Produto" values={options.products} />
+        <Filter value={platform} onChange={setPlatform} label="Plataforma" values={options.platforms} />
+        <Filter value={campaign} onChange={setCampaign} label="Campanha" values={options.campaigns} />
+        <button onClick={exportCsv} className="btn"><Icon name="download" /> Exportar</button>
+        <p role="status" className="text-sm text-muted sm:ml-auto">{title}</p>
+      </div>
+
       {loading ? (
-        <p className="text-muted">Carregando...</p>
+        <Loading rows={6} />
       ) : rows.length === 0 ? (
-        <div className="border border-line rounded-xl p-8 text-center text-muted">Nenhuma venda nesse periodo.</div>
+        <Empty>Nenhuma venda nesse período.</Empty>
       ) : (
-        <div className="border border-line rounded-xl overflow-hidden bg-panel">
-          <div className="hidden lg:grid grid-cols-[1.5fr_1.4fr_.7fr_.8fr_.7fr_1fr_.7fr_.8fr] gap-4 px-4 py-3 text-[11px] uppercase tracking-wide text-muted border-b border-line">
-            <span>Cliente</span>
-            <span>Produto</span>
-            <span>Valor</span>
-            <span>Plataforma</span>
-            <span>Origem</span>
-            <span>Campanha</span>
-            <span>CAPI</span>
-            <span>Data</span>
+        <div className="card overflow-hidden">
+          <div className="hidden gap-4 border-b border-line px-4 py-2.5 text-xs font-medium text-muted lg:grid lg:grid-cols-[1.3fr_1.6fr_.8fr_.8fr_1.6fr_.6fr_.7fr]">
+            <span>Cliente</span><span>Produto</span><span className="text-right">Valor</span><span>Plataforma</span>
+            <span>Origem e campanha</span><span>Meta</span><span className="text-right">Data</span>
           </div>
           {rows.map((r) => {
             const isOpen = expanded === r.id
             return (
-              <div key={r.id} className="border-b border-line last:border-0">
+              <div key={r.id} className="row-lazy border-b border-line/60 last:border-0">
                 <button
                   onClick={() => setExpanded(isOpen ? null : r.id)}
-                  className="w-full grid lg:grid-cols-[1.5fr_1.4fr_.7fr_.8fr_.7fr_1fr_.7fr_.8fr] gap-3 lg:gap-4 px-4 py-4 text-left hover:bg-ink/35"
+                  aria-expanded={isOpen}
+                  className="grid w-full grid-cols-2 items-start gap-x-4 gap-y-3 px-4 py-3 text-left text-sm transition-colors hover:bg-panel-2/60 lg:grid-cols-[1.3fr_1.6fr_.8fr_.8fr_1.6fr_.6fr_.7fr]"
                 >
-                  <Cell label="Cliente">
-                    <div className="font-medium truncate">{r.customer_name || maskEmail(r.customer_email)}</div>
-                    <div className="text-xs text-muted truncate">{maskEmail(r.customer_email)}</div>
-                    <div className="text-xs text-muted truncate">{r.customer_country || '-'}</div>
+                  <Cell>
+                    <div className="truncate font-medium">{r.customer_name || maskEmail(r.customer_email)}</div>
+                    <div className="truncate text-xs text-muted">{maskEmail(r.customer_email)}{r.customer_country ? ` · ${r.customer_country}` : ''}</div>
                   </Cell>
-                  <Cell label="Produto">
-                    <div className="font-medium truncate" title={r.products}>{r.products || '-'}</div>
-                    <div className="text-xs text-muted">ID: {short(r.external_id)}</div>
+                  <Cell className="order-3 lg:order-none">
+                    <div className="truncate" title={r.products}>{r.products || '-'}</div>
+                    {Number(r.bump_only) === 1 && <div className="text-xs text-brand">Order bump</div>}
+                    <div className="truncate text-xs text-muted">{short(r.external_id)}</div>
                   </Cell>
-                  <Cell label="Valor">
-                    <div className="font-semibold">{money(r.net_cents || r.gross_cents, currency)}</div>
-                    <div className={STATUS_LABEL[r.status]?.color || 'text-muted'}>{STATUS_LABEL[r.status]?.label || r.status}</div>
+                  <Cell className="text-right">
+                    <div className="font-semibold tabular-nums">{money(r.net_cents ?? r.gross_cents, currency)}</div>
+                    {r.original_currency && <div className="text-xs tabular-nums text-muted">{money(r.original_net_cents, r.original_currency)}</div>}
+                    <div className={`text-xs ${STATUS_LABEL[r.status]?.color || 'text-muted'}`}>{STATUS_LABEL[r.status]?.label || r.status}</div>
                   </Cell>
-                  <Cell label="Plataforma">
-                    <span className="inline-flex rounded-full border border-line bg-ink px-2 py-1 text-xs">{r.platform}</span>
+                  <Cell className="hidden lg:block">{r.platform}</Cell>
+                  <Cell className="order-5 lg:order-none">
+                    <div>{SOURCE_LABEL[r.traffic_source || r.utm_source] || r.traffic_source || r.utm_source || '-'}</div>
+                    <div className="truncate text-xs text-muted" title={r.utm_campaign}>{r.utm_campaign?.replace(/\|\d+$/, '') || 'Sem campanha'}</div>
                   </Cell>
-                  <Cell label="Origem">
-                    <span className="inline-flex rounded-full bg-brand/20 text-white px-2 py-1 text-xs">
-                      {SOURCE_LABEL[r.traffic_source || r.utm_source] || r.traffic_source || r.utm_source || '-'}
-                    </span>
-                  </Cell>
-                  <Cell label="Campanha">
-                    <span className="truncate text-sm" title={r.utm_campaign}>{r.utm_campaign || '-'}</span>
-                  </Cell>
-                  <Cell label="CAPI">
-                    <span className={`inline-flex rounded-full px-2 py-1 text-xs ${r.capi_status === 'sent' ? 'bg-brand text-white' : 'bg-ink text-muted border border-line'}`}>
-                      {r.capi_status === 'sent' ? 'Enviado' : '-'}
-                    </span>
-                  </Cell>
-                  <Cell label="Data">{fmtDate(r.created_at)}</Cell>
+                  <Cell className="hidden lg:block">{r.capi_status === 'sent' ? <span className="text-good">Enviado</span> : <span className="text-muted">-</span>}</Cell>
+                  <Cell className="order-4 text-right tabular-nums text-muted lg:order-none">{fmtDate(r.created_at)}</Cell>
                 </button>
                 {isOpen && <SaleDetails row={r} currency={currency} />}
               </div>
@@ -207,10 +187,10 @@ export default function PedidosPage() {
   )
 }
 
-function Filter({ value, onChange, label, values, wide }: { value: string; onChange: (v: string) => void; label: string; values: string[]; wide?: boolean }) {
+function Filter({ value, onChange, label, values }: { value: string; onChange: (v: string) => void; label: string; values: string[] }) {
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)}
-            className={`bg-panel border border-line rounded-lg px-3 py-2 text-sm ${wide ? 'w-56' : 'w-44'}`}>
+            aria-label={label} className="field w-[calc(50%-0.25rem)] sm:w-48">
       <option value="">{label}</option>
       {values.map((v) => (
         <option key={v} value={v}>{v}</option>
@@ -219,37 +199,32 @@ function Filter({ value, onChange, label, values, wide }: { value: string; onCha
   )
 }
 
-function Cell({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="min-w-0 text-sm">
-      <div className="lg:hidden text-[10px] uppercase tracking-wide text-muted mb-1">{label}</div>
-      {children}
-    </div>
-  )
+function Cell({ className = '', children }: { className?: string; children: React.ReactNode }) {
+  return <div className={`min-w-0 ${className}`}>{children}</div>
 }
 
 function SaleDetails({ row, currency }: { row: any; currency: string }) {
   return (
-    <div className="grid md:grid-cols-3 gap-8 px-4 pb-5 pt-2 text-sm bg-ink/30">
+    <div className="grid md:grid-cols-3 gap-6 break-words border-t border-line/60 bg-ink/40 p-4 text-sm">
       <div className="space-y-2">
-        <div className="text-[11px] uppercase tracking-wide text-muted">Cliente</div>
-        <div className="font-medium">{row.customer_name || '-'}</div>
+        <div className="font-medium">Cliente</div>
+        <div>{row.customer_name || '-'}</div>
         <div className="text-muted">{row.customer_email || '-'}</div>
         <div className="text-muted">{row.customer_phone || '-'}</div>
         <div className="text-muted">{row.customer_country || '-'}</div>
       </div>
       <div className="space-y-2">
-        <div className="text-[11px] uppercase tracking-wide text-muted">Rastreamento</div>
+        <div className="font-medium">Rastreamento</div>
         <Detail label="Origem" value={row.traffic_source || row.utm_source || '-'} />
         <Detail label="Campanha" value={row.utm_campaign || '-'} />
-        <Detail label="Conjunto" value={row.utm_term || '-'} />
-        <Detail label="Anuncio" value={row.utm_content || '-'} />
+        <Detail label="Conjunto" value={row.utm_medium || '-'} />
+        <Detail label="Anúncio" value={row.utm_content || '-'} />
         <Detail label="SCK" value={row.sck || row.visitor_id || '-'} />
       </div>
       <div className="space-y-2">
-        <div className="text-[11px] uppercase tracking-wide text-muted">Detalhes tecnicos</div>
+        <div className="font-medium">Detalhes técnicos</div>
         <Detail label="IP" value={row.customer_ip || '-'} />
-        <Detail label="Metodo" value={row.payment_method || '-'} />
+        <Detail label="Método" value={row.payment_method || '-'} />
         <Detail label="Bruto" value={money(row.gross_cents, currency)} />
         <Detail label="Taxa" value={money(row.gateway_fee_cents, currency)} />
         <Detail label="FBP" value={short(row.fbp, 34)} />
@@ -262,7 +237,7 @@ function SaleDetails({ row, currency }: { row: any; currency: string }) {
 function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div className="text-muted">
-      <span className="text-white">{label}:</span> {value}
+      {label}: <span className="text-fg">{value}</span>
     </div>
   )
 }

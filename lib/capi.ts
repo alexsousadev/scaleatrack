@@ -20,25 +20,27 @@ export type CapiEvent = {
   userAgent?: string | null
   fbp?: string | null
   fbc?: string | null
-  externalId?: string | null
+  visitorId?: string | null
 }
 
-/** Enfileira o evento. O envio real acontece no cron, com retry. */
+/** Enfileira o evento uma unica vez por pixel. Reenvios do gateway sao ignorados. */
 export async function enqueueCapi(dashboardId: string, pixelId: string, event: CapiEvent) {
   await initDb()
   await db.execute({
-    sql: `INSERT INTO capi_queue (id, dashboard_id, pixel_id, event_name, payload) VALUES (?,?,?,?,?)`,
-    args: [newId(), dashboardId, pixelId, event.eventName, JSON.stringify(event)],
+    sql: `INSERT OR IGNORE INTO capi_queue (id, dashboard_id, pixel_id, event_name, event_id, payload) VALUES (?,?,?,?,?,?)`,
+    args: [newId(), dashboardId, pixelId, event.eventName, event.eventId, JSON.stringify(event)],
   })
 }
 
-function buildPayload(e: CapiEvent, sendIpRule: string) {
+export function buildPayload(e: CapiEvent, sendIpRule: string) {
   const user: Record<string, unknown> = {}
   if (e.email) user.em = [sha256(e.email)]
   if (e.phone) user.ph = [sha256(e.phone.replace(/\D/g, ''))]
   if (e.firstName) user.fn = [sha256(e.firstName)]
   if (e.country) user.country = [sha256(e.country)]
-  if (e.externalId) user.external_id = [sha256(e.externalId)]
+  // O mesmo external_id em todos os eventos liga a visita a compra.
+  const externalIds = [e.visitorId, e.email].filter(Boolean).map((v) => sha256(v!))
+  if (externalIds.length) user.external_id = externalIds
   if (e.fbp) user.fbp = e.fbp
   if (e.fbc) user.fbc = e.fbc
   if (e.userAgent) user.client_user_agent = e.userAgent
@@ -68,65 +70,70 @@ function buildPayload(e: CapiEvent, sendIpRule: string) {
   }
 }
 
-/** Processa a fila. Chamado pelo cron. */
+async function sendEvent(row: any): Promise<string | null> {
+  const pixel: any = (await db.execute({ sql: `SELECT enabled, send_ip_rule FROM pixels WHERE id = ?`, args: [row.pixel_id] })).rows[0]
+  if (!pixel || !pixel.enabled) return 'pixel inativo'
+  const targets = (await db.execute({ sql: `SELECT * FROM pixel_targets WHERE pixel_id = ?`, args: [row.pixel_id] })).rows as any[]
+  const ready = targets.filter((t) => t.capi_token)
+  if (!ready.length) return 'pixel sem token da API de Conversoes'
+
+  const data = buildPayload(JSON.parse(row.payload), pixel.send_ip_rule)
+  let error: string | null = null
+  for (const t of ready) {
+    try {
+      const res = await fetch(`https://graph.facebook.com/${VERSION}/${t.platform_pixel_id}/events`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          data: [data],
+          access_token: t.capi_token,
+          ...(t.test_code ? { test_event_code: t.test_code } : {}),
+        }),
+      })
+      const json: any = await res.json().catch(() => null)
+      if (!res.ok || json?.error) error = json?.error?.error_user_msg || json?.error?.message || `HTTP ${res.status}`
+    } catch (e: any) {
+      error = e?.message || 'falha de rede'
+    }
+  }
+  return error
+}
+
+/**
+ * Processa a fila. Roda logo apos cada evento e tambem no cron, que cobre as novas tentativas.
+ * A reserva (status 'sending') impede que duas execucoes enviem o mesmo evento.
+ */
 export async function flushCapiQueue(limit = 100) {
   await initDb()
-  const pending = await db.execute({
-    sql: `SELECT * FROM capi_queue WHERE status = 'pending' AND attempts < 5 ORDER BY created_at LIMIT ?`,
+  const claimed = await db.execute({
+    sql: `UPDATE capi_queue SET status = 'sending', attempts = attempts + 1, next_attempt_at = datetime('now', '+5 minutes')
+          WHERE id IN (
+            SELECT id FROM capi_queue
+            WHERE (status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= datetime('now')))
+               OR (status = 'sending' AND next_attempt_at <= datetime('now'))
+            ORDER BY created_at LIMIT ?
+          ) RETURNING *`,
     args: [limit],
   })
 
   let sent = 0
   let failed = 0
-
-  for (const row of pending.rows as any[]) {
-    const pixel = await db.execute({ sql: `SELECT * FROM pixels WHERE id = ?`, args: [row.pixel_id] })
-    const p: any = pixel.rows[0]
-    if (!p || !p.enabled) {
-      await db.execute({ sql: `UPDATE capi_queue SET status='failed', last_error='pixel inativo' WHERE id = ?`, args: [row.id] })
+  for (const row of claimed.rows as any[]) {
+    const error = await sendEvent(row).catch((e: any) => e?.message || 'falha')
+    if (!error) {
+      await db.execute({ sql: `UPDATE capi_queue SET status='sent', sent_at=datetime('now'), last_error=NULL WHERE id = ?`, args: [row.id] })
+      sent++
       continue
     }
-
-    const targets = await db.execute({ sql: `SELECT * FROM pixel_targets WHERE pixel_id = ?`, args: [row.pixel_id] })
-    const event: CapiEvent = JSON.parse(row.payload)
-    const data = buildPayload(event, p.send_ip_rule)
-
-    let ok = true
-    let error = ''
-    for (const t of targets.rows as any[]) {
-      if (!t.capi_token) continue
-      try {
-        const res = await fetch(`https://graph.facebook.com/${VERSION}/${t.platform_pixel_id}/events`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            data: [data],
-            access_token: t.capi_token,
-            ...(t.test_code ? { test_event_code: t.test_code } : {}),
-          }),
-        })
-        const json = await res.json()
-        if (!res.ok || json.error) {
-          ok = false
-          error = json?.error?.message || `HTTP ${res.status}`
-        }
-      } catch (e: any) {
-        ok = false
-        error = e?.message || 'falha de rede'
-      }
-    }
-
-    if (ok) {
-      await db.execute({ sql: `UPDATE capi_queue SET status='sent', sent_at=datetime('now') WHERE id = ?`, args: [row.id] })
-      sent++
-    } else {
-      await db.execute({
-        sql: `UPDATE capi_queue SET attempts = attempts + 1, last_error = ?, status = CASE WHEN attempts + 1 >= 5 THEN 'failed' ELSE 'pending' END WHERE id = ?`,
-        args: [error, row.id],
-      })
-      failed++
-    }
+    // Espera crescente: 2, 8, 32 e 128 minutos. Depois da quinta tentativa, desiste.
+    const attempts = Number(row.attempts)
+    await db.execute({
+      sql: `UPDATE capi_queue SET last_error = ?, status = ?, next_attempt_at = datetime('now', ?) WHERE id = ?`,
+      args: [String(error).slice(0, 500), attempts >= 5 ? 'failed' : 'pending', `+${2 * 4 ** (attempts - 1)} minutes`, row.id],
+    })
+    failed++
   }
 
-  return { sent, failed, picked: pending.rows.length }
+  return { sent, failed, picked: claimed.rows.length }
 }

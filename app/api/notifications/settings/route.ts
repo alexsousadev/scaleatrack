@@ -1,0 +1,22 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { getSettings, pushPublicKey, saveSettings } from '@/lib/notifications'
+import { errorResponse } from '@/lib/request'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+export async function GET() {
+  try {
+    return NextResponse.json({ settings: await getSettings(), publicKey: await pushPublicKey() })
+  } catch (e) {
+    return errorResponse(e)
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  try {
+    return NextResponse.json({ settings: await saveSettings(await req.json()) })
+  } catch (e) {
+    return errorResponse(e)
+  }
+}

@@ -1,0 +1,633 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { CTAS, EVENTS, EXTRAS, PLACEMENTS, PRESETS, STEPS, dailyTotal, launchIssues, launchPlan, withPreset, type LaunchAd, type LaunchConfig, type StepId } from '@/lib/launch'
+import Icon from '../../components/icons'
+import { Field, Modal, Switch, money, usePanel } from '../../components/ui'
+import { COUNTRIES, Choice, Group, LATAM, LOCALES, TagPicker, Toggle, Tree } from './fields'
+import { uploadMedia } from './media'
+import AdPreview from './preview'
+import type { LaunchData, Opened } from './page'
+
+type Options = {
+  currency: string; minBudget: number; warnings: string[]; business: { id: string; name: string } | null
+  pages: { id: string; name: string; instagramId: string; used: boolean }[]; pixels: { id: string; name: string }[]
+  recent: { id: string; name: string; config: Partial<LaunchConfig> }[]
+}
+type Upload = { id: string; name: string; progress: number; error?: string }
+type Notice = { tone: 'good' | 'bad' | 'info'; text: string; help?: string }
+
+const call = async (url: string, body: unknown) => {
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
+  const j = await res?.json().catch(() => null)
+  if (!res?.ok) throw Object.assign(new Error(j?.error || 'Não foi possível concluir. Tente de novo.'), { help: j?.help as string | undefined })
+  return j
+}
+const uid = () => Math.random().toString(36).slice(2, 10)
+
+export default function Editor({ opened, data, reload, onClose }: { opened: Opened; data: LaunchData; reload: () => Promise<void>; onClose: () => void }) {
+  const { dashboardId } = usePanel()
+  const [c, setC] = useState(opened.config)
+  const [id, setId] = useState(opened.id)
+  const [status, setStatus] = useState(opened.launch?.status ?? 'draft')
+  const [result, setResult] = useState(opened.launch?.result)
+  const [options, setOptions] = useState<Options | null>(null)
+  const [uploads, setUploads] = useState<Upload[]>([])
+  const [busy, setBusy] = useState('')
+  const [notice, setNotice] = useState<Notice | null>(opened.launch?.result.error ? { tone: 'bad', text: opened.launch.result.error } : null)
+  const [dialog, setDialog] = useState<'publish' | 'template' | 'pixel' | null>(null)
+  const [base, setBase] = useState('')
+  const [step, setStep] = useState<StepId>(opened.launch && opened.launch.status !== 'draft' ? 'revisao' : 'destino')
+  /** Etapas ja visitadas: so elas mostram o que falta. */
+  const [seen, setSeen] = useState<Set<StepId>>(new Set())
+  const [shown, setShown] = useState('')
+  const [quick, setQuick] = useState(0)
+  const [dirty, setDirty] = useState(false)
+  const skipFill = useRef(opened.filled)
+  const account = useRef(c.accountId)
+  const top = useRef<HTMLDivElement>(null)
+  const noticeRef = useRef<HTMLDivElement>(null)
+
+  const locked = status !== 'draft'
+  const set = (patch: Partial<LaunchConfig>) => { setDirty(true); setC((old) => ({ ...old, ...patch })) }
+  const toggle = (list: string[], key: string, on: boolean) => (on ? [...list, key] : list.filter((x) => x !== key))
+  const currency = options?.currency ?? data.accounts.find((a) => a.id === c.accountId)?.currency ?? 'BRL'
+
+  useEffect(() => {
+    if (!c.accountId) return
+    let live = true
+    account.current = c.accountId
+    setOptions(null)
+    fetch(`/api/launch/options?${new URLSearchParams({ dashboardId, accountId: c.accountId })}`)
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j as Options })
+      .then((o) => {
+        if (!live) return
+        setOptions(o)
+        if (!skipFill.current) {
+          const preset = PRESETS.find((p) => p.id === opened.preset)
+          setC((old) => { const next = { ...old, ...o.recent[0]?.config }; return preset ? withPreset(next, preset, o.currency) : next })
+          setBase(preset ? `preset:${preset.id}` : o.recent[0] ? `recent:${o.recent[0].id}` : '')
+        }
+        skipFill.current = false
+      })
+      .catch((e) => { if (live) setNotice({ tone: 'bad', text: `Não foi possível ler esta conta na Meta. ${e.message}` }) })
+    return () => { live = false }
+  }, [c.accountId, dashboardId, opened.preset])
+
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+  useEffect(() => { if (notice && notice.tone !== 'info') noticeRef.current?.scrollIntoView({ block: 'nearest' }) }, [notice])
+
+  function changeAccount(accountId: string) {
+    if (c.ads.length && !confirm('Os arquivos ficam na conta em que foram enviados. Trocar de conta remove os anúncios desta campanha. Continuar?')) return
+    setUploads([])
+    setBase('')
+    set({ accountId, ads: [], pageId: '', instagramId: '', pixelId: '', regional: null })
+  }
+  function changeOffer(offerId: string) {
+    const o = data.offers.find((x) => x.id === offerId)
+    set({ offerId, ...(o?.pageUrl ? { link: o.pageUrl } : {}), ...(o?.pixelId ? { pixelId: o.pixelId } : {}) })
+  }
+  const editAd = (adId: string, patch: Partial<LaunchAd>) => { setDirty(true); setC((old) => ({ ...old, ads: old.ads.map((a) => (a.id === adId ? { ...a, ...patch } : a)) })) }
+
+  async function addFiles(files: File[]) {
+    const accountId = c.accountId
+    const queue = files.map((file) => ({ file, up: { id: uid(), name: file.name, progress: 0 } as Upload }))
+    setUploads((u) => [...u, ...queue.map((q) => q.up)])
+    for (const { file, up } of queue) {
+      const patch = (p: Partial<Upload>) => setUploads((u) => u.map((x) => (x.id === up.id ? { ...x, ...p } : x)))
+      try {
+        const media = await uploadMedia(file, { dashboardId, accountId }, (progress) => patch({ progress }))
+        if (account.current !== accountId) return
+        setUploads((u) => u.filter((x) => x.id !== up.id))
+        setDirty(true)
+        setC((old) => {
+          let n = old.ads.length + 1
+          while (old.ads.some((a) => a.name === `CT${n}`)) n++
+          return { ...old, ads: [...old.ads, { id: up.id, name: `CT${n}`, ...media }] }
+        })
+        setShown(up.id)
+      } catch (e: any) {
+        patch({ error: e.message })
+      }
+    }
+  }
+
+  async function save() {
+    const j = await call('/api/launch', { dashboardId, id, config: c })
+    setId(j.id)
+    setDirty(false)
+    return j.id as string
+  }
+  async function run(label: string, work: () => Promise<void>) {
+    setBusy(label)
+    setNotice(null)
+    try { await work() } catch (e: any) { setNotice({ tone: 'bad', text: e.message, help: e.help }) }
+    setBusy('')
+  }
+  const saveDraft = () => run('save', async () => { await save(); await reload(); setNotice({ tone: 'good', text: 'Rascunho salvo no painel. Nada foi criado na Meta.' }) })
+
+  /** O servidor para antes do limite de tempo; aqui chamamos de novo ate acabar. */
+  async function send(activate: boolean, checkOnly: boolean) {
+    const launchId = locked ? id! : await save()
+    try {
+      for (let i = 0; i < 90; i++) {
+        const j = await call('/api/launch/publish', { dashboardId, id: launchId, activate, checkOnly })
+        setResult(j.result)
+        if (j.done) {
+          if (checkOnly) setNotice({ tone: 'good', text: 'A Meta aceitou tudo. Nada foi criado ainda.', help: j.result.warnings.join(' ') })
+          else {
+            setStatus('done')
+            setNotice({ tone: 'good', text: activate ? 'Campanha criada e ativada na Meta.' : 'Campanha criada na Meta, pausada. Para rodar, ative só a campanha no Gerenciador de Anúncios.' })
+          }
+          return
+        }
+        if (j.waiting) { setNotice({ tone: 'info', text: `${j.waiting} Continuo assim que terminar.` }); await new Promise((ok) => setTimeout(ok, 6000)) }
+      }
+      throw new Error('O vídeo está demorando para ser processado. Tente de novo em alguns minutos.')
+    } finally {
+      // Um envio interrompido no meio trava a edicao: o que ja foi criado nao muda.
+      const fresh = await fetch(`/api/launch?dashboardId=${dashboardId}`).then((r) => r.json()).catch(() => null)
+      const mine = fresh?.launches?.find((l: any) => l.id === launchId)
+      if (mine) { setStatus(mine.status); setResult(mine.result) }
+    }
+  }
+
+  const issues = launchIssues(c, options?.minBudget ?? 0)
+  const problems = issues.map((i) => i.text)
+  const at = STEPS.findIndex((s) => s.id === step)
+  function go(next: StepId) {
+    setSeen((old) => new Set([...old, step]))
+    setStep(next)
+    if (notice?.tone === 'good' && !busy) setNotice(null)
+    top.current?.scrollIntoView({ block: 'start' })
+  }
+  function fillFrom(value: string) {
+    setBase(value)
+    const [kind, key] = value.split(':')
+    if (kind === 'recent') { const r = options?.recent.find((x) => x.id === key); if (r) set(r.config) }
+    if (kind === 'preset') { const p = PRESETS.find((x) => x.id === key); if (p) { setDirty(true); setC((old) => withPreset(old, p, currency)) } }
+    if (kind === 'mine') {
+      const t = data.launches.find((x) => x.id === key)
+      // Modelo de outra conta nao traz pagina nem pixel: eles podem nao existir nesta.
+      if (t) { const { name, accountId, ads, startAt, pageId, instagramId, pixelId, regional, ...rest } = t.config; set(accountId === c.accountId ? { ...rest, pageId, instagramId, pixelId, regional } : rest) }
+    }
+  }
+  const uploading = uploads.some((u) => !u.error)
+  const plan = launchPlan(c)
+  const adsets = plan.reduce((n, p) => n + p.adsets.length, 0)
+  const budgetCount = c.budgetLevel === 'campaign' ? plan.length : adsets
+  const total = money(dailyTotal(c), currency)
+  const created = Object.keys(result?.ids ?? {}).length
+  const canSend = !problems.length && !uploading && !busy && !!options
+  const current = c.ads.find((a) => a.id === shown) ?? c.ads[0]
+  const extrasOn = c.extras.length + (c.multiAdvertiser ? 1 : 0)
+  const page = options?.pages.find((p) => p.id === c.pageId)
+
+  const templates = data.launches.filter((l) => l.status === 'template')
+  const missing = issues.filter((i) => i.step === step)
+  const groups: [string, string][] = [['facebook', 'Facebook'], ['instagram', 'Instagram'], ['audience_network', 'Fora da Meta']]
+  const short = (label: string) => label.replace(/ do (Facebook|Instagram)$/, '')
+
+  return (
+    <div ref={top} className="scroll-mt-4 space-y-5">
+      <div className="card p-3 md:px-5 md:py-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <button onClick={() => { if (!dirty || confirm('Sair sem salvar as mudanças?')) onClose() }} className="btn">Voltar</button>
+          <p className="mr-auto min-w-0 truncate font-medium">{c.name || 'Nova campanha'}</p>
+          {!locked && (
+            <>
+              <select aria-label="Preencher com" value={base} disabled={!options || !!busy} onChange={(e) => fillFrom(e.target.value)} className="field w-full min-w-0 sm:w-60">
+                <option value="">Preencher com...</option>
+                <optgroup label="Modelos prontos">{PRESETS.map((p) => <option key={p.id} value={`preset:${p.id}`}>{p.name}</option>)}</optgroup>
+                {templates.length > 0 && <optgroup label="Seus modelos">{templates.map((t) => <option key={t.id} value={`mine:${t.id}`}>{t.name}</option>)}</optgroup>}
+                {!!options?.recent.length && <optgroup label="Campanhas recentes">{options.recent.map((r) => <option key={r.id} value={`recent:${r.id}`}>{r.name}</option>)}</optgroup>}
+              </select>
+              <button onClick={saveDraft} disabled={!!busy || uploading} className="btn">{busy === 'save' ? 'Salvando...' : 'Salvar rascunho'}</button>
+            </>
+          )}
+        </div>
+        <nav aria-label="Etapas" className="mt-4">
+          <ol className="flex">
+            {STEPS.map((s, i) => {
+              const wrong = issues.some((x) => x.step === s.id)
+              const done = s.id === 'revisao' ? status === 'done' : !wrong
+              const alert = wrong && seen.has(s.id)
+              const current = s.id === step
+              return (
+                <li key={s.id} className="relative flex-1">
+                  {i > 0 && <span aria-hidden="true" className={`absolute right-1/2 top-4 h-0.5 w-full transition-colors duration-300 ${issues.some((x) => x.step === STEPS[i - 1].id) ? 'bg-line' : 'bg-brand'}`} />}
+                  <button type="button" onClick={() => go(s.id)} aria-current={current ? 'step' : undefined} className="relative z-10 flex w-full flex-col items-center gap-1.5 rounded-md">
+                    <span className={`grid h-8 w-8 place-items-center rounded-full border-2 text-sm font-semibold transition-colors duration-300 ${current ? 'border-brand bg-accent text-white' : alert ? 'border-warn bg-panel text-warn' : done ? 'border-brand bg-panel text-brand' : 'border-line bg-panel text-muted'}`}>
+                      {!current && alert ? <Icon name="alert" /> : !current && done ? <Icon name="check" /> : i + 1}
+                    </span>
+                    <span className={`text-xs sm:text-sm ${current ? 'font-medium text-fg' : 'text-muted'}`}>{s.label}</span>
+                    {alert && <span className="sr-only">, faltam dados</span>}
+                  </button>
+                </li>
+              )
+            })}
+          </ol>
+        </nav>
+      </div>
+
+      <div ref={noticeRef} aria-live="polite">
+        {notice && (
+          <div className={`rounded-lg border px-4 py-3 text-sm ${notice.tone === 'bad' ? 'border-bad/40 bg-bad/10' : notice.tone === 'good' ? 'border-good/40 bg-good/10' : 'border-line bg-panel'}`}>
+            <p className="font-medium">{notice.text}</p>
+            {notice.help && <p className="mt-1 text-muted">{notice.help}</p>}
+          </div>
+        )}
+      </div>
+
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
+        <div className="card min-w-0">
+          <fieldset key={step} disabled={(locked || !!busy) && step !== 'revisao'} className="step-in min-w-0 space-y-8 p-4 md:p-6">
+            {step === 'destino' && (
+              <>
+                <Title text="Para onde o anúncio leva" />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Conta de anúncio">
+                    <select value={c.accountId} onChange={(e) => changeAccount(e.target.value)} className="field w-full">
+                      {!data.accounts.some((a) => a.id === c.accountId) && <option value={c.accountId}>Escolha a conta</option>}
+                      {data.accounts.map((a) => <option key={a.id} value={a.id} disabled={!a.usable}>{a.name} ({a.currency}){a.usable ? '' : ', bloqueada'}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Oferta (opcional)" hint="O gasto da campanha entra nesta oferta.">
+                    <select value={c.offerId} onChange={(e) => changeOffer(e.target.value)} className="field w-full">
+                      <option value="">Sem oferta</option>
+                      {data.offers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                    </select>
+                  </Field>
+                </div>
+                <Field label="Link da página de vendas"><input type="url" value={c.link} onChange={(e) => set({ link: e.target.value.trim() })} placeholder="https://seusite.com/oferta" className="field w-full" /></Field>
+                <Group title="Quem anuncia">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Página do Facebook">
+                      <select value={c.pageId} disabled={!options} onChange={(e) => set({ pageId: e.target.value, instagramId: options?.pages.find((p) => p.id === e.target.value)?.instagramId ?? '' })} className="field w-full">
+                        <option value="">{options ? 'Escolha a página' : 'Carregando...'}</option>
+                        {c.pageId && !page && <option value={c.pageId}>Página {c.pageId}</option>}
+                        {options?.pages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="ID do Instagram" hint={c.instagramId ? undefined : 'Sem ele, o anúncio aparece no Instagram com o nome da página.'}>
+                      <input inputMode="numeric" value={c.instagramId} onChange={(e) => set({ instagramId: e.target.value.replace(/\D/g, '') })} placeholder="Opcional" className="field w-full" />
+                    </Field>
+                  </div>
+                </Group>
+                <Group title="O que a Meta mede">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <label htmlFor="launch-pixel" className="block text-xs text-muted">Pixel</label>
+                      <div className="flex gap-2">
+                        <select id="launch-pixel" value={c.pixelId} disabled={!options} onChange={(e) => set({ pixelId: e.target.value })} className="field w-full min-w-0">
+                          <option value="">{options ? 'Escolha o pixel' : 'Carregando...'}</option>
+                          {c.pixelId && !options?.pixels.some((p) => p.id === c.pixelId) && <option value={c.pixelId}>Pixel {c.pixelId}</option>}
+                          {options?.pixels.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.id.slice(-4)})</option>)}
+                        </select>
+                        <button type="button" disabled={!options} onClick={() => setDialog('pixel')} className="btn"><Icon name="plus" /> Criar</button>
+                      </div>
+                    </div>
+                    <Field label="Otimizar para">
+                      <select value={c.event} onChange={(e) => set({ event: e.target.value })} className="field w-full">
+                        {!EVENTS.some(([k]) => k === c.event) && <option value={c.event}>{c.event}</option>}
+                        {EVENTS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                      </select>
+                    </Field>
+                  </div>
+                </Group>
+                {options?.warnings.map((w) => <p key={w} className="text-sm text-warn">{w}</p>)}
+              </>
+            )}
+
+            {step === 'estrutura' && (
+              <>
+                <Title text="Como montar a campanha" />
+                <Field label="Nome da campanha" hint={`Os anúncios saem como ${c.name || '16-DEZ-CM'}-CT1, ${c.name || '16-DEZ-CM'}-CT2.`}>
+                  <input value={c.name} onChange={(e) => set({ name: e.target.value })} maxLength={120} placeholder="Ex: 16-DEZ-CM" className="field w-full" />
+                </Field>
+                <div role="radiogroup" aria-label="Como dividir os criativos" className="grid gap-3 sm:grid-cols-3">
+                  {([['campaigns', 'Uma campanha por criativo', 'Cada criativo com orçamento próprio'], ['adsets', 'Um conjunto por criativo', 'Vários conjuntos na mesma campanha'], ['single', 'Todos juntos', 'A Meta escolhe qual criativo entregar']] as const).map(([v, title, text]) => {
+                    const on = c.structure === v
+                    return (
+                      <label key={v} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-colors focus-within:border-brand sm:flex-col sm:text-center ${on ? 'border-brand bg-brand/10' : 'border-line hover:border-muted'}`}>
+                        <input type="radio" name="structure" className="sr-only" checked={on} onChange={() => set({ structure: v })} />
+                        <Tree shape={v} active={on} />
+                        <span><span className="block text-sm font-medium">{title}</span><span className="mt-0.5 block text-xs text-muted">{text}</span></span>
+                      </label>
+                    )
+                  })}
+                </div>
+                <Group title="Orçamento">
+                  <Choice label="Onde fica" value={c.budgetLevel} onChange={(budgetLevel) => set({ budgetLevel })} options={[['campaign', 'Na campanha (CBO)'], ['adset', 'No conjunto (ABO)']]} />
+                  <div className="flex flex-wrap items-end gap-3">
+                    <Money key={`b${c.accountId}${base}${quick}`} label={`Por dia, em cada ${c.budgetLevel === 'campaign' ? 'campanha' : 'conjunto'} (${currency})`} cents={c.budgetCents} onChange={(budgetCents) => set({ budgetCents })} />
+                    <div className="flex flex-wrap gap-1.5">
+                      {(currency === 'BRL' ? [1500, 2000, 3000, 5000] : [280, 400, 560, 1000]).map((v) => <button key={v} type="button" aria-pressed={c.budgetCents === v} onClick={() => { set({ budgetCents: v }); setQuick(quick + 1) }} className={`btn tabular-nums ${c.budgetCents === v ? 'border-brand bg-brand/15' : ''}`}>{money(v, currency)}</button>)}
+                    </div>
+                  </div>
+                  {!!options?.minBudget && <p className="text-xs text-muted">Mínimo da conta: {money(options.minBudget, currency)}</p>}
+                  <Choice label="Estratégia de lance" value={c.bid} onChange={(bid) => set({ bid })} options={[['volume', 'Maior volume'], ['cap', 'Custo máximo']]} />
+                  {c.bid === 'cap' && <Money key={`c${c.accountId}${base}`} label={`Custo máximo por resultado (${currency})`} hint="A Meta tenta manter a média abaixo deste valor. Baixo demais, a campanha não entrega." cents={c.costCapCents} onChange={(costCapCents) => set({ costCapCents })} />}
+                </Group>
+                <Field label="Início (opcional)" hint="Em branco, começa quando a campanha for ativada.">
+                  <input type="datetime-local" value={c.startAt} onChange={(e) => set({ startAt: e.target.value })} className="field w-full sm:w-64" />
+                </Field>
+              </>
+            )}
+
+            {step === 'publico' && (
+              <>
+                <Title text="Quem vai ver" />
+                <Group title="Onde">
+                  <Choice label="Entregar em" value={c.worldwide} onChange={(worldwide) => set({ worldwide })} options={[[true, 'Mundo inteiro'], [false, 'Escolher países']]} />
+                  {!c.worldwide && (
+                    <>
+                      <TagPicker label="Países" placeholder="Digite o nome do país" value={c.countries} options={COUNTRIES} onChange={(countries) => set({ countries })} />
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => set({ countries: ['BR'], locales: [] })} className="btn">Só Brasil</button>
+                        <button type="button" onClick={() => set({ countries: LATAM, locales: [7, 23] })} className="btn">América Latina em espanhol</button>
+                      </div>
+                    </>
+                  )}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <TagPicker label="Excluir países" placeholder="Digite o nome do país" value={c.excluded} options={COUNTRIES} onChange={(excluded) => set({ excluded })} />
+                    <TagPicker label="Idiomas" placeholder="Digite o idioma" hint="Vazio alcança todos os idiomas." value={c.locales} options={LOCALES} onChange={(locales) => set({ locales })} />
+                  </div>
+                </Group>
+                <Group title="Quem">
+                  <div className="flex flex-wrap gap-4">
+                    <Field label="Idade mínima"><select value={c.ageMin} onChange={(e) => set({ ageMin: Number(e.target.value) })} className="field">{ages(18).map((n) => <option key={n}>{n}</option>)}</select></Field>
+                    <Field label="Idade máxima"><select value={c.ageMax} onChange={(e) => set({ ageMax: Number(e.target.value) })} className="field">{ages(18).map((n) => <option key={n} value={n}>{n === 65 ? '65+' : n}</option>)}</select></Field>
+                    <Choice label="Gênero" value={c.gender} onChange={(gender) => set({ gender })} options={[[0, 'Todos'], [2, 'Mulheres'], [1, 'Homens']]} />
+                  </div>
+                  <div className="flex items-start gap-4">
+                    <div className="min-w-0 flex-1"><p className="text-sm font-medium">Público Advantage+</p><p className="text-sm text-muted">{c.advantage ? 'A Meta usa idade e gênero como sugestão e pode entregar para outras pessoas.' : 'Idade e gênero viram limite: ninguém fora deles vê o anúncio.'}</p></div>
+                    <Switch checked={c.advantage} onChange={(advantage) => { if (!locked) set({ advantage }) }} label="Público Advantage+" />
+                  </div>
+                </Group>
+                <Group title="Posicionamentos">
+                  {groups.map(([key, label]) => (
+                    <div key={key} className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                      <span className="w-28 shrink-0 text-sm text-muted sm:pt-2">{label}</span>
+                      <div className="flex flex-wrap gap-2">{PLACEMENTS.filter(([k]) => k.startsWith(`${key}:`)).map(([k, text]) => <Toggle key={k} on={c.placements.includes(k)} onChange={(on) => set({ placements: toggle(c.placements, k, on) })}>{short(text)}</Toggle>)}</div>
+                    </div>
+                  ))}
+                  <Choice label="Aparelhos" value={c.mobileOnly} onChange={(mobileOnly) => set({ mobileOnly })} options={[[true, 'Só celular'], [false, 'Celular e computador']]} />
+                </Group>
+              </>
+            )}
+
+            {step === 'anuncios' && (
+              <>
+                <Title text="Criativos e texto" />
+                <Group title="Arquivos" hint="Cada arquivo vira um anúncio. Ele sobe na hora para a biblioteca de mídia da conta, sem criar anúncio.">
+                  <Drop disabled={!options || locked} onFiles={addFiles} />
+                  {uploads.length > 0 && (
+                    <ul className="space-y-2">
+                      {uploads.map((u) => (
+                        <li key={u.id} className="flex items-center gap-3 text-sm">
+                          <span className="min-w-0 flex-1"><span className="block truncate">{u.name}</span>{u.error ? <span className="text-bad">{u.error}</span> : <progress value={u.progress || undefined} aria-label={`Enviando ${u.name}`} className="h-1.5 w-full accent-brand" />}</span>
+                          {u.error && <button type="button" onClick={() => setUploads((x) => x.filter((y) => y.id !== u.id))} aria-label={`Dispensar ${u.name}`} className="btn px-2"><Icon name="close" /></button>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {c.ads.length > 0 && (
+                    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                      {c.ads.map((a) => {
+                        const on = (shown || c.ads[0].id) === a.id
+                        return (
+                          <li key={a.id} className={`overflow-hidden rounded-lg border transition-colors ${on ? 'border-brand' : 'border-line'}`}>
+                            <div className="relative">
+                              <button type="button" onClick={() => setShown(a.id)} aria-pressed={on} aria-label={`Ver e editar ${a.name}`} className="block aspect-[4/5] w-full bg-panel-2 text-muted">
+                                {a.thumb ? <img src={a.thumb} alt="" className="h-full w-full object-cover" /> : <span className="grid h-full place-items-center"><Icon name={a.kind === 'video' ? 'play' : 'creatives'} className="h-7 w-7" /></span>}
+                              </button>
+                              {a.kind === 'video' && <span className="tag pointer-events-none absolute bottom-1.5 left-1.5 bg-black/70 text-white"><Icon name="play" className="h-3 w-3" /> Vídeo</span>}
+                              <button type="button" onClick={() => set({ ads: c.ads.filter((x) => x.id !== a.id) })} aria-label={`Remover ${a.name}`} className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-md bg-black/70 text-white hover:text-bad"><Icon name="close" /></button>
+                            </div>
+                            <input aria-label="Nome do anúncio" value={a.name} maxLength={100} onFocus={() => setShown(a.id)} onChange={(e) => editAd(a.id, { name: e.target.value })} className="field w-full rounded-none border-0 bg-transparent" />
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </Group>
+                <Group title="Texto" hint={c.ads.length > 1 ? 'Vale para todos os anúncios.' : undefined}>
+                  <Field label="Texto principal"><textarea value={c.message} onChange={(e) => set({ message: e.target.value })} rows={6} className="field h-auto w-full py-2 leading-relaxed" /></Field>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Título"><input value={c.headline} onChange={(e) => set({ headline: e.target.value })} className="field w-full" /></Field>
+                    <Field label="Botão"><select value={c.cta} onChange={(e) => set({ cta: e.target.value })} className="field w-full">{CTAS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></Field>
+                    <Field label="Descrição (opcional)"><input value={c.description} onChange={(e) => set({ description: e.target.value })} className="field w-full" /></Field>
+                    <Field label="Link de exibição (opcional)"><input value={c.displayLink} onChange={(e) => set({ displayLink: e.target.value })} placeholder="seusite.com" className="field w-full" /></Field>
+                  </div>
+                  {current && c.ads.length > 1 && (
+                    <details key={current.id} open={!!(current.message || current.headline)}>
+                      <summary className="cursor-pointer text-sm text-muted hover:text-fg">Usar outro texto só em {current.name}</summary>
+                      <div className="mt-3 space-y-3">
+                        <textarea aria-label={`Texto de ${current.name}`} value={current.message ?? ''} onChange={(e) => editAd(current.id, { message: e.target.value })} rows={4} placeholder="Vazio usa o texto principal" className="field h-auto w-full py-2" />
+                        <input aria-label={`Título de ${current.name}`} value={current.headline ?? ''} onChange={(e) => editAd(current.id, { headline: e.target.value })} placeholder="Vazio usa o título geral" className="field w-full" />
+                      </div>
+                    </details>
+                  )}
+                </Group>
+                <details>
+                  <summary className="cursor-pointer text-sm"><span className="font-medium">Extras da Meta</span> <span className="text-muted">{extrasOn ? `${extrasOn} ligado${extrasOn > 1 ? 's' : ''}` : 'todos desligados'}</span></summary>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {EXTRAS.map((e) => <Toggle key={e.key} on={c.extras.includes(e.key)} onChange={(on) => set({ extras: toggle(c.extras, e.key, on) })}>{e.label}</Toggle>)}
+                    <Toggle on={c.multiAdvertiser} onChange={(multiAdvertiser) => set({ multiAdvertiser })}>Aparecer junto de outros anunciantes</Toggle>
+                  </div>
+                </details>
+                <details>
+                  <summary className="cursor-pointer text-sm"><span className="font-medium">Parâmetros de URL (UTMs)</span> <span className="text-muted">{c.urlTags === data.urlTags ? 'padrão do painel' : c.urlTags ? 'personalizados' : 'vazios'}</span></summary>
+                  <div className="mt-3 space-y-3">
+                    <Field label="Ligam a venda ao anúncio"><textarea value={c.urlTags} onChange={(e) => set({ urlTags: e.target.value.trim() })} rows={3} spellCheck={false} className="field h-auto w-full break-all py-2 font-mono text-xs leading-relaxed" /></Field>
+                    {c.urlTags !== data.urlTags && <button type="button" onClick={() => set({ urlTags: data.urlTags })} className="btn">Usar as UTMs padrão do painel</button>}
+                  </div>
+                </details>
+              </>
+            )}
+
+            {step === 'revisao' && (
+              <>
+                <Title text={locked ? 'O que foi enviado' : 'Confira antes de enviar'} />
+                <dl className="divide-y divide-line border-y border-line text-sm">
+                  {([
+                    ['destino', 'Destino', [data.accounts.find((a) => a.id === c.accountId)?.name, page?.name, options?.pixels.find((p) => p.id === c.pixelId)?.name && `pixel ${options.pixels.find((p) => p.id === c.pixelId)!.name}`, c.link]],
+                    ['estrutura', 'Estrutura', [`${plural(plan.length, 'campanha', 'campanhas')}, ${plural(adsets, 'conjunto', 'conjuntos')}, ${plural(c.ads.length, 'anúncio', 'anúncios')}`, `${c.budgetLevel === 'campaign' ? 'CBO' : 'ABO'} de ${money(c.budgetCents, currency)}`, c.bid === 'cap' ? `custo máximo de ${money(c.costCapCents, currency)}` : 'maior volume', c.startAt && `início em ${new Date(c.startAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`]],
+                    ['publico', 'Público', [c.worldwide ? 'Mundo inteiro' : list(c.countries, COUNTRIES), c.excluded.length > 0 && `menos ${list(c.excluded, COUNTRIES)}`, c.locales.length > 0 && list(c.locales, LOCALES), `${c.ageMin} a ${c.ageMax === 65 ? '65+' : c.ageMax} anos`, c.gender ? (c.gender === 2 ? 'mulheres' : 'homens') : '', c.advantage && 'Advantage+', c.mobileOnly && 'só celular']],
+                    ['anuncios', 'Anúncios', [c.headline || 'Sem título', extrasOn ? `${extrasOn} extras da Meta ligados` : 'extras da Meta desligados']],
+                  ] as [StepId, string, (string | false | undefined)[]][]).map(([id2, label, parts]) => (
+                    <div key={id2} className="flex items-start gap-3 py-3">
+                      <dt className="w-20 shrink-0 text-muted">{label}</dt>
+                      <dd className="min-w-0 flex-1 break-words">{parts.filter(Boolean).join(', ')}
+                        {issues.filter((i) => i.step === id2).map((i) => <span key={i.text} className="mt-1 block text-warn">{i.text}</span>)}
+                      </dd>
+                      {!locked && <button type="button" onClick={() => go(id2)} className="shrink-0 text-brand hover:underline">Editar<span className="sr-only"> {label}</span></button>}
+                    </div>
+                  ))}
+                </dl>
+                {c.ads.length > 0 && (
+                  <ul className="max-h-72 space-y-2 overflow-y-auto text-sm" aria-label="Estrutura">
+                    {plan.map((p) => (
+                      <li key={p.key}>
+                        <Node name={p.name} done={!!result?.ids?.[p.key]} />
+                        <ul className="mt-1 space-y-1 pl-4">
+                          {p.adsets.map((s) => (
+                            <li key={s.key}><Node name={s.name} done={!!result?.ids?.[s.key]} muted />
+                              <ul className="mt-1 space-y-1 pl-4">{s.ads.map((a) => <li key={a.key}><Node name={a.name} done={!!result?.ids?.[a.key]} muted /></li>)}</ul>
+                            </li>
+                          ))}
+                        </ul>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div>
+                  <p className="text-sm text-muted">Gasto por dia quando ativa</p>
+                  <p className="text-2xl font-semibold tabular-nums">{total}</p>
+                  {budgetCount > 1 && <p className="text-sm text-muted">{budgetCount} x {money(c.budgetCents, currency)}</p>}
+                </div>
+                {result?.warnings?.map((w) => <p key={w} className="text-sm text-warn">{w}</p>)}
+                {status === 'done' ? (
+                  <a href={`https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${c.accountId}`} target="_blank" rel="noreferrer" className="btn">Abrir no Gerenciador de Anúncios</a>
+                ) : locked ? (
+                  <div className="space-y-3">
+                    <p className="text-sm text-muted">O envio parou no meio, com {plural(created, 'item criado', 'itens criados')}. A campanha está pausada. Continuar cria só o que falta.</p>
+                    <button type="button" onClick={() => setDialog('publish')} disabled={!!busy} className="btn btn-primary">{busy ? 'Enviando...' : 'Continuar envio'}</button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setDialog('publish')} disabled={!canSend} className="btn btn-primary"><Icon name="launch" /> {busy === 'send' ? 'Enviando...' : 'Publicar na Meta'}</button>
+                    <button type="button" onClick={() => run('check', () => send(false, true))} disabled={!canSend} className="btn">{busy === 'check' ? 'Conferindo...' : 'Conferir sem criar'}</button>
+                    <button type="button" onClick={() => setDialog('template')} disabled={!!busy} className="btn">Salvar como modelo</button>
+                  </div>
+                )}
+              </>
+            )}
+          </fieldset>
+
+          {step !== 'revisao' && (
+            <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3 md:px-6">
+              {at > 0 && <button type="button" onClick={() => go(STEPS[at - 1].id)} className="btn">Voltar</button>}
+              <p className="min-w-0 flex-1 text-sm text-muted">{seen.has(step) && missing.length ? missing[0].text : ''}</p>
+              <button type="button" onClick={() => go(STEPS[at + 1].id)} className="btn btn-primary">{at === STEPS.length - 2 ? 'Revisar' : 'Continuar'}</button>
+            </div>
+          )}
+        </div>
+
+        <aside className="space-y-4 lg:sticky lg:top-6">
+          <AdPreview c={c} pageName={page?.name ?? ''} selected={shown} onSelect={setShown} />
+          {c.ads.length > 0 && <p className="px-1 text-sm text-muted">{plural(plan.length, 'campanha', 'campanhas')}, {plural(adsets, 'conjunto', 'conjuntos')}, {plural(c.ads.length, 'anúncio', 'anúncios')}. <span className="tabular-nums text-fg">{total}</span> por dia.</p>}
+        </aside>
+      </div>
+
+      {dialog === 'publish' && (
+        <PublishDialog summary={`${plural(plan.length, 'campanha', 'campanhas')}, ${plural(adsets, 'conjunto', 'conjuntos')} e ${plural(c.ads.length, 'anúncio', 'anúncios')} na conta ${data.accounts.find((a) => a.id === c.accountId)?.name ?? c.accountId}.`} total={total}
+                       onClose={() => setDialog(null)} onConfirm={(activate) => { setDialog(null); void run('send', () => send(activate, false)) }} />
+      )}
+      {dialog === 'pixel' && options && (
+        <PixelDialog business={options.business?.name ?? ''} account={data.accounts.find((a) => a.id === c.accountId)?.name ?? ''} suggestion={data.offers.find((o) => o.id === c.offerId)?.name ?? ''} onClose={() => setDialog(null)}
+                     onCreate={async (name) => {
+                       const p = await call('/api/launch/pixel', { dashboardId, accountId: c.accountId, name })
+                       setOptions((o) => o && { ...o, pixels: [{ id: p.id, name: p.name }, ...o.pixels] })
+                       set({ pixelId: p.id })
+                       setDialog(null)
+                       setNotice(p.warning ? { tone: 'bad', text: p.warning } : { tone: 'good', text: `Pixel "${p.name}" criado e escolhido nesta campanha.`, help: 'Falta colocar na página: em Ofertas, cadastre o ID dele com o token da API de Conversões. O token é gerado no Gerenciador de Eventos da Meta.' })
+                     }} />
+      )}
+      {dialog === 'template' && <TemplateDialog onClose={() => setDialog(null)} onSave={async (name) => { await call('/api/launch', { dashboardId, template: true, name, config: c }); await reload(); setDialog(null); setNotice({ tone: 'good', text: `Modelo "${name}" salvo. Ele aparece no começo desta tela.` }) }} />}
+    </div>
+  )
+}
+
+const ages = (from: number) => Array.from({ length: 66 - from }, (_, i) => from + i)
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+function Node({ name, done, muted }: { name: string; done: boolean; muted?: boolean }) {
+  return <span className={`flex items-center gap-1.5 ${muted ? 'text-muted' : 'font-medium'}`}><span className="truncate" title={name}>{name || 'Sem nome'}</span>{done && <><Icon name="check" className="h-3.5 w-3.5 text-good" /><span className="sr-only">criado</span></>}</span>
+}
+
+const list = <T,>(keys: T[], names: [T, string][]) => { const all = keys.map((k) => names.find(([x]) => x === k)?.[1] ?? String(k)); return all.length > 4 ? `${all.slice(0, 3).join(', ')} e mais ${all.length - 3}` : all.join(', ') }
+
+const Title = ({ text }: { text: string }) => <h2 className="text-lg font-semibold">{text}</h2>
+
+function Money({ label, hint, cents, onChange }: { label: string; hint?: string; cents: number; onChange: (cents: number) => void }) {
+  const [text, setText] = useState(cents ? (cents / 100).toFixed(2).replace('.', ',') : '')
+  return (
+    <Field label={label} hint={hint}>
+      <input inputMode="decimal" value={text} placeholder="0,00" className="field w-full tabular-nums sm:w-44"
+             onChange={(e) => { const v = e.target.value.replace(/[^\d.,]/g, ''); setText(v); onChange(Math.round(Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v) * 100) || 0) }} />
+    </Field>
+  )
+}
+
+function PixelDialog({ business, account, suggestion, onClose, onCreate }: { business: string; account: string; suggestion: string; onClose: () => void; onCreate: (name: string) => Promise<void> }) {
+  const [name, setName] = useState(suggestion)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try { await onCreate(name.trim()) } catch (err: any) { setError([err.message, err.help].filter(Boolean).join(' ')); setBusy(false) }
+  }
+  return (
+    <Modal title="Criar pixel na Meta" description={business ? `Ele é criado na BM ${business} e liberado para a conta ${account}.` : `Ele é criado na conta ${account}.`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Nome do pixel" hint="A Meta não deixa apagar um pixel depois de criado."><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={100} placeholder="Ex: computacion-movimento" className="field w-full" /></Field>
+        {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+        <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="btn">Cancelar</button><button disabled={busy || !name.trim()} className="btn btn-primary">{busy ? 'Criando...' : 'Criar pixel'}</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+function Drop({ disabled, onFiles }: { disabled: boolean; onFiles: (files: File[]) => void }) {
+  const [over, setOver] = useState(false)
+  return (
+    <label onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
+           onDrop={(e) => { e.preventDefault(); setOver(false); if (!disabled) onFiles([...e.dataTransfer.files]) }}
+           className={`flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-4 py-5 text-center text-sm transition-colors focus-within:border-brand ${over ? 'border-brand bg-brand/10' : 'border-line bg-ink hover:border-muted'} ${disabled ? 'pointer-events-none opacity-50' : ''}`}>
+      <Icon name="launch" className="h-5 w-5 text-brand" />
+      <span className="font-medium">Arraste imagens e vídeos ou clique para escolher</span>
+      <span className="text-muted">JPG, PNG, MP4 ou MOV</span>
+      <input type="file" multiple accept="image/*,video/*" disabled={disabled} className="sr-only" onChange={(e) => { onFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
+    </label>
+  )
+}
+
+function PublishDialog({ summary, total, onClose, onConfirm }: { summary: string; total: string; onClose: () => void; onConfirm: (activate: boolean) => void }) {
+  const [activate, setActivate] = useState(false)
+  return (
+    <Modal title="Publicar na Meta" description={summary} onClose={onClose}
+           footer={<><button onClick={onClose} className="btn">Cancelar</button><button onClick={() => onConfirm(activate)} className="btn btn-primary">{activate ? 'Criar e ativar' : 'Criar pausada'}</button></>}>
+      <div role="radiogroup" aria-label="Como publicar" className="space-y-3">
+        {([[false, 'Criar pausada', 'Não gasta nada. Você revisa e ativa a campanha quando quiser.'], [true, 'Criar e ativar agora', `Começa a rodar depois da revisão da Meta e pode gastar cerca de ${total} por dia.`]] as const).map(([v, title, text]) => (
+          <label key={title} className={`flex cursor-pointer gap-3 rounded-lg border p-3 ${activate === v ? 'border-brand bg-brand/10' : 'border-line'}`}>
+            <input type="radio" name="activate" checked={activate === v} onChange={() => setActivate(v)} className="mt-1 accent-brand" />
+            <span><span className="block text-sm font-medium">{title}</span><span className="block text-sm text-muted">{text}</span></span>
+          </label>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
+function TemplateDialog({ onClose, onSave }: { onClose: () => void; onSave: (name: string) => Promise<void> }) {
+  const [name, setName] = useState('')
+  const [error, setError] = useState('')
+  return (
+    <Modal title="Salvar como modelo" description="Guarda tudo, menos o nome da campanha, o horário e os arquivos." onClose={onClose}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSave(name.trim()).catch((err) => setError(err.message)) }}>
+        <Field label="Nome do modelo"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Ex: Espanhol mundo, CBO 20" className="field w-full" /></Field>
+        {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+        <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="btn">Cancelar</button><button disabled={!name.trim()} className="btn btn-primary">Salvar modelo</button></div>
+      </form>
+    </Modal>
+  )
+}

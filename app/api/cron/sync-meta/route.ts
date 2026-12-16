@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireCronSecret } from '@/lib/cron-auth'
 import { syncEnabledMetaAccounts } from '@/lib/meta-sync'
+import { flushCapiQueue } from '@/lib/capi'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -16,5 +17,8 @@ export async function GET(req: NextRequest) {
   const unauthorized = requireCronSecret(req)
   if (unauthorized) return unauthorized
 
-  return NextResponse.json(await syncEnabledMetaAccounts(Number(req.nextUrl.searchParams.get('days') || 3)))
+  // Fila antes do sync: se a Meta demorar, as novas tentativas ja sairam.
+  const capi = await flushCapiQueue(100).catch((e: any) => ({ error: e?.message || 'falha' }))
+  const sync = await syncEnabledMetaAccounts(Number(req.nextUrl.searchParams.get('days') || 3))
+  return NextResponse.json({ ...sync, capi })
 }

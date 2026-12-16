@@ -1,4 +1,4 @@
-import { NormalizedOrder, OrderStatus, extractUtms, mapStatus, pick, toCents, toIso } from './base'
+import { NormalizedOrder, OrderStatus, currencyIn, extractUtms, mapStatus, pick, toCents, toIso } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
   SALE_APPROVED: 'paid',
@@ -46,7 +46,7 @@ export function normalizeKirvano(payload: any): NormalizedOrder | null {
     customerCountry: pick(payload, ['customer.country']) ?? null,
     customerIp: pick(payload, ['customer.ip', 'ip']) ?? null,
 
-    currency: 'BRL',
+    currency: currencyIn(payload, pick(payload, ['total_price', 'total', 'amount'])),
     grossCents: gross,
     netCents: net,
 

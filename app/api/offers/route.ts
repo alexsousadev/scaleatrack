@@ -1,0 +1,166 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { db, initDb, newId } from '@/lib/db'
+import { findOffer, listOffers, offerOfProduct } from '@/lib/offer-config'
+import { errorResponse } from '@/lib/request'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+const bad = (error: string, status = 400) => NextResponse.json({ error }, { status })
+const MANUAL_STEPS = ['script', 'utms']
+
+const strings = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.map((x) => String(x).trim()).filter(Boolean))].slice(0, max) : [])
+const isUrl = (v: string) => { try { return /^https?:$/.test(new URL(v).protocol) } catch { return false } }
+
+export async function GET(req: NextRequest) {
+  try {
+    const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
+    await initDb()
+    const [offers, pixels, visits, products, hooks] = await Promise.all([
+      listOffers(dashboardId),
+      db.execute({
+        sql: `SELECT p.offer_id, t.platform_pixel_id, t.test_code,
+                     CASE WHEN t.capi_token <> '' THEN substr(t.capi_token, -4) END AS suffix
+              FROM pixels p JOIN pixel_targets t ON t.pixel_id = p.id WHERE p.dashboard_id = ? AND p.offer_id IS NOT NULL`,
+        args: [dashboardId],
+      }),
+      db.execute({ sql: `SELECT offer_id, COUNT(*) AS total FROM visits WHERE dashboard_id = ? AND offer_id IS NOT NULL GROUP BY offer_id`, args: [dashboardId] }),
+      db.execute({
+        sql: `SELECT i.product_name AS name, COUNT(DISTINCT i.order_id) AS sales, AVG(i.is_bump) >= 0.5 AS bump FROM order_items i
+              WHERE i.dashboard_id = ? GROUP BY i.product_name ORDER BY bump, sales DESC`,
+        args: [dashboardId],
+      }),
+      db.execute({ sql: `SELECT platform, name FROM api_tokens WHERE dashboard_id = ? UNION SELECT platform, name FROM webhooks WHERE dashboard_id = ?`, args: [dashboardId, dashboardId] }),
+    ])
+    const sold = (products.rows as any[]).filter((p) => !Number(p.bump)).map((p) => String(p.name))
+    return NextResponse.json({
+      offers: offers.map((o) => {
+        const p: any = (pixels.rows as any[]).find((x) => x.offer_id === o.id)
+        return {
+          ...o,
+          products: [...new Set([...o.products, ...sold.filter((p) => offerOfProduct(offers, p)?.id === o.id)])],
+          // O token nunca sai daqui, so o final dele.
+          pixel: p ? { id: String(p.platform_pixel_id), tokenSuffix: p.suffix ?? null, testCode: p.test_code || '' } : null,
+          visits: Number((visits.rows as any[]).find((x) => x.offer_id === o.id)?.total || 0),
+        }
+      }),
+      products: (products.rows as any[]).map((p) => ({ name: String(p.name), sales: Number(p.sales), bump: !!Number(p.bump) })),
+      // Nome antigo tambem conta: integracoes velhas foram gravadas como "generic".
+      connected: [...new Set((hooks.rows as any[]).flatMap((h) => [h.platform, h.name]).map((v) => String(v || '').toLowerCase()))],
+    })
+  } catch (e) {
+    return errorResponse(e)
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const { dashboardId, name, products, pageUrl } = await req.json()
+    const clean = String(name || '').trim().slice(0, 120)
+    const page = String(pageUrl || '').trim()
+    if (!dashboardId) return bad('Operação ausente.')
+    if (!clean) return bad('Dê um nome para a oferta.')
+    if (page && !isUrl(page)) return bad('A página de vendas precisa começar com https://')
+    await initDb()
+    const id = newId()
+    await db.execute({
+      sql: `INSERT INTO offers (id, dashboard_id, name, products, page_url) VALUES (?,?,?,?,?)`,
+      args: [id, dashboardId, clean, JSON.stringify(strings(products, 50)), page || null],
+    })
+    return NextResponse.json({ id })
+  } catch (e) {
+    return errorResponse(e)
+  }
+}
+
+/** Atualiza so o que veio: cada etapa salva a propria parte. */
+export async function PATCH(req: NextRequest) {
+  try {
+    const b = await req.json()
+    await initDb()
+    const offer = await findOffer(String(b.dashboardId || ''), String(b.id || ''))
+    if (!offer) return bad('Oferta não encontrada.', 404)
+
+    const set: Record<string, string | null> = {}
+    if (b.name !== undefined) {
+      set.name = String(b.name).trim().slice(0, 120)
+      if (!set.name) return bad('Dê um nome para a oferta.')
+    }
+    if (b.pageUrl !== undefined) {
+      set.page_url = String(b.pageUrl).trim() || null
+      if (set.page_url && !isUrl(set.page_url)) return bad('A página de vendas precisa começar com https://')
+    }
+    if (b.products !== undefined) set.products = JSON.stringify(strings(b.products, 50))
+    if (b.checkoutPlatform !== undefined) set.checkout_platform = String(b.checkoutPlatform).slice(0, 30)
+    if (b.checkoutLinks !== undefined) {
+      const links = strings(b.checkoutLinks, 20)
+      const wrong = links.find((l) => !isUrl(l))
+      if (wrong) return bad(`Link inválido: ${wrong.slice(0, 80)}. Copie o endereço completo, com https://`)
+      set.checkout_links = JSON.stringify(links)
+    }
+    if (b.step && MANUAL_STEPS.includes(b.step)) {
+      const done = new Set(offer.doneSteps)
+      if (b.done) done.add(b.step)
+      else done.delete(b.step)
+      set.done_steps = JSON.stringify([...done])
+    }
+    const columns = Object.keys(set)
+    if (columns.length) {
+      await db.execute({ sql: `UPDATE offers SET ${columns.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, args: [...Object.values(set), offer.id] })
+    }
+
+    if (b.pixel === null) await removePixel(offer.id)
+    else if (b.pixel) {
+      const metaId = String(b.pixel.id || '').trim()
+      const token = String(b.pixel.token || '').trim()
+      if (!/^\d{10,20}$/.test(metaId)) return bad('O ID do pixel tem só números. Copie do Gerenciador de Eventos.')
+      const current: any = (await db.execute({
+        sql: `SELECT p.id, t.id AS target, t.platform_pixel_id, t.capi_token FROM pixels p JOIN pixel_targets t ON t.pixel_id = p.id WHERE p.offer_id = ?`,
+        args: [offer.id],
+      })).rows[0]
+      // Um token serve a um pixel: ao trocar o ID, o antigo nao vale mais.
+      if (!token && !(current?.capi_token && current.platform_pixel_id === metaId)) return bad('Cole o token da API de Conversões deste pixel.')
+      const testCode = String(b.pixel.testCode || '').trim() || null
+      if (current) {
+        await db.execute({
+          sql: `UPDATE pixel_targets SET platform_pixel_id = ?, test_code = ?, capi_token = COALESCE(?, capi_token) WHERE id = ?`,
+          args: [metaId, testCode, token || null, current.target],
+        })
+      } else {
+        const id = newId()
+        await db.batch([
+          { sql: `INSERT INTO pixels (id, dashboard_id, offer_id, name, send_initiate_checkout, ic_detection_type, ic_detection_value) VALUES (?,?,?,?,1,'button_url_match','checkout')`, args: [id, b.dashboardId, offer.id, offer.name] },
+          { sql: `INSERT INTO pixel_targets (id, pixel_id, platform_pixel_id, name, capi_token, test_code) VALUES (?,?,?,?,?,?)`, args: [newId(), id, metaId, offer.name, token, testCode] },
+        ], 'write')
+      }
+    }
+    return NextResponse.json({ ok: true })
+  } catch (e) {
+    return errorResponse(e)
+  }
+}
+
+async function removePixel(offerId: string) {
+  const own = `SELECT id FROM pixels WHERE offer_id = ?`
+  await db.batch([
+    { sql: `DELETE FROM pixel_targets WHERE pixel_id IN (${own})`, args: [offerId] },
+    { sql: `DELETE FROM capi_queue WHERE status != 'sent' AND pixel_id IN (${own})`, args: [offerId] },
+    { sql: `DELETE FROM pixels WHERE offer_id = ?`, args: [offerId] },
+  ], 'write')
+}
+
+/** Apaga o cadastro e o pixel. Vendas e visitas continuam. */
+export async function DELETE(req: NextRequest) {
+  try {
+    const q = req.nextUrl.searchParams
+    await initDb()
+    const offer = await findOffer(q.get('dashboardId') || '', q.get('id') || '')
+    if (!offer) return bad('Oferta não encontrada.', 404)
+    await removePixel(offer.id)
+    await db.execute({ sql: `DELETE FROM offer_links WHERE offer_id = ?`, args: [offer.id] })
+    await db.execute({ sql: `DELETE FROM offers WHERE id = ?`, args: [offer.id] })
+    return NextResponse.json({ ok: true })
+  } catch (e) {
+    return errorResponse(e)
+  }
+}

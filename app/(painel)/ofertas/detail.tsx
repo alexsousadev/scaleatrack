@@ -1,0 +1,308 @@
+'use client'
+
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
+import Icon from '../../components/icons'
+import { Card, CardGroup, CopyBox, Field, Loading, Modal, Table, money, num, ratio, usePanel, useQuery } from '../../components/ui'
+import { OfferForm, STEPS, doneCount, sendOffer, stepDone, type OfferRow, type OffersData, type StepId } from './shared'
+
+const URL_TEMPLATE =
+  'utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}&utm_term={{placement}}'
+const PLATFORMS = [['hotmart', 'Hotmart'], ['wiapy', 'Wiapy'], ['lowify', 'Lowify'], ['kirvano', 'Kirvano'], ['cakto', 'Cakto'], ['generic', 'Outra']]
+const EVENT_LABELS: Record<string, string> = { PageView: 'Visita', InitiateCheckout: 'Checkout iniciado', Purchase: 'Compra', Lead: 'Lead', AddToCart: 'Carrinho' }
+
+type StepProps = { offer: OfferRow; save: (patch: Record<string, unknown>) => Promise<void> }
+
+export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; data: OffersData; reload: () => Promise<void> }) {
+  const { dashboardId } = usePanel()
+  const router = useRouter()
+  const done = doneCount(offer)
+  const complete = done === STEPS.length
+  const [tab, setTab] = useState(complete ? 'resumo' : 'config')
+  const [editing, setEditing] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const [error, setError] = useState('')
+  const save = async (patch: Record<string, unknown>) => { await sendOffer('PATCH', { dashboardId, id: offer.id, ...patch }); await reload() }
+
+  return (
+    <div className="space-y-5">
+      <section className="card flex flex-wrap items-center gap-3 p-4 md:px-5">
+        <div className="mr-auto min-w-0 basis-64">
+          <h2 className="truncate text-lg font-semibold" title={offer.name}>{offer.name}</h2>
+          <p className="truncate text-sm text-muted">{offer.products.length ? 'Recebendo vendas' : 'Ainda sem vendas com este nome'}{offer.pageUrl ? ` · ${offer.pageUrl.replace(/^https?:\/\//, '')}` : ''}</p>
+        </div>
+        <Link href="/ofertas" className="btn">Trocar oferta</Link>
+        <button onClick={() => setEditing(true)} className="btn"><Icon name="edit" /> Editar oferta</button>
+      </section>
+
+      <div className="segmented" role="tablist" aria-label="Oferta">
+        {[['config', 'Configuração'], ['meta', 'Dados enviados à Meta'], ['resumo', 'Resumo']].map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} disabled={id === 'resumo' && !complete} title={id === 'resumo' && !complete ? 'Conclua as etapas para liberar' : undefined}
+                  onClick={() => setTab(id)} className="segment disabled:cursor-not-allowed disabled:opacity-50">{label}</button>
+        ))}
+      </div>
+
+      {tab === 'config' ? (
+        <Configuration offer={offer} data={data} save={save} done={done} onFinish={() => setTab('resumo')} />
+      ) : <Results offer={offer} view={tab} />}
+
+      {editing && <OfferForm offer={offer} onClose={() => setEditing(false)} onSaved={reload} onDelete={() => { setEditing(false); setRemoving(true) }} />}
+      {removing && (
+        <Modal title="Excluir esta oferta?" onClose={() => setRemoving(false)}>
+          <p className="text-sm text-muted">O cadastro e o pixel de “{offer.name}” serão apagados e não podem ser recuperados. As vendas continuam no painel.</p>
+          {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setRemoving(false)} className="btn">Cancelar</button>
+            <button onClick={() => sendOffer('DELETE', { dashboardId, id: offer.id }).then(reload).then(() => router.replace('/ofertas')).catch((e) => setError(e.message))} className="btn btn-danger">Excluir oferta</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function Configuration({ offer, data, save, done, onFinish }: StepProps & { data: OffersData; done: number; onFinish: () => void }) {
+  const next = STEPS.find((s) => !stepDone(offer, s.id))?.id
+  const [open, setOpen] = useState<StepId | undefined>(next)
+  // Concluir uma etapa abre a seguinte.
+  useEffect(() => setOpen(next), [next])
+  const reachable = (i: number) => STEPS.slice(0, i).every((s) => stepDone(offer, s.id))
+
+  return (
+    <div className="space-y-5">
+      <div className="card flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm md:px-5">
+        <span className="font-medium">{done} de {STEPS.length} etapas concluídas</span>
+        <span className="h-1.5 min-w-32 max-w-sm flex-1 overflow-hidden rounded-full bg-ink" aria-hidden="true"><span className="block h-full rounded-full bg-brand transition-[width]" style={{ width: `${(done / STEPS.length) * 100}%` }} /></span>
+        <span className={`ml-auto ${next ? 'text-muted' : 'text-good'}`}>{next ? 'Conclua uma etapa para liberar a próxima' : 'Resumo liberado'}</span>
+      </div>
+
+      <ol className="space-y-3">
+        {STEPS.map((s, i) => {
+          const ok = stepDone(offer, s.id)
+          const locked = !ok && !reachable(i)
+          const expanded = open === s.id && !locked
+          return (
+            <li key={s.id} className="flex gap-4">
+              <div className="hidden w-44 shrink-0 md:block" aria-hidden="true">
+                <div className={`flex items-center gap-3 pt-4 text-sm ${ok ? 'text-good' : locked ? 'text-muted' : 'text-fg'}`}>
+                  <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full border font-semibold ${ok ? 'border-good/60 bg-good/15' : locked ? 'border-line' : 'border-brand bg-brand/15 text-brand'}`}>{ok ? <Icon name="check" /> : i + 1}</span>
+                  {s.short}
+                </div>
+              </div>
+              <section className={`card min-w-0 flex-1 ${expanded ? '!border-brand/60' : ''} ${locked ? 'opacity-60' : ''}`}>
+                <h3>
+                  <button disabled={locked} aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : s.id)} className="flex w-full items-center gap-3 rounded-xl p-4 text-left disabled:cursor-not-allowed md:p-5">
+                    <span className="min-w-0 flex-1"><span className="block font-semibold">{i + 1}. {TITLES[s.id][0]}</span><span className="block text-sm font-normal text-muted">{TITLES[s.id][1]}</span></span>
+                    <span className={`tag ${ok ? 'bg-good/15 text-good' : 'bg-panel-2 text-muted'}`}>{ok ? 'Concluída' : locked ? 'Bloqueada' : 'Pendente'}</span>
+                    {!locked && <Icon name="chevron" className={`h-5 w-5 text-muted transition-transform ${expanded ? 'rotate-180' : ''}`} />}
+                  </button>
+                </h3>
+                {expanded && (
+                  <div className="border-t border-line p-4 md:p-5">
+                    {s.id === 'pixel' && <PixelStep offer={offer} save={save} />}
+                    {s.id === 'script' && <ScriptStep offer={offer} save={save} />}
+                    {s.id === 'links' && <LinksStep offer={offer} save={save} />}
+                    {s.id === 'utms' && <UtmsStep offer={offer} save={save} connected={data.connected} />}
+                  </div>
+                )}
+              </section>
+            </li>
+          )
+        })}
+      </ol>
+
+      {!next && (
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-good/40 bg-good/10 p-4 text-sm md:px-5">
+          <button onClick={onFinish} className="btn btn-primary">Ir para o resumo</button><span>Tudo concluído: o resumo desta oferta está liberado.</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const TITLES: Record<StepId, [string, string]> = {
+  pixel: ['Pixel e API de Conversões', 'O ID do pixel e o token desta oferta'],
+  script: ['Script da página', 'Um código só: já leva o pixel da Meta desta oferta'],
+  links: ['Links de checkout', 'O clique neles vai para a Meta como checkout iniciado'],
+  utms: ['UTMs dos anúncios', 'Os parâmetros de URL em todos os anúncios da oferta'],
+}
+
+/** Erro e espera iguais nas quatro etapas. */
+function useSave(save: StepProps['save']) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const run = async (patch: Record<string, unknown>) => {
+    setBusy(true)
+    setError('')
+    try { await save(patch); return true } catch (e: any) { setError(e.message); return false } finally { setBusy(false) }
+  }
+  return { busy, run, setError, message: error && <p role="alert" className="text-sm text-bad">{error}</p> }
+}
+
+function PixelStep({ offer, save }: StepProps) {
+  const { busy, run, message } = useSave(save)
+  const [editing, setEditing] = useState(!offer.pixel)
+  const [confirming, setConfirming] = useState(false)
+  const [id, setId] = useState(offer.pixel?.id ?? '')
+  const [token, setToken] = useState('')
+  const [testCode, setTestCode] = useState(offer.pixel?.testCode ?? '')
+
+  if (offer.pixel && !editing) {
+    return (
+      <div className="space-y-4">
+        <dl className="grid gap-4 text-sm sm:grid-cols-2">
+          <div><dt className="text-xs text-muted">ID do pixel</dt><dd className="mt-1 tabular-nums">{offer.pixel.id}</dd></div>
+          <div><dt className="text-xs text-muted">Token da API de Conversões</dt><dd className="mt-1">{offer.pixel.tokenSuffix ? `••••••${offer.pixel.tokenSuffix}` : 'Sem token'}</dd></div>
+        </dl>
+        {offer.pixel.testCode && <p className="text-sm text-warn">Código de teste ligado: os eventos vão para a aba de testes da Meta. Remova quando terminar.</p>}
+        {confirming && <p className="text-sm text-warn">Sem o pixel próprio, a oferta volta a usar o pixel geral da operação. O token precisará ser colado de novo.</p>}
+        {message}
+        <div className="flex gap-2">
+          <button onClick={() => setEditing(true)} className="btn"><Icon name="edit" /> Editar</button>
+          {confirming
+            ? <><button disabled={busy} onClick={async () => { if (await run({ pixel: null })) { setConfirming(false); setEditing(true); setId(''); setTestCode('') } }} className="btn btn-danger">Remover mesmo assim</button><button onClick={() => setConfirming(false)} className="btn">Cancelar</button></>
+            : <button onClick={() => setConfirming(true)} className="btn btn-danger">Remover</button>}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <form onSubmit={async (e) => { e.preventDefault(); if (await run({ pixel: { id, token, testCode } })) { setToken(''); setEditing(false) } }} className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="ID do pixel desta oferta" hint="Gerenciador de Eventos, Fontes de dados"><input inputMode="numeric" value={id} onChange={(e) => setId(e.target.value)} placeholder="123456789012345" className="field w-full" /></Field>
+        <Field label="Token da API de Conversões" hint="Gerenciador de Eventos, Configurações, Gerar token de acesso">
+          <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={offer.pixel ? 'Vazio mantém o atual' : ''} className="field w-full" />
+        </Field>
+      </div>
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted">Código de teste (opcional)</summary>
+        <div className="mt-3 max-w-xs"><Field label="Código da aba Testar eventos" hint="Remova depois de testar."><input value={testCode} onChange={(e) => setTestCode(e.target.value)} placeholder="TEST12345" className="field w-full" /></Field></div>
+      </details>
+      {message}
+      <div className="flex gap-2">
+        <button disabled={busy} className="btn btn-primary">{busy ? 'Salvando...' : 'Salvar pixel'}</button>
+        {offer.pixel && <button type="button" onClick={() => setEditing(false)} className="btn">Cancelar</button>}
+      </div>
+    </form>
+  )
+}
+
+function ManualDone({ offer, step, run, busy, label }: { offer: OfferRow; step: 'script' | 'utms'; run: (p: Record<string, unknown>) => Promise<boolean>; busy: boolean; label: string }) {
+  const marked = offer.doneSteps.includes(step)
+  if (step === 'script' && offer.visits > 0) return null
+  return <button disabled={busy} onClick={() => run({ step, done: !marked })} className={`btn ${marked ? '' : 'btn-primary'}`}>{marked ? 'Desmarcar conclusão' : label}</button>
+}
+
+function ScriptStep({ offer, save }: StepProps) {
+  const { dashboardId } = usePanel()
+  const { busy, run, message } = useSave(save)
+  const [consent, setConsent] = useState(false)
+  const origin = window.location.origin
+  const local = /\/\/(localhost|127\.)/.test(origin)
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">Cole dentro da tag &lt;head&gt; da página de vendas, sem alterar nada. Se a página já tinha o script geral deste painel, troque por este.</p>
+      <CopyBox text={`<script src="${origin}/t.js" data-id="${dashboardId}" data-offer="${offer.id}"${consent ? ' data-consent="required"' : ''} defer></script>`} />
+      {local && <p className="text-sm text-warn">Este código aponta para o seu computador. Copie pelo painel publicado.</p>}
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={consent} onChange={(e) => setConsent(e.target.checked)} /><span>Esperar o aviso de cookies<span className="block text-xs text-muted">Só rastreia depois que o aviso chamar Tracker.grantConsent().</span></span></label>
+      <p className={`text-sm ${offer.visits ? 'text-good' : 'text-muted'}`}>{offer.visits ? `${num(offer.visits)} ${offer.visits === 1 ? 'visita registrada' : 'visitas registradas'}. O script está funcionando.` : 'Nenhuma visita registrada ainda. Abra a página uma vez e volte aqui.'}</p>
+      {message}
+      <ManualDone offer={offer} step="script" run={run} busy={busy} label="Já colei na página" />
+    </div>
+  )
+}
+
+function LinksStep({ offer, save }: StepProps) {
+  const { busy, run, message } = useSave(save)
+  const [links, setLinks] = useState(offer.checkoutLinks.length ? offer.checkoutLinks : [''])
+  const [saved, setSaved] = useState(false)
+  const set = (next: string[]) => { setLinks(next); setSaved(false) }
+  return (
+    <form onSubmit={async (e) => { e.preventDefault(); if (await run({ checkoutLinks: links })) setSaved(true) }} className="space-y-4">
+      <p className="text-sm text-muted">Cole o link do botão de compra que está na página. Se houver mais de um plano, adicione todos.</p>
+      {links.map((link, i) => (
+        <div key={i} className="flex gap-2">
+          <input type="url" aria-label={`Link de checkout ${i + 1}`} value={link} onChange={(e) => set(links.map((l, j) => (j === i ? e.target.value : l)))} placeholder="https://pay.hotmart.com/..." className="field min-w-0 flex-1" />
+          <button type="button" aria-label={`Remover link ${i + 1}`} onClick={() => set(links.length > 1 ? links.filter((_, j) => j !== i) : [''])} className="btn px-2.5"><Icon name="close" /></button>
+        </div>
+      ))}
+      <p className="text-xs text-muted">O que vem depois do “?” é ignorado. Mudanças podem levar 5 minutos para valer na página.</p>
+      {message}
+      <div className="flex flex-wrap items-center gap-2">
+        <button disabled={busy} className="btn btn-primary">{busy ? 'Salvando...' : 'Salvar links'}</button>
+        <button type="button" onClick={() => set([...links, ''])} className="btn"><Icon name="plus" /> Adicionar link</button>
+        {saved && <span role="status" className="text-sm text-good">Links salvos</span>}
+      </div>
+    </form>
+  )
+}
+
+function UtmsStep({ offer, save, connected }: StepProps & { connected: string[] }) {
+  const { busy, run, message } = useSave(save)
+  const platform = PLATFORMS.find(([id]) => id === offer.checkoutPlatform)
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">No Gerenciador de Anúncios, abra o anúncio, vá em Rastreamento e cole no campo “Parâmetros de URL”. Não mude o que está entre chaves.</p>
+      <CopyBox text={URL_TEMPLATE} />
+      <label className="flex flex-wrap items-center gap-3 text-sm">Meu checkout é
+        <select value={offer.checkoutPlatform} disabled={busy} onChange={(e) => run({ checkoutPlatform: e.target.value })} className="field">
+          <option value="">Escolha a plataforma</option>{PLATFORMS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
+      {platform && (connected.includes(platform[0])
+        ? <p className="text-sm text-good">{platform[0] === 'generic' ? 'Webhook genérico conectado' : `${platform[1]} conectada`} nesta operação.</p>
+        : <p className="rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-sm">{platform[0] === 'generic' ? 'O webhook genérico' : `A ${platform[1]}`} ainda não está conectado a esta operação, então as vendas não vão chegar. <Link href="/integracoes" className="text-brand hover:underline">Conectar em Integrações</Link></p>)}
+      {message}
+      <ManualDone offer={offer} step="utms" run={run} busy={busy} label="Já colei nos anúncios" />
+    </div>
+  )
+}
+
+function Results({ offer, view }: { offer: OfferRow; view: string }) {
+  const query = useQuery()
+  const [data, setData] = useState<any>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let active = true
+    setError('')
+    fetch(`/api/offers/detail?${query}&id=${offer.id}`).then(async (r) => {
+      const j = await r.json()
+      if (!r.ok) throw new Error(j.error)
+      if (active) setData(j)
+    }).catch((e) => active && setError(e?.message || 'Não foi possível carregar os dados.'))
+    return () => { active = false }
+  }, [query, offer.id])
+
+  if (error) return <p role="alert" className="text-sm text-bad">{error}</p>
+  if (!data) return <Loading rows={3} />
+  if (view === 'meta') {
+    return (
+      <div className="space-y-3">
+        {!offer.pixel && <p className="text-sm text-muted">Esta oferta ainda não tem pixel próprio. Cadastre na aba Configuração.</p>}
+        <Table rows={data.events} empty="Nenhum evento enviado nesse período." columns={[
+          { key: 'event_name', label: 'Evento', render: (r: any) => EVENT_LABELS[r.event_name] || r.event_name },
+          { key: 'sent', label: 'Enviados', align: 'right', render: (r: any) => num(r.sent) },
+          { key: 'pending', label: 'Na fila', align: 'right', render: (r: any) => num(r.pending) },
+          { key: 'failed', label: 'Falharam', align: 'right', render: (r: any) => <span className={Number(r.failed) ? 'text-bad' : ''}>{num(r.failed)}</span> },
+        ]} />
+        {data.errors.map((e: any) => <p key={e.error} className="break-words text-sm text-bad">{num(e.total)}x {e.error}</p>)}
+      </div>
+    )
+  }
+  const r = data.result
+  return (
+    <div className="space-y-5">
+      <CardGroup className="grid-cols-2 xl:grid-cols-4">
+        <Card label="Lucro" value={money(r.profit, data.currency)} tone={r.profit >= 0 ? 'good' : 'bad'} />
+        <Card label="Faturamento líquido" value={money(r.revenue, data.currency)} hint={`${num(r.sales)} ${r.sales === 1 ? 'venda' : 'vendas'}`} />
+        <Card label="Investimento" value={money(r.spend, data.currency)} hint={`${num(r.campaigns)} ${r.campaigns === 1 ? 'campanha' : 'campanhas'} com gasto`} />
+        <Card label="ROAS" value={r.roas == null ? '—' : `${ratio(r.roas)}x`} />
+      </CardGroup>
+      <CardGroup className="grid-cols-3">
+        <Card label="Visitantes" value={num(data.visitors)} /><Card label="Checkouts" value={num(data.checkouts)} /><Card label="Vendas" value={num(r.sales)} />
+      </CardGroup>
+      {!offer.products.length && !offer.pageUrl && <p className="text-sm text-warn">Nenhuma venda chegou com este nome. Confira se ele é igual ao do produto na plataforma de venda ou informe a página de vendas em Editar oferta.</p>}
+    </div>
+  )
+}

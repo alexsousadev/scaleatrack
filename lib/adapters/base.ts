@@ -1,4 +1,5 @@
 import type { Utms } from '../utm'
+import { fbclidFromFbc, normalizeVisitorId, splitUtmSuffix, unpackTrackingCode } from '../attribution'
 
 export type OrderStatus = 'waiting_payment' | 'paid' | 'refused' | 'refunded' | 'chargedback'
 
@@ -25,8 +26,14 @@ export type NormalizedOrder = {
   customerDoc?: string | null
   customerCountry?: string | null
   customerIp?: string | null
+  userAgent?: string | null
+  fbp?: string | null
+  fbc?: string | null
 
+  /** Moeda de todos os valores abaixo. Vazio = a plataforma nao informou. */
   currency?: string
+  /** O que a plataforma pagou, quando ela mesma ja converteu. */
+  original?: { currency: string; netCents: number }
   grossCents: number
   netCents: number
   gatewayFeeCents?: number
@@ -87,6 +94,19 @@ export function toIso(input: unknown): string {
   return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString()
 }
 
+const CURRENCY_PATHS = ['currency', 'currency_code', 'data.currency', 'data.currency_code', 'payment.currency', 'data.payment.currency', 'sale.currency', 'order.currency', 'checkout.currency', 'product.currency']
+
+/** Moeda informada no payload: campo proprio ou simbolo no valor ("US$ 9,90"). Nao adivinha. */
+export function currencyIn(payload: any, amount?: unknown): string | undefined {
+  const code = String(pick(payload, CURRENCY_PATHS) ?? '').trim().toUpperCase()
+  if (/^[A-Z]{3}$/.test(code)) return code
+  const text = typeof amount === 'string' ? amount : ''
+  if (/R\$/.test(text)) return 'BRL'
+  if (/US\$|USD/i.test(text)) return 'USD'
+  if (/€|EUR/i.test(text)) return 'EUR'
+  return undefined
+}
+
 /** Busca uma chave em varios caminhos possiveis do payload. */
 export function pick(obj: any, paths: string[]): any {
   for (const path of paths) {
@@ -141,7 +161,28 @@ export function extractUtms(payload: any, extraRoots: string[] = []): { utms: Ut
     if (!visitorId && qs.get('rt_vid')) visitorId = qs.get('rt_vid')
   }
 
-  return { utms: utms as Utms, clickIds, visitorId }
+  // Separa o sufixo que alguns checkouts colam no fim das UTMs.
+  for (const f of UTM_FIELDS) {
+    if (!utms[f] || !utms[f]!.includes('::')) continue
+    const part = splitUtmSuffix(utms[f]!)
+    utms[f] = part.value || null
+    clickIds.fbclid ||= part.fbclid
+    visitorId ||= part.visitorId
+  }
+
+  // Campanha, conjunto e anuncio compactados em sck, xcod ou src.
+  const xcod = roots.map((r) => r.xcod).find(Boolean)
+  for (const code of [utms.sck, xcod, utms.src]) {
+    const unpacked = unpackTrackingCode(code)
+    if (!unpacked) continue
+    visitorId ||= unpacked.visitorId
+    for (const [key, value] of Object.entries(unpacked.utms)) utms[key] ||= value ?? null
+  }
+
+  const fbcRoot = roots.find((r) => typeof r.fbc === 'string')
+  clickIds.fbclid ||= fbclidFromFbc(fbcRoot?.fbc)
+
+  return { utms: utms as Utms, clickIds, visitorId: normalizeVisitorId(visitorId) }
 }
 
 export function mapStatus(raw: string | undefined | null, table: Record<string, OrderStatus>): OrderStatus | null {

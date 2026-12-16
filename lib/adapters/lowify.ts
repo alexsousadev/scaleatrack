@@ -1,4 +1,4 @@
-import { extractUtms, mapStatus, toCents, toIso, type NormalizedOrder, type OrderStatus } from './base'
+import { currencyIn, extractUtms, mapStatus, toCents, toIso, type NormalizedOrder, type OrderStatus } from './base'
 
 // Formato dos exemplos de webhook fornecidos pela Lowify no painel.
 const STATUS: Record<string, OrderStatus> = {
@@ -18,7 +18,7 @@ export function normalizeLowify(payload: any): NormalizedOrder | null {
     externalId: String(payload.order_id), status,
     // O payload não informa método de pagamento nem taxas da plataforma.
     paymentMethod: payload.payment_method ?? null,
-    grossCents: gross, netCents: gross, currency: 'BRL', saleType: 'producer',
+    grossCents: gross, netCents: gross, currency: currencyIn(payload, payload.sale_amount), saleType: 'producer',
     customerName: payload.customer?.name ?? null,
     customerEmail: payload.customer?.email ?? null,
     customerPhone: payload.customer?.phone ?? null,

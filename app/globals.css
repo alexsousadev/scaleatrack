@@ -5,41 +5,101 @@
 :root {
   color-scheme: dark;
 
-  --ink:   #07111f;
-  --panel: #102044;
-  --panel-2: #0c1830;
-  --line:  #1d376d;
-  --muted: #8fa3c7;
-  --text:  #edf4ff;
+  --ink:     #0a111d;
+  --panel:   #111b2c;
+  --panel-2: #18253a;
+  --line:    #243550;
+  --muted:   #9aabc6;
+  --text:    #e9eff9;
 
-  --brand: #2f80ff;
-  --brand-2: #62a2ff;
-  --good:  #47d18c;
-  --bad:   #ff4d3d;
-  --warn:  #ffb020;
+  --brand:   #62a2ff;  /* texto, icones e graficos sobre fundo escuro */
+  --accent:  #1f6be0;  /* fundo de botao: 4.9:1 com texto branco */
+  --sky:     #5fd0f5;
+  --good:    #47d18c;
+  --bad:     #ff7a6e;
+  --warn:    #ffb020;
 }
 
-html {
-  background: var(--ink);
+@layer base {
+  html { background: var(--ink); -webkit-text-size-adjust: 100%; }
+
+  body {
+    background: var(--ink);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3 { text-wrap: balance; }
+  table { font-variant-numeric: tabular-nums; }
+  input, select, textarea, button { color-scheme: dark; }
+  input, textarea { caret-color: var(--brand); }
+  input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+  input[type='checkbox'] { accent-color: var(--accent); }
+
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  ::selection { background: var(--accent); color: white; }
+  * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 }
 
-body {
-  background:
-    radial-gradient(circle at top right, rgba(47, 128, 255, 0.12), transparent 30rem),
-    linear-gradient(180deg, #081221 0%, #07111f 42rem);
-  color: var(--text);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+@layer components {
+  .card { @apply rounded-xl border border-line bg-panel; }
+
+  .btn {
+    @apply inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-line bg-panel-2 px-3 text-sm font-medium text-fg transition-colors;
+  }
+  .btn:hover { border-color: var(--muted); }
+  .btn:active { background: var(--line); }
+  .btn:disabled { @apply cursor-not-allowed opacity-50; }
+  .btn-primary { @apply border-transparent bg-accent text-white; }
+  .btn-primary:hover { border-color: transparent; background: #2b78ee; }
+  .btn-primary:active { background: #195ac0; }
+  .btn-danger { @apply text-bad; }
+  .btn-danger:hover { border-color: var(--bad); }
+
+  .field { @apply h-9 rounded-md border border-line bg-ink px-3 text-sm text-fg transition-colors; }
+  .field:hover { border-color: var(--muted); }
+  select.field { @apply pr-8; }
+
+  /* Segmentos e filtros rapidos */
+  .chip { @apply inline-flex h-8 shrink-0 items-center rounded-md px-3 text-sm text-muted transition-colors; }
+  .chip:hover { @apply bg-panel-2 text-fg; }
+  .chip[aria-pressed='true'] { @apply bg-panel-2 font-medium text-fg; }
+
+  /* Rola de lado no celular sem mostrar barra; a linha de baixo fica dentro da caixa. */
+  .segmented { @apply flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-line bg-panel p-1; scrollbar-width: none; }
+  .segment { @apply flex h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm text-muted transition-colors; }
+  .segment:hover { @apply text-fg; }
+  .segment[aria-selected='true'] { @apply bg-accent font-medium text-white; }
+
+  .tabs { @apply flex gap-6 overflow-x-auto; scrollbar-width: none; box-shadow: inset 0 -1px var(--line); }
+  .tab { @apply shrink-0 border-b-2 border-transparent py-3 text-sm text-muted transition-colors; }
+  .tab:hover { @apply text-fg; }
+  .tab[aria-selected='true'] { @apply border-brand font-medium text-fg; }
+
+  .tag { @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium; }
+
+  .skeleton { @apply rounded-md bg-panel-2; animation: pulse 1.6s ease-in-out infinite; }
+
+  dialog::backdrop { background: rgb(4 8 15 / 0.6); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 }
 
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #244579; border-radius: 6px; }
-::-webkit-scrollbar-thumb:hover { background: var(--brand); }
-::-webkit-scrollbar-track { background: transparent; }
+/* Troca de etapa: entra do lado, ja visivel. */
+.step-in { animation: step-in 320ms cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes step-in { from { opacity: 0.4; transform: translateX(16px); } }
 
-::selection { background: var(--brand); color: white; }
+@keyframes pulse { 50% { opacity: 0.5; } }
 
-input,
-select,
-button {
-  color-scheme: dark;
+/* Linhas fora da tela nao sao desenhadas: listas longas rolam sem travar. */
+.row-lazy { content-visibility: auto; contain-intrinsic-size: auto 76px; }
+
+/* Abaixo de 16px o Safari do iPhone da zoom ao focar um campo. */
+@media (max-width: 767px) {
+  .field { font-size: 16px; }
+  .btn, .field { height: 2.5rem; }
+  textarea.field { height: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
 }

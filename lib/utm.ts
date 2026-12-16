@@ -43,7 +43,10 @@ const ID_RE = /^\d{6,}$/
 /** "Campanha Frio 01|120210987654320123" -> { name, id } */
 export function splitNameId(value?: string | null): { name: string | null; id: string | null } {
   if (!value) return { name: null, id: null }
-  const raw = decodeURIComponent(String(value).replace(/\+/g, ' ')).trim()
+  // Nome de campanha com "%" solto quebrava o decode e derrubava o webhook inteiro.
+  let raw = String(value).replace(/\+/g, ' ')
+  try { raw = decodeURIComponent(raw) } catch {}
+  raw = raw.split('::')[0].trim()
   if (!raw) return { name: null, id: null }
 
   const cut = raw.lastIndexOf('|')
@@ -60,6 +63,8 @@ export function splitNameId(value?: string | null): { name: string | null; id: s
 
 export function detectTrafficSource(utms: Utms, clickIds?: { fbclid?: string | null; gclid?: string | null; ttclid?: string | null }): TrafficSource {
   const s = (utms.utm_source || utms.src || '').toLowerCase()
+  // "nome|1202..." e o padrao de id da Meta. Sem utm_source, ainda identifica a origem.
+  const metaId = [utms.utm_campaign, utms.utm_content, utms.src, utms.sck].some((v) => /(^|\|)120\d{12,}$/.test(v || ''))
 
   if (clickIds?.fbclid) return 'meta'
   if (clickIds?.gclid) return 'google'
@@ -69,6 +74,7 @@ export function detectTrafficSource(utms: Utms, clickIds?: { fbclid?: string | n
   if (/\b(google|adwords|gads|youtube|yt)\b/.test(s)) return 'google'
   if (/\b(tiktok|tt|ttads)\b/.test(s)) return 'tiktok'
   if (/\b(kwai|kwaiads)\b/.test(s)) return 'kwai'
+  if (!utms.utm_source && metaId) return 'meta'
   if (!s) return 'organic'
   return 'other'
 }

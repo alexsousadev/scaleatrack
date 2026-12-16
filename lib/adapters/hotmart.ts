@@ -36,16 +36,51 @@ export function normalizeHotmart(payload: any): NormalizedOrder | null {
   const status = mapStatus(pick(payload, ['event']), STATUS) ?? mapStatus(pick(purchase, ['status']), STATUS)
   if (!status) return null
 
-  // A Hotmart entrega as UTMs dentro de tracking.source / tracking.source_sck.
-  const { utms, clickIds, visitorId } = extractUtms(payload, ['data.purchase.tracking', 'data.tracking'])
+  // O webhook 2.0 entrega src, sck e xcod em purchase.origin.
+  const { utms, clickIds, visitorId } = extractUtms(payload, ['data.purchase.origin', 'data.purchase.tracking', 'data.tracking'])
 
-  const gross = toCents(pick(purchase, ['price.value', 'full_price.value', 'original_offer_price.value']))
+  const price = purchase.price ?? purchase.full_price ?? purchase.original_offer_price ?? {}
 
   // A comissao do produtor vem na lista de commissions com source PRODUCER.
   const commissions: any[] = Array.isArray(data?.commissions) ? data.commissions : []
   const producer = commissions.find((c) => String(c?.source || '').toUpperCase() === 'PRODUCER')
   const affiliate = commissions.find((c) => String(c?.source || '').toUpperCase() === 'AFFILIATE')
-  const net = producer ? toCents(producer.value) : affiliate ? toCents(affiliate.value) : gross
+  // Preco do comprador e comissao podem ter moedas diferentes. A conversao
+  // informada pela Hotmart tem prioridade sobre qualquer cotacao externa.
+  const currencyOf = (value: any) => String(value?.currency_value ?? value?.currency_code ?? 'BRL').toUpperCase()
+  const rates = new Map<string, number>([['BRL', 1]])
+  for (const commission of commissions) {
+    const conversion = commission.currency_conversion
+    if (conversion?.converted_to_currency === 'BRL' && Number(conversion.conversion_rate) > 0) {
+      rates.set(currencyOf(commission), Number(conversion.conversion_rate))
+    }
+  }
+  const inReais = (value: any): number => {
+    const conversion = value?.currency_conversion
+    if (conversion?.converted_to_currency === 'BRL' && conversion.converted_value != null) {
+      return toCents(conversion.converted_value)
+    }
+    const rate = rates.get(currencyOf(value))
+    if (rate == null) throw new Error(`Hotmart: conversao para BRL ausente (${currencyOf(value)})`)
+    return Math.round(toCents(value?.value) * rate)
+  }
+  // Em vendas internacionais, as parcelas da distribuicao (incluindo a taxa
+  // MARKETPLACE) fornecem o bruto na moeda de liquidacao, antes das comissoes.
+  const hasReais = (value: any) => rates.has(currencyOf(value)) || value?.currency_conversion?.converted_to_currency === 'BRL'
+  const share = producer ?? affiliate
+  const allIn = (test: (c: any) => boolean) => commissions.length > 0 && commissions.every(test)
+  let currency = 'BRL', gross: number, net: number
+  if (hasReais(share ?? price)) {
+    gross = hasReais(price) ? inReais(price) : allIn(hasReais) ? commissions.reduce((sum, c) => sum + inReais(c), 0) : inReais(share)
+    net = share ? inReais(share) : gross
+  } else {
+    // Sem a conversao da Hotmart: devolve na moeda da comissao e o painel converte pela cotacao do dia.
+    currency = currencyOf(share ?? price)
+    const same = (c: any) => currencyOf(c) === currency
+    gross = same(price) ? toCents(price.value) : allIn(same) ? commissions.reduce((sum, c) => sum + toCents(c.value), 0) : toCents(share.value)
+    net = share ? toCents(share.value) : gross
+  }
+  const original = currency === 'BRL' && share && currencyOf(share) !== 'BRL' ? { currency: currencyOf(share), netCents: toCents(share.value) } : undefined
 
   const product = data?.product ?? {}
   const buyer = data?.buyer ?? {}
@@ -65,7 +100,9 @@ export function normalizeHotmart(payload: any): NormalizedOrder | null {
     customerCountry: pick(buyer, ['address.country_iso', 'address.country']) ?? null,
     customerIp: pick(buyer, ['ip']) ?? null,
 
-    currency: pick(purchase, ['price.currency_value', 'price.currency_code']) ?? 'BRL',
+    currency,
+    original,
+    gatewayFeeCents: Math.max(0, gross - net),
     grossCents: gross,
     netCents: net,
 
@@ -84,7 +121,8 @@ export function normalizeHotmart(payload: any): NormalizedOrder | null {
         planName: pick(purchase, ['offer.code']) ?? null,
         quantity: 1,
         priceCents: gross,
-        isBump: purchase.order_bump?.is_order_bump === true,
+        // A Hotmart marca is_order_bump tambem no pedido principal; so o bump traz o codigo dele.
+        isBump: !!purchase.order_bump?.parent_purchase_transaction,
       },
     ],
   }

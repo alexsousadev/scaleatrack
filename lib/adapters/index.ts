@@ -12,6 +12,8 @@ export const PLATFORMS: { id: Platform; label: string }[] = [
   { id: 'lowify', label: 'Lowify' },
   { id: 'wiapy', label: 'Wiapy' },
   { id: 'hotmart', label: 'Hotmart' },
+  { id: 'kirvano', label: 'Kirvano' },
+  { id: 'cakto', label: 'Cakto' },
   { id: 'generic', label: 'Genérico (outra plataforma)' },
 ]
 

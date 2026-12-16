@@ -1,0 +1,307 @@
+import { db, initDb } from './db'
+import {
+  adsetBody, campaignBody, creativeBody, launchFromAdset, launchPlan, launchProblems, normalizeLaunch, startTimeOf, EXTRAS,
+  type LaunchConfig,
+} from './launch'
+import { GRAPH, graph, graphAll } from './meta'
+
+type Result = { ids: Record<string, string>; warnings: string[]; active?: boolean; error?: string }
+
+/** Erro que a pessoa consegue resolver; a tela mostra `help` junto. */
+export class LaunchError extends Error {
+  constructor(message: string, public help?: string) { super(message) }
+}
+
+const DEV_MODE = 1885183
+
+/**
+ * POST na Meta. Nunca repete sozinho: se a resposta se perder, o item pode ter sido criado
+ * e uma segunda tentativa duplicaria.
+ */
+async function post<T = any>(path: string, token: string, body: Record<string, unknown> | FormData, base = GRAPH): Promise<T> {
+  let payload: URLSearchParams | FormData
+  if (body instanceof FormData) payload = body
+  else {
+    payload = new URLSearchParams()
+    for (const [k, v] of Object.entries(body)) if (v !== undefined) payload.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v))
+  }
+  payload.set('access_token', token)
+  let res: Response
+  try {
+    res = await fetch(`${base}/${path}`, { method: 'POST', body: payload, cache: 'no-store', signal: AbortSignal.timeout(30000) })
+  } catch {
+    throw new LaunchError('A Meta não respondeu a tempo.', 'O último item pode ter sido criado mesmo assim. Confira no Gerenciador de Anúncios antes de continuar, para não duplicar.')
+  }
+  const json: any = await res.json().catch(() => null)
+  if (res.ok && json && !json.error) return json as T
+  const e = json?.error
+  if (e?.error_subcode === DEV_MODE) {
+    throw new LaunchError(
+      'O aplicativo da Meta ligado a este painel está em modo de desenvolvimento, e a Meta não deixa criar anúncios assim.',
+      'Em developers.facebook.com, abra o aplicativo, preencha a URL da política de privacidade em Configurações > Básico e mude o modo do aplicativo para Ativo. Depois clique em publicar de novo.',
+    )
+  }
+  if (e?.code === 190) throw new LaunchError('O token da Meta venceu ou foi trocado.', 'Conecte a conta de novo em Integrações.')
+  if ([10, 200, 294].includes(e?.code)) throw new LaunchError(`A Meta negou a permissão: ${e.error_user_msg || e.message}`, 'O token precisa de ads_management e de acesso à conta, à página e ao pixel.')
+  throw new LaunchError([e?.error_user_title, e?.error_user_msg].filter(Boolean).join(': ') || `Meta: ${e?.message || `HTTP ${res.status}`}`)
+}
+
+export async function launchAccount(dashboardId: string, accountId: string) {
+  await initDb()
+  const r = await db.execute({
+    sql: `SELECT a.account_id, a.name, a.currency, a.access_token, d.tz_offset FROM ad_accounts a JOIN dashboards d ON d.id = a.dashboard_id
+          WHERE a.dashboard_id = ? AND a.account_id = ? AND a.platform = 'meta'`,
+    args: [dashboardId, accountId],
+  })
+  const a: any = r.rows[0]
+  if (!a?.access_token) throw new LaunchError('Conta de anúncio não encontrada nesta operação.')
+  return { id: String(a.account_id), name: String(a.name), currency: String(a.currency), token: String(a.access_token), tzOffset: Number(a.tz_offset ?? -3) }
+}
+
+const CREATIVE = 'creative{object_story_spec,url_tags}'
+
+/** Paginas, pixels e conjuntos recentes da conta: tudo que preenche a tela. So leitura. */
+export async function launchOptions(dashboardId: string, accountId: string) {
+  const { token, currency } = await launchAccount(dashboardId, accountId)
+  const auth = `access_token=${encodeURIComponent(token)}`
+  const warnings: string[] = []
+  const safe = <T>(label: string, p: Promise<T>, fallback: T) => p.catch((e: Error) => { warnings.push(`${label}: ${e.message}`); return fallback })
+  const pagesOf = 'id,name'
+  const [info, pixels, businesses, campaigns] = await Promise.all([
+    graph<any>(`${GRAPH}/act_${accountId}?fields=min_daily_budget,business{id,name}&${auth}`),
+    safe('Pixels', graphAll<any>(`${GRAPH}/act_${accountId}/adspixels?fields=id,name&limit=100&${auth}`), []),
+    safe('Páginas', graphAll<any>(`${GRAPH}/me/businesses?fields=id,name,owned_pages.limit(100){${pagesOf}},client_pages.limit(100){${pagesOf}}&limit=50&${auth}`), []),
+    safe('Campanhas recentes', graph<any>(
+      `${GRAPH}/act_${accountId}/campaigns?fields=id,name,daily_budget,bid_strategy,objective,adsets.limit(1){id,name,daily_budget,bid_strategy,bid_amount,promoted_object,targeting,regional_regulated_categories,regional_regulation_identities,ads.limit(1){${CREATIVE}}}&limit=25&${auth}`,
+    ).then((r) => r.data || []), [] as any[]),
+  ])
+  const recent = (campaigns as any[])
+    .filter((c) => c.objective === 'OUTCOME_SALES' && c.adsets?.data?.[0])
+    .map((c) => ({ id: String(c.id), name: String(c.name), config: launchFromAdset(c, c.adsets.data[0]) }))
+
+  const names = new Map<string, string>()
+  for (const b of businesses) for (const p of [...(b.owned_pages?.data || []), ...(b.client_pages?.data || [])]) names.set(String(p.id), String(p.name))
+  // O token nao le o Instagram da pagina; as campanhas antigas mostram qual conta cada pagina usa.
+  const instagram = new Map<string, string>()
+  for (const r of recent) if (r.config.pageId && r.config.instagramId && !instagram.has(r.config.pageId)) instagram.set(r.config.pageId, r.config.instagramId)
+  const used = [...new Set(recent.map((r) => r.config.pageId).filter((x): x is string => !!x))]
+  const pages = [...new Set([...used, ...names.keys()])].map((id) => ({ id, name: names.get(id) ?? `Página ${id}`, instagramId: instagram.get(id) ?? '', used: used.includes(id) }))
+
+  return {
+    business: info.business ? { id: String(info.business.id), name: String(info.business.name) } : null,
+    currency, minBudget: Number(info.min_daily_budget) || 0, pages, recent, warnings,
+    pixels: pixels.map((p) => ({ id: String(p.id), name: String(p.name) })),
+  }
+}
+
+/**
+ * Cria o pixel na BM da conta e libera para a conta. A Meta nao tem como apagar pixel depois.
+ * Conta pessoal, sem BM, cria nela mesma.
+ */
+export async function createPixel(dashboardId: string, accountId: string, rawName: string) {
+  const name = rawName.trim()
+  if (!name || name.length > 100) throw new LaunchError('Dê um nome de até 100 letras para o pixel.')
+  const { token } = await launchAccount(dashboardId, accountId)
+  const auth = `access_token=${encodeURIComponent(token)}`
+  const [info, existing] = await Promise.all([
+    graph<any>(`${GRAPH}/act_${accountId}?fields=business{id,name}&${auth}`),
+    graphAll<any>(`${GRAPH}/act_${accountId}/adspixels?fields=id,name&limit=100&${auth}`),
+  ])
+  if (existing.some((p) => String(p.name).toLowerCase() === name.toLowerCase())) throw new LaunchError(`Esta conta já tem um pixel chamado "${name}".`, 'Escolha outro nome ou use o que já existe.')
+  const business = info.business?.id ? String(info.business.id) : null
+  const created = await post<{ id: string }>(business ? `${business}/adspixels` : `act_${accountId}/adspixels`, token, { name })
+  const id = String(created.id)
+  let warning: string | undefined
+  if (business) {
+    await post(`${id}/shared_accounts`, token, { business, account_id: accountId }).catch((e: Error) => {
+      warning = `O pixel foi criado na BM ${info.business.name}, mas não foi liberado para esta conta: ${e.message} Libere em Configurações do negócio > Fontes de dados.`
+    })
+  }
+  return { id, name, warning }
+}
+
+/* ---------------- arquivos ---------------- */
+
+export async function uploadImage(accountId: string, token: string, bytes: Buffer) {
+  const r = await post<{ images: Record<string, { hash: string }> }>(`act_${accountId}/adimages`, token, { bytes: bytes.toString('base64') })
+  const hash = Object.values(r.images || {})[0]?.hash
+  if (!hash) throw new LaunchError('A Meta não confirmou o envio da imagem.')
+  return { hash }
+}
+
+const VIDEO_GRAPH = GRAPH.replace('graph.facebook.com', 'graph-video.facebook.com')
+
+export const videoStart = (accountId: string, token: string, size: number) =>
+  post(`act_${accountId}/advideos`, token, { upload_phase: 'start', file_size: size }, VIDEO_GRAPH)
+
+export async function videoChunk(accountId: string, token: string, session: string, offset: string, bytes: Buffer) {
+  const form = new FormData()
+  form.set('upload_phase', 'transfer')
+  form.set('upload_session_id', session)
+  form.set('start_offset', offset)
+  form.set('video_file_chunk', new Blob([new Uint8Array(bytes)]), 'chunk')
+  return post(`act_${accountId}/advideos`, token, form, VIDEO_GRAPH)
+}
+
+export const videoFinish = (accountId: string, token: string, session: string, title: string) =>
+  post(`act_${accountId}/advideos`, token, { upload_phase: 'finish', upload_session_id: session, title }, VIDEO_GRAPH)
+
+/** Capa do video, ou null enquanto a Meta processa. */
+async function videoCover(videoId: string, token: string) {
+  const v = await graph<any>(`${GRAPH}/${videoId}?fields=status,picture,thumbnails{uri,is_preferred}&access_token=${encodeURIComponent(token)}`)
+  const status = v.status?.video_status
+  if (['error', 'upload_failed', 'expired'].includes(status)) throw new LaunchError('A Meta não conseguiu processar um dos vídeos.', 'Remova o vídeo deste rascunho e suba de novo, de preferência em MP4.')
+  const list: any[] = v.thumbnails?.data || []
+  const cover = list.find((t) => t.is_preferred)?.uri || list[0]?.uri || v.picture
+  return status === 'ready' && cover ? String(cover) : null
+}
+
+/* ---------------- envio ---------------- */
+
+const VALIDATE = { execution_options: ['validate_only'] }
+
+/** Confere tudo na Meta sem criar nada. Devolve false se algum video ainda esta processando. */
+async function preflight(c: LaunchConfig, accountId: string, token: string, startTime: string | undefined, warnings: string[]) {
+  const videos = c.ads.filter((a) => a.kind === 'video')
+  const covers = new Map<string, string>()
+  for (const v of videos) {
+    const cover = await videoCover(v.videoId!, token)
+    if (!cover) return null
+    covers.set(v.id, cover)
+  }
+  const act = `act_${accountId}`
+  await post(`${act}/campaigns`, token, { ...campaignBody(c, c.name.trim()), ...VALIDATE })
+  // Conjunto e anuncio so sao validados dentro de um pai que exista. Usa um da propria conta, sem alterar nada nele.
+  const parents = await graph<any>(`${GRAPH}/${act}/campaigns?fields=id,objective,daily_budget,lifetime_budget,bid_strategy,adsets.limit(1){id}&limit=50&access_token=${encodeURIComponent(token)}`)
+  const sales = (parents.data || []).filter((p: any) => p.objective === 'OUTCOME_SALES')
+  const cbo = c.budgetLevel === 'campaign'
+  const parent = sales.find((p: any) => !!(p.daily_budget || p.lifetime_budget) === cbo && (!cbo || p.bid_strategy === (c.bid === 'cap' ? 'COST_CAP' : 'LOWEST_COST_WITHOUT_CAP')))
+  if (parent) await post(`${act}/adsets`, token, { ...adsetBody(c, c.name.trim(), parent.id, startTime), status: 'PAUSED', ...VALIDATE })
+  const adset = sales.find((p: any) => p.adsets?.data?.[0])?.adsets.data[0].id
+  if (adset) {
+    const check = async (ad: LaunchConfig['ads'][number]) => {
+      try {
+        await post(`${act}/ads`, token, { name: ad.name, adset_id: adset, status: 'PAUSED', creative: creativeBody(c, ad, covers.get(ad.id)), ...VALIDATE })
+      } catch (e: any) {
+        if (e instanceof LaunchError && !e.help) throw new LaunchError(`Anúncio ${ad.name}: ${e.message}`)
+        throw e
+      }
+    }
+    for (let i = 0; i < c.ads.length; i += 5) await Promise.all(c.ads.slice(i, i + 5).map(check))
+  }
+  if (!parent || !adset) warnings.push('Esta conta ainda não tem campanha de vendas parecida, então não deu para conferir tudo antes de criar.')
+  return covers
+}
+
+const LOCK = `datetime('now', '-3 minutes')`
+
+/**
+ * Cria na Meta um item por vez e grava cada ID na hora. Para antes do limite de tempo do servidor e a tela chama
+ * de novo; o que ja tem ID nao e recriado. A campanha nasce pausada e so e ativada no fim.
+ */
+export async function publishLaunch(dashboardId: string, id: string, activate: boolean, checkOnly = false): Promise<{ done: boolean; waiting?: string; result: Result }> {
+  await initDb()
+  const row: any = (await db.execute({ sql: `SELECT * FROM launches WHERE id = ? AND dashboard_id = ?`, args: [id, dashboardId] })).rows[0]
+  if (!row || row.status === 'template') throw new LaunchError('Rascunho não encontrado.')
+  const result: Result = { ids: {}, warnings: [], ...JSON.parse(String(row.result || '{}')) }
+  if (row.status === 'done') return { done: true, result }
+  delete result.error
+
+  const c = normalizeLaunch(JSON.parse(String(row.config)))
+  const account = await launchAccount(dashboardId, c.accountId)
+  const { token } = account
+  const fresh = !Object.keys(result.ids).length
+  const problems = launchProblems(c)
+  if (problems.length) throw new LaunchError(problems[0])
+  let startTime = startTimeOf(c.startAt, account.tzOffset)
+  if (startTime && Date.parse(startTime) < Date.now()) {
+    if (fresh) throw new LaunchError('O horário de início já passou.', 'Escolha um horário futuro ou deixe em branco.')
+    startTime = undefined
+  }
+
+  // Dois cliques ou duas abas nao podem criar em dobro.
+  const lock = await db.execute({
+    sql: `UPDATE launches SET status = 'publishing', updated_at = datetime('now') WHERE id = ? AND (status != 'publishing' OR updated_at < ${LOCK}) AND status != 'done'`,
+    args: [id],
+  })
+  if (!lock.rowsAffected) throw new LaunchError('Este envio já está em andamento em outra aba.')
+  const save = (status: string) => db.execute({ sql: `UPDATE launches SET status = ?, result = ?, updated_at = datetime('now') WHERE id = ?`, args: [status, JSON.stringify(result), id] })
+  const idle = () => (Object.keys(result.ids).length ? 'partial' : 'draft')
+  const until = Date.now() + 25000
+
+  try {
+    let covers = new Map<string, string>()
+    if (fresh) {
+      result.warnings = []
+      const checked = await preflight(c, account.id, token, startTime, result.warnings)
+      if (!checked) { await save('draft'); return { done: false, waiting: 'A Meta ainda está processando o vídeo.', result } }
+      covers = checked
+      if (checkOnly) { await save('draft'); return { done: true, result } }
+    }
+    /** Cria uma vez e grava o ID antes de seguir. */
+    const once = async (key: string, path: string, body: () => Promise<Record<string, unknown>> | Record<string, unknown>) => {
+      if (!result.ids[key]) {
+        result.ids[key] = String((await post<{ id: string }>(path, token, await body())).id)
+        await save('publishing')
+      }
+      return result.ids[key]
+    }
+    const act = `act_${account.id}`
+    const plan = launchPlan(c)
+    for (const campaign of plan) {
+      const campaignId = await once(campaign.key, `${act}/campaigns`, () => campaignBody(c, campaign.name))
+      if (c.offerId) {
+        await db.execute({
+          sql: `INSERT INTO offer_links (dashboard_id, object_id, level, offer_id) SELECT ?, ?, 'campaign', id FROM offers WHERE id = ? AND dashboard_id = ?
+                ON CONFLICT (dashboard_id, object_id) DO NOTHING`,
+          args: [dashboardId, campaignId, c.offerId, dashboardId],
+        })
+      }
+      for (const adset of campaign.adsets) {
+        const adsetId = await once(adset.key, `${act}/adsets`, () => adsetBody(c, adset.name, campaignId, startTime))
+        for (const { key, name, ad } of adset.ads) {
+          if (result.ids[key]) continue
+          if (Date.now() > until) { await save('partial'); return { done: false, result } }
+          await once(key, `${act}/ads`, async () => {
+            const cover = ad.kind === 'video' ? covers.get(ad.id) ?? (await videoCover(ad.videoId!, token)) ?? undefined : undefined
+            return { name, adset_id: adsetId, status: 'ACTIVE', creative: creativeBody(c, ad, cover) }
+          })
+        }
+      }
+    }
+    const added = (await turnedOn(c, plan.flatMap((p) => p.adsets.flatMap((s) => s.ads.map((a) => result.ids[a.key]))), token))
+    result.warnings = [...new Set([...result.warnings, ...added])]
+    if (activate) {
+      for (const campaign of plan) await post(result.ids[campaign.key], token, { status: 'ACTIVE' })
+      result.active = true
+    }
+    await save('done')
+    return { done: true, result }
+  } catch (e: any) {
+    result.error = e?.message
+    await save(idle())
+    throw e
+  }
+}
+
+/** Le os anuncios criados e avisa se a Meta ligou algum extra que nao foi pedido. */
+async function turnedOn(c: LaunchConfig, ids: string[], token: string): Promise<string[]> {
+  try {
+    const found = new Set<string>()
+    for (let i = 0; i < ids.length; i += 50) {
+      const r = await graph<Record<string, any>>(`${GRAPH}/?ids=${ids.slice(i, i + 50).join(',')}&fields=creative{degrees_of_freedom_spec,contextual_multi_ads}&access_token=${encodeURIComponent(token)}`)
+      for (const ad of Object.values(r)) {
+        for (const [key, v] of Object.entries<any>(ad.creative?.degrees_of_freedom_spec?.creative_features_spec || {})) if (v?.enroll_status === 'OPT_IN' && !c.extras.includes(key)) found.add(EXTRAS.find((e) => e.key === key)?.label ?? key)
+        if (!c.multiAdvertiser && ad.creative?.contextual_multi_ads?.enroll_status === 'OPT_IN') found.add('Anúncios com vários anunciantes')
+      }
+    }
+    return found.size ? [`A Meta ligou sozinha: ${[...found].join(', ')}. Desligue no Gerenciador de Anúncios antes de ativar.`] : []
+  } catch {
+    return ['Não deu para conferir os extras depois de criar. Veja no Gerenciador de Anúncios.']
+  }
+}
+
+export function launchErrorResponse(e: unknown) {
+  const known = e instanceof LaunchError
+  return Response.json({ error: (e as Error)?.message || 'Erro inesperado.', help: known ? e.help : undefined }, { status: known ? 422 : 500 })
+}

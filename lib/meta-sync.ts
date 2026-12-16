@@ -1,11 +1,31 @@
 import { db, initDb } from './db'
-import { syncMetaInsights, syncMetaStatuses } from './meta'
+import { countActiveMetaCampaigns, discoverMetaAccounts, syncMetaHourly, syncMetaInsights, syncMetaStatuses } from './meta'
+import { converter } from './fx'
+
+/** 1: visualizacoes de video (Hook e Retencao). */
+const INSIGHTS_VERSION = 1
 
 export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: string) {
   await initDb()
   const days = Math.min(Math.max(Number(daysInput) || 3, 1), 90)
+
+  // Contas criadas na Meta depois da importacao nao apareciam em lugar nenhum.
+  const warnings: string[] = []
+  const tokens = await db.execute({
+    sql: `SELECT DISTINCT dashboard_id, access_token FROM ad_accounts
+          WHERE platform = 'meta' AND COALESCE(access_token, '') <> ''${dashboardId ? ' AND dashboard_id = ?' : ''}`,
+    args: dashboardId ? [dashboardId] : [],
+  })
+  for (const t of tokens.rows as any[]) {
+    try {
+      await discoverMetaAccounts(t.dashboard_id, t.access_token)
+    } catch (e: any) {
+      warnings.push(`Buscar contas novas: ${e?.message || 'falha'}`)
+    }
+  }
+
   const accounts = await db.execute({
-    sql: `SELECT a.*, d.tz_offset FROM ad_accounts a JOIN dashboards d ON d.id = a.dashboard_id
+    sql: `SELECT a.*, d.tz_offset, d.currency AS dashboard_currency FROM ad_accounts a JOIN dashboards d ON d.id = a.dashboard_id
           WHERE a.enabled = 1 AND a.platform = 'meta'${dashboardId ? ' AND a.dashboard_id = ?' : ''}`,
     args: dashboardId ? [dashboardId] : [],
   })
@@ -15,7 +35,16 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
     const tz = Number(a.tz_offset ?? -3)
     const now = new Date(Date.now() + tz * 3600 * 1000)
     const until = now.toISOString().slice(0, 10)
-    const since = new Date(now.getTime() - (days - 1) * 864e5).toISOString().slice(0, 10)
+    // Se o sync ficou parado, volta ate a ultima execucao boa (com 3 dias de folga, maximo 90).
+    // Sem execucao registrada, busca os 90 dias uma vez.
+    const lastSync = a.insights_synced_at ? Date.parse(`${String(a.insights_synced_at).replace(' ', 'T')}Z`) : NaN
+    const missedDays = Number.isFinite(lastSync) ? Math.ceil((Date.now() - lastSync) / 864e5) + 3 : 90
+    // Gasto gravado antes da conversao esta na moeda da conta: refaz os 90 dias uma vez.
+    const currency = String(a.dashboard_currency || 'BRL')
+    const unconverted = Boolean(a.currency) && a.currency !== currency && a.spend_currency !== currency
+    const outdated = Number(a.insights_version || 0) < INSIGHTS_VERSION
+    const span = unconverted || outdated ? 90 : Math.min(90, Math.max(days, missedDays))
+    const since = new Date(now.getTime() - (span - 1) * 864e5).toISOString().slice(0, 10)
 
     try {
       const token = a.access_token || process.env.META_ACCESS_TOKEN
@@ -65,14 +94,51 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
       }
 
       // Status primeiro: e rapido e e o que marca as campanhas como ativas na tela.
-      const statuses = await syncMetaStatuses({ dashboardId: a.dashboard_id, accountId: a.account_id, accessToken: token })
-      const r = await syncMetaInsights({ dashboardId: a.dashboard_id, accountId: a.account_id, accessToken: token, since, until })
+      // Uma etapa com erro nao impede a outra de atualizar.
+      const target = { dashboardId: a.dashboard_id, accountId: a.account_id, accessToken: token }
+      const errors: string[] = []
+      const statuses = await syncMetaStatuses(target).catch((e: any) => {
+        errors.push(`status: ${e?.message || 'falha'}`)
+        return 0
+      })
+      const insights = async () => {
+        const convert = await converter(String(a.currency || ''), currency, since, until)
+        const done = await syncMetaInsights({ ...target, since, until, convert })
+        const recent = new Date(now.getTime() - 2 * 864e5).toISOString().slice(0, 10)
+        await syncMetaHourly({ ...target, since: recent, until, convert }).catch((e: any) => console.warn('Gasto por hora:', e?.message))
+        return done
+      }
+      const r = await insights().catch((e: any) => {
+        errors.push(`gasto: ${e?.message || 'falha'}`)
+        return null
+      })
+      if (r) {
+        await db.execute({ sql: `UPDATE ad_accounts SET insights_synced_at = datetime('now'), spend_currency = ?, insights_version = ? WHERE id = ?`, args: [currency, INSIGHTS_VERSION, a.id] })
+      }
 
-      results.push({ account: a.account_id, ...r, statuses, balanceError })
+      results.push({ account: a.account_id, name: a.name, ...r, statuses, balanceError, error: errors.join(' | ') || undefined })
     } catch (e: any) {
-      results.push({ account: a.account_id, error: e?.message || 'falha' })
+      results.push({ account: a.account_id, name: a.name, error: e?.message || 'falha' })
     }
   }
 
-  return { ok: !results.some((r) => r.error || r.balanceError), accounts: accounts.rows.length, results }
+  // Conta desativada com campanha rodando some do painel: avisar em vez de esconder.
+  const disabled = await db.execute({
+    sql: `SELECT account_id, name, access_token FROM ad_accounts
+          WHERE enabled = 0 AND platform = 'meta' AND COALESCE(access_token, '') <> ''${dashboardId ? ' AND dashboard_id = ?' : ''}`,
+    args: dashboardId ? [dashboardId] : [],
+  })
+  const inactiveAccounts = (await Promise.all((disabled.rows as any[]).map(async (a) => {
+    try {
+      return { account: a.account_id, name: a.name, activeCampaigns: await countActiveMetaCampaigns(a.account_id, a.access_token) }
+    } catch (e: any) {
+      warnings.push(`${a.name || a.account_id}: ${e?.message || 'falha'}`)
+      return null
+    }
+  }))).filter((a) => a && a.activeCampaigns > 0)
+
+  return {
+    ok: !warnings.length && !results.some((r) => r.error || r.balanceError),
+    accounts: accounts.rows.length, results, inactiveAccounts, warnings,
+  }
 }

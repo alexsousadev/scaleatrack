@@ -72,14 +72,14 @@ Pra zerar tudo e comecar do nada de novo: apague o `local.db`.
 
 ## Ligar em producao
 
-1. **Script** — em Integracoes > Script, copie e cole antes do `</head>` da pagina de vendas.
+1. **Script** — em Rastreamento, copie e cole antes do `</head>` da pagina de vendas.
 2. **Parametros de URL** — cole o template no campo "Parametros de URL" do anuncio na Meta.
 3. **Webhook** — crie em Integracoes > Webhooks e cole a URL no painel do gateway.
 4. **Pixel/CAPI** — em Integracoes > Pixel + CAPI, cadastre o ID do pixel Meta e o token CAPI do pixel.
 5. **Meta Ads** — em Integracoes > Contas, cole um token de sistema com `ads_read` e habilite as contas.
 6. **Crons** — agende:
    - `GET /api/cron/sync-meta?days=3` a cada 15-30 min (header `x-cron-secret`)
-   - `GET /api/cron/flush-capi` a cada 1-5 min
+   - `GET /api/cron/flush-capi` a cada 5-15 min (so novas tentativas: cada evento ja e enviado na hora)
 
 Variaveis obrigatorias para deploy:
 
@@ -96,7 +96,9 @@ Variaveis obrigatorias para deploy:
 - Script de tracking: captura UTMs + click ids, janela de atribuicao, first/last click,
   cookie no dominio raiz, carimbo de links (inclusive os inseridos depois via MutationObserver),
   deteccao de InitiateCheckout / Lead / AddToCart por texto, CSS ou URL.
-- Recuperacao de venda sem UTM pelo `rt_vid` gravado na visita.
+- Recuperacao de venda sem UTM pelo codigo do visitante (`sck`/`xcod` na Hotmart, `utm_term` na Wiapy/Lowify) ou pelo `fbclid`.
+- Tela Rastreamento: cobertura, diagnostico, funil por anuncio, jornada e envios a Meta.
+- `node scripts/backfill-attribution.cjs [--apply]`: refaz a atribuicao das vendas antigas.
 - Adapters de webhook: Kirvano, Cakto, Hotmart e um generico pra qualquer gateway.
   Variacoes de URL por afiliado, co-produtor e ignorar recorrencia.
 - Atribuicao ate o nivel de anuncio, com a hierarquia completada pela tabela `ad_objects`.
