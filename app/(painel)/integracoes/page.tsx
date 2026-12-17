@@ -550,12 +550,6 @@ function PlatformCard({ platform, connections, events, dashboardId, open, onTogg
               <Icon name="alert" className="mt-0.5 h-4 w-4 text-warn" /><p>{platform.tip}</p>
             </div>
           )}
-          {connected && platform.id === 'hotmart' && !events.some((e) => e.result === 'waiting_payment') && (
-            <div className="rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
-              <p className="font-medium">Nenhuma venda pendente chegou da Hotmart</p>
-              <p className="mt-1 text-muted">Ela só envia os eventos marcados. Na Hotmart, abra Ferramentas, Webhook, edite esta configuração e marque <b className="text-fg">Aguardando pagamento</b>. Marque também <b className="text-fg">Compra expirada</b> e <b className="text-fg">Compra cancelada</b>, para o pendente sair da lista quando não for pago.</p>
-            </div>
-          )}
           {events.length > 0 && (
             <details className="text-sm">
               <summary className="cursor-pointer text-muted">O que já chegou desta plataforma</summary>
