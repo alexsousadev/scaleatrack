@@ -21,8 +21,8 @@ const LEVELS = [
 
 const STATUS_OPTIONS = [
   { id: '', label: 'Todos' },
-  { id: 'ACTIVE', label: 'Ativos' },
-  { id: 'PAUSED', label: 'Pausados' },
+  { id: 'ACTIVE', label: 'Ligados' },
+  { id: 'PAUSED', label: 'Desligados' },
   { id: 'red', label: 'No vermelho' },
   { id: 'sales', label: 'Com venda' },
   { id: 'spend', label: 'Com gasto no período' },
@@ -175,6 +175,11 @@ export default function MetaTable({ offer }: { offer: string }) {
   const [modalOpen, setModalOpen] = useState(false)
   const [preview, setPreview] = useState<PreviewTarget | null>(null)
   const [media, setMedia] = useState<Record<string, Media>>({})
+  /** Trocas feitas aqui, ate a lista vir de novo do servidor. */
+  const [changed, setChanged] = useState<Record<string, { ownStatus: string; status: string }>>({})
+  const [switching, setSwitching] = useState<Set<string>>(new Set())
+  const [asking, setAsking] = useState<any>(null)
+  const [notice, setNotice] = useState<{ text: string; bad?: boolean; undo?: any } | null>(null)
   const [tempColumns, setTempColumns] = useState<ColumnKey[]>(visibleColumns)
 
   useEffect(() => {
@@ -191,8 +196,8 @@ export default function MetaTable({ offer }: { offer: string }) {
       setLoading(true)
       const parent = trail[trail.length - 1]
       const parentQuery = parent ? `&parentId=${encodeURIComponent(parent.id)}` : ''
-      cachedJson(`/api/metrics/adobjects?${query}&level=${level}${parentQuery}${offer ? `&offer=${encodeURIComponent(offer)}` : ''}`, (j) => {
-          if (request === latest) { setRows(j.results || []); setLoading(false) }
+      cachedJson(`/api/metrics/adobjects?${query}&level=${level}${parentQuery}${offer ? `&offer=${encodeURIComponent(offer)}` : ''}`, (j, fresh) => {
+          if (request === latest) { setRows(j.results || []); setLoading(false); if (fresh) setChanged({}) }
         })
         .catch((e) => console.error('Falha ao carregar anuncios', e))
         .finally(() => { if (request === latest) setLoading(false) })
@@ -206,7 +211,7 @@ export default function MetaTable({ offer }: { offer: string }) {
   }, [query, level, trail, offer])
 
   const filtered = useMemo(() => {
-    let list = rows.map((r) => ({ ...r, connect: metricValue(r, 'connect'), conversion: metricValue(r, 'conversion'), icRate: metricValue(r, 'icRate') })).filter((r) => matchesMetricFilter(r, metricFilter)).filter((r) => {
+    let list = rows.map((r) => ({ ...r, ...changed[r.id], connect: metricValue(r, 'connect'), conversion: metricValue(r, 'conversion'), icRate: metricValue(r, 'icRate') })).filter((r) => matchesMetricFilter(r, metricFilter)).filter((r) => {
       if (status === 'red') return r.profit < 0 || (r.spend > 0 && r.approvedOrders === 0)
       if (status === 'sales') return r.approvedOrders > 0
       if (status === 'spend') return r.spend > 0
@@ -245,7 +250,7 @@ export default function MetaTable({ offer }: { offer: string }) {
 
       return sortOrder === 'asc' ? va - vb : vb - va
     })
-  }, [rows, status, search, sortField, sortOrder, metricFilter])
+  }, [rows, changed, status, search, sortField, sortOrder, metricFilter])
 
   // Miniaturas das linhas na tela, uma vez cada. Campanha e conjunto mostram o primeiro anuncio.
   const asked = useRef(new Set<string>())
@@ -304,6 +309,19 @@ export default function MetaTable({ offer }: { offer: string }) {
   }
 
   const open = (row: any) => { if (level !== 'account') setPreview({ id: String(row.id), level, name: row.name }) }
+
+  async function turn(row: any, on: boolean) {
+    setAsking(null)
+    setNotice(null)
+    setSwitching((s) => new Set(s).add(row.id))
+    const res = await fetch('/api/ads/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, id: row.id, on }) }).catch(() => null)
+    const j = await res?.json().catch(() => null)
+    if (res?.ok && j) {
+      setChanged((c) => ({ ...c, [row.id]: { ownStatus: j.status, status: j.effective } }))
+      setNotice({ text: `${row.name}: ${on ? 'ligado' : 'desligado'} na Meta.`, undo: on ? undefined : row })
+    } else setNotice({ bad: true, text: `${row.name}: nada mudou. ${[j?.error || 'A Meta não respondeu.', j?.help].filter(Boolean).join(' ')}` })
+    setSwitching((s) => { const next = new Set(s); next.delete(row.id); return next })
+  }
 
   function backTo(index: number) {
     const nextTrail = trail.slice(0, index + 1)
@@ -475,6 +493,13 @@ export default function MetaTable({ offer }: { offer: string }) {
         ))}
       </div>
 
+      {notice && (
+        <div role={notice.bad ? 'alert' : 'status'} className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-2.5 text-sm ${notice.bad ? 'border-bad/40 bg-bad/10 text-bad' : 'border-line bg-panel-2'}`}>
+          <span className="min-w-0 flex-1">{notice.text}</span>
+          {notice.undo && <button type="button" onClick={() => turn(notice.undo, true)} className="btn">Desfazer</button>}
+          <button type="button" onClick={() => setNotice(null)} aria-label="Fechar aviso" className="rounded-md p-1 text-muted hover:text-fg"><Icon name="close" className="h-4 w-4" /></button>
+        </div>
+      )}
       <MetricGuide onApply={(filter) => {
         setMetricFilter(filter)
         setVisibleColumns((cols) => Array.from(new Set([...cols, 'ctr', 'cpc', 'connect', 'icRate', 'conversion', 'roas'])) as ColumnKey[])
@@ -526,20 +551,24 @@ export default function MetaTable({ offer }: { offer: string }) {
             <tbody>
               {filtered.map((r) => {
                 const v = verdict(r)
+                const on = String(r.ownStatus || r.status) === 'ACTIVE'
+                const live = level === 'account' || r.status === 'ACTIVE'
                 return (
                   <tr
                     key={r.id}
                     onClick={() => drill(r)}
-                    className={`group ${childLevel(level) ? 'cursor-pointer' : ''}`}
+                    className={`group ${childLevel(level) ? 'cursor-pointer' : ''} ${live ? '' : 'text-muted [&>td:not(:first-child)]:opacity-60'}`}
                   >
                     <td className="sticky left-0 z-10 border-b border-line/60 bg-panel px-4 py-2.5 group-hover:bg-panel-2">
-                      <div className="flex w-40 items-center gap-3 md:w-64">
-                        <span className={`h-2 w-2 shrink-0 rounded-full ${r.status === 'ACTIVE' ? 'bg-good' : 'bg-line'}`} />
+                      <div className="flex w-48 items-center gap-2.5 md:w-72 md:gap-3">
+                        {level === 'account' ? <span className={`h-2 w-2 shrink-0 rounded-full ${r.status === 'ACTIVE' ? 'bg-good' : 'bg-line'}`} /> : (
+                          <Power on={on} live={live} busy={switching.has(r.id)} locked={['ARCHIVED', 'DELETED'].includes(r.status) || !r.ownStatus} name={r.name} onToggle={() => (on ? void turn(r, false) : setAsking(r))} />
+                        )}
                         <div className="min-w-0 flex-1">
                           {childLevel(level)
                             ? <button className="block max-w-full truncate text-left font-medium hover:underline" title={r.name}>{r.name}</button>
                             : <button type="button" onClick={() => open(r)} className="block max-w-full truncate text-left font-medium hover:underline" title={r.name}>{r.name}</button>}
-                          <div className="text-xs text-muted">{statusLabel(r.status)}</div>
+                          <div className={`truncate text-xs ${live && level !== 'account' ? 'text-good' : 'text-muted'}`}>{switching.has(r.id) ? 'Salvando...' : statusLabel(r.status)}</div>
                         </div>
                         {level !== 'account' && (
                           <button type="button" onClick={(e) => { e.stopPropagation(); open(r) }} aria-label={`Ver criativo de ${r.name}`} title={Number(media[r.id]?.total) > 1 ? `${media[r.id].total} anúncios. Clique para ver` : 'Ver criativo'} className="relative shrink-0">
@@ -615,6 +644,12 @@ export default function MetaTable({ offer }: { offer: string }) {
         </div>
       )}
 
+      {asking && (
+        <Modal title={`Ligar ${level === 'campaign' ? 'a campanha' : level === 'adset' ? 'o conjunto' : 'o anúncio'}?`} description={asking.name} onClose={() => setAsking(null)}
+               footer={<><button type="button" onClick={() => setAsking(null)} className="btn">Cancelar</button><button type="button" onClick={() => turn(asking, true)} className="btn btn-primary">Ligar agora</button></>}>
+          <p className="text-sm text-muted">A Meta volta a gastar a verba na hora{Number(asking.budget) > 0 ? `: ${money(asking.budget, asking.accountCurrency || currency)}${Number(asking.dailyBudget) > 0 ? ' por dia' : ' no total'}` : ''}.</p>
+        </Modal>
+      )}
       {preview && <AdPreview key={preview.id} target={preview} onClose={() => setPreview(null)} />}
       {modalOpen && (
         <Modal title="Personalizar colunas" description="Escolha quais métricas aparecem na tabela." onClose={() => setModalOpen(false)}
@@ -637,10 +672,22 @@ export default function MetaTable({ offer }: { offer: string }) {
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  ACTIVE: 'Ativo', PAUSED: 'Pausado', CAMPAIGN_PAUSED: 'Campanha pausada', ADSET_PAUSED: 'Conjunto pausado', ARCHIVED: 'Arquivado',
+  ACTIVE: 'Ligado', PAUSED: 'Desligado', CAMPAIGN_PAUSED: 'Campanha desligada', ADSET_PAUSED: 'Conjunto desligado', ARCHIVED: 'Arquivado',
   DELETED: 'Excluído', IN_PROCESS: 'Em processamento', WITH_ISSUES: 'Com problemas', PENDING_REVIEW: 'Em análise', DISAPPROVED: 'Reprovado',
   PREAPPROVED: 'Pré-aprovado', PENDING_BILLING_INFO: 'Cobrança pendente',
 }
+/** Botao de ligar e desligar na Meta. Ligado sem veicular (campanha acima desligada, em analise) fica so com o contorno. */
+function Power({ on, live, busy, locked, name, onToggle }: { on: boolean; live: boolean; busy: boolean; locked: boolean; name: string; onToggle: () => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={`${on ? 'Desligar' : 'Ligar'} ${name}`} title={locked ? 'Arquivado na Meta' : on ? 'Desligar na Meta' : 'Ligar na Meta'} disabled={busy || locked}
+            onClick={(e) => { e.stopPropagation(); onToggle() }} className="-m-2 shrink-0 p-2 disabled:cursor-not-allowed disabled:opacity-40">
+      <span className={`block h-5 w-9 rounded-full border p-0.5 transition-colors ${on ? live ? 'border-good bg-good' : 'border-good/70 bg-good/20' : 'border-muted/50 bg-ink'}`}>
+        <span className={`block h-3.5 w-3.5 rounded-full transition-transform ${on ? 'translate-x-4 bg-white' : 'bg-muted'} ${busy ? 'animate-pulse' : ''}`} />
+      </span>
+    </button>
+  )
+}
+
 const statusLabel = (status?: string | null) => (status ? STATUS_LABELS[status] || status : 'Sem status')
 
 function Th({

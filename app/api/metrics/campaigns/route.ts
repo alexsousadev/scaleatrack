@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
       db.execute({ sql: `SELECT hour, SUM(spend_cents) AS spend FROM ad_hourly WHERE dashboard_id = ? AND date BETWEEN ? AND ?${campaignSql} GROUP BY hour`, args: campaignArgs }),
       orders(`o.status = 'paid'`, `UPPER(COALESCE(o.customer_country, '')) AS country, SUM(o.parent_id IS NULL) AS sales, SUM(o.net_cents) AS revenue`, `GROUP BY 1 ORDER BY sales DESC, revenue DESC`),
       orders(`o.status = 'waiting_payment'`, `o.id, o.net_cents AS value, o.created_at, o.payment_method AS method, o.customer_name AS customer, ${product}`, `ORDER BY o.created_at DESC LIMIT 20`),
-      orders(`o.status = 'paid' AND o.ad_id IS NULL`, `o.id, o.net_cents AS value, o.created_at, COALESCE(o.integration_name, o.platform) AS source, ${product}`, `ORDER BY o.created_at DESC LIMIT 50`),
+      orders(`o.status = 'paid' AND o.ad_id IS NULL AND o.manual_link IS NULL`, `o.id, o.net_cents AS value, o.created_at, COALESCE(o.integration_name, o.platform) AS source, ${product}`, `ORDER BY o.created_at DESC LIMIT 50`),
       getAdObjects(dashboardId, 'ad', range, scope),
     ])
     const spendByHour = new Map((hourly.rows as any[]).map((r) => [Number(r.hour), Number(r.spend)]))

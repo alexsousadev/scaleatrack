@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
+import LinkSale, { undoSaleLink, type Sale } from '../../components/link-sale'
 import LinkOffer from '../../components/link-offer'
 import { Empty, Loading, money, num, usePanel, useQuery } from '../../components/ui'
 
@@ -92,6 +93,7 @@ export default function PedidosPage() {
   }, [rows.length, status])
 
   const [linking, setLinking] = useState('')
+  const [sale, setSale] = useState<Sale | null>(null)
   const loose = useMemo(() => {
     const total = new Map<string, number>()
     for (const r of rows) if (!r.offer && r.main_product) total.set(r.main_product, (total.get(r.main_product) ?? 0) + 1)
@@ -159,6 +161,7 @@ export default function PedidosPage() {
           </ul>
         </details>
       )}
+      {sale && <LinkSale sale={sale} onClose={() => setSale(null)} />}
       {linking && <LinkOffer product={linking} onClose={() => setLinking('')} />}
 
       {loading ? (
@@ -198,7 +201,7 @@ export default function PedidosPage() {
                   <Cell className="hidden lg:block">{r.platform}</Cell>
                   <Cell className="order-5 lg:order-none">
                     <div>{SOURCE_LABEL[r.traffic_source || r.utm_source] || r.traffic_source || r.utm_source || '-'}</div>
-                    <div className="truncate text-xs text-muted" title={r.utm_campaign}>{r.utm_campaign?.replace(/\|\d+$/, '') || 'Sem campanha'}</div>
+                    <div className="truncate text-xs text-muted" title={r.utm_campaign}>{r.utm_campaign?.replace(/\|\d+$/, '') || r.campaign_name || 'Sem campanha'}</div>
                   </Cell>
                   <Cell className="hidden lg:block">{r.capi_status === 'sent' ? <span className="text-good">Enviado</span> : <span className="text-muted">-</span>}</Cell>
                   <Cell className="order-4 text-right tabular-nums text-muted lg:order-none">{fmtDate(r.created_at)}</Cell>
@@ -209,7 +212,7 @@ export default function PedidosPage() {
                     <button type="button" onClick={() => setLinking(r.main_product)} className="btn">Vincular a uma oferta</button>
                   </div>
                 )}
-                {isOpen && <SaleDetails row={r} currency={currency} />}
+                {isOpen && <SaleDetails row={r} currency={currency} onLink={() => setSale({ id: r.id, product: r.main_product || r.products || 'Venda', value: r.net_cents ?? r.gross_cents })} />}
               </div>
             )
           })}
@@ -235,7 +238,9 @@ function Cell({ className = '', children }: { className?: string; children: Reac
   return <div className={`min-w-0 ${className}`}>{children}</div>
 }
 
-function SaleDetails({ row, currency }: { row: any; currency: string }) {
+function SaleDetails({ row, currency, onLink }: { row: any; currency: string; onLink: () => void }) {
+  const { dashboardId } = usePanel()
+  const [error, setError] = useState('')
   return (
     <div className="grid md:grid-cols-3 gap-6 break-words border-t border-line/60 bg-ink/40 p-4 text-sm">
       <div className="space-y-2">
@@ -248,10 +253,17 @@ function SaleDetails({ row, currency }: { row: any; currency: string }) {
       <div className="space-y-2">
         <div className="font-medium">Rastreamento</div>
         <Detail label="Origem" value={row.traffic_source || row.utm_source || '-'} />
-        <Detail label="Campanha" value={row.utm_campaign || '-'} />
-        <Detail label="Conjunto" value={row.utm_medium || '-'} />
-        <Detail label="Anúncio" value={row.utm_content || '-'} />
+        <Detail label="Campanha" value={row.campaign_name || row.utm_campaign || '-'} />
+        <Detail label="Conjunto" value={row.adset_name || row.utm_medium || '-'} />
+        <Detail label="Anúncio" value={row.ad_name || row.utm_content || '-'} />
         <Detail label="SCK" value={row.sck || row.visitor_id || '-'} />
+        {(!row.ad_id || Number(row.manual) === 1) && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button type="button" onClick={onLink} className="btn">{Number(row.manual) ? 'Trocar anúncio' : 'Vincular a um anúncio'}</button>
+            {Number(row.manual) === 1 && <button type="button" onClick={() => undoSaleLink(dashboardId, row.id).catch((e) => setError(e.message))} className="btn">Desfazer vínculo</button>}
+          </div>
+        )}
+        {error && <p role="alert" className="text-bad">{error}</p>}
       </div>
       <div className="space-y-2">
         <div className="font-medium">Detalhes técnicos</div>

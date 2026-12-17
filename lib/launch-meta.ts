@@ -301,6 +301,42 @@ async function turnedOn(c: LaunchConfig, ids: string[], token: string): Promise<
   }
 }
 
+/**
+ * Liga ou desliga na Meta e ja acerta o banco, inclusive o que esta dentro. A proxima sincronizacao confirma.
+ * `checkOnly`: a Meta valida e nada muda.
+ */
+export async function setAdStatus(dashboardId: string, id: string, on: boolean, checkOnly = false) {
+  await initDb()
+  const row: any = (await db.execute({
+    sql: `SELECT level, account_id, effective_status FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta' AND level IN ('campaign', 'adset', 'ad')`,
+    args: [dashboardId, id],
+  })).rows[0]
+  if (!row) throw new LaunchError('Campanha não encontrada nesta operação.')
+  if (['ARCHIVED', 'DELETED'].includes(row.effective_status)) throw new LaunchError('Este item está arquivado na Meta e não pode ser ligado.')
+  const { token } = await launchAccount(dashboardId, String(row.account_id))
+  const status = on ? 'ACTIVE' : 'PAUSED'
+  await post(id, token, { status, ...(checkOnly ? VALIDATE : {}) })
+  if (checkOnly) return { status, effective: String(row.effective_status) }
+
+  const own = (level: string, key: string) => `(SELECT p.status FROM ad_objects p WHERE p.dashboard_id = ad_objects.dashboard_id AND p.level = '${level}' AND p.object_id = ad_objects.${key})`
+  await db.batch([
+    { sql: `UPDATE ad_objects SET status = ?, updated_at = datetime('now') WHERE dashboard_id = ? AND object_id = ?`, args: [status, dashboardId, id] },
+    {
+      // Em analise, reprovado e arquivado continuam como a Meta informou.
+      sql: `UPDATE ad_objects SET effective_status = CASE
+              WHEN status = 'PAUSED' THEN 'PAUSED'
+              WHEN level <> 'campaign' AND ${own('campaign', 'campaign_id')} = 'PAUSED' THEN 'CAMPAIGN_PAUSED'
+              WHEN level = 'ad' AND ${own('adset', 'adset_id')} = 'PAUSED' THEN 'ADSET_PAUSED'
+              ELSE 'ACTIVE' END
+            WHERE dashboard_id = ? AND (object_id = ? OR campaign_id = ? OR adset_id = ?) AND level IN ('campaign', 'adset', 'ad')
+              AND effective_status IN ('ACTIVE', 'PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED')`,
+      args: [dashboardId, id, id, id],
+    },
+  ], 'write')
+  const now: any = (await db.execute({ sql: `SELECT effective_status FROM ad_objects WHERE dashboard_id = ? AND object_id = ?`, args: [dashboardId, id] })).rows[0]
+  return { status, effective: String(now.effective_status) }
+}
+
 export function launchErrorResponse(e: unknown) {
   const known = e instanceof LaunchError
   return Response.json({ error: (e as Error)?.message || 'Erro inesperado.', help: known ? e.help : undefined }, { status: known ? 422 : 500 })

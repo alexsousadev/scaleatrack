@@ -505,6 +505,8 @@ async function migrate() {
       /* Valores do pedido ficam na moeda da operacao; aqui, o que a plataforma pagou antes da conversao. */
       await addColumn('orders', 'original_currency', 'TEXT')
       await addColumn('orders', 'original_net_cents', 'INTEGER')
+      /* Venda ligada a um anuncio a mao: guarda a atribuicao anterior, para desfazer. */
+      await addColumn('orders', 'manual_link', 'TEXT')
       /* Pedido principal de um order bump. */
       await addColumn('orders', 'parent_id', 'TEXT')
       /* Moeda da conexao quando a plataforma nao informa. NULL = real. */

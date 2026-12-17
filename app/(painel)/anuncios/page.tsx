@@ -5,6 +5,7 @@ import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
 import { Loading, money, num, ratio, usePanel, useQuery } from '../../components/ui'
 import LinkLoose from '../../components/link-loose'
+import LinkSale, { type Sale } from '../../components/link-sale'
 import LinkOffer from '../../components/link-offer'
 import LinkCampaigns from './links'
 import Summary from './summary'
@@ -119,6 +120,7 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
 }
 
 function NoAd({ rows, currency }: { rows: any[]; currency: string }) {
+  const [sale, setSale] = useState<Sale | null>(null)
   return (
     <details className="card group">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm md:px-5 [&::-webkit-details-marker]:hidden">
@@ -129,9 +131,11 @@ function NoAd({ rows, currency }: { rows: any[]; currency: string }) {
           <li key={r.id} className="flex items-center gap-4 py-2.5">
             <span className="min-w-0 flex-1"><span className="block truncate">{r.product || 'Produto sem nome'}</span><span className="block text-xs text-muted">{r.source} · {new Date(r.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></span>
             <span className="font-semibold tabular-nums">{money(r.value, currency)}</span>
+            <button type="button" onClick={() => setSale({ id: String(r.id), product: r.product || 'Produto sem nome', value: r.value })} className="btn shrink-0">Vincular</button>
           </li>
         ))}
       </ul>
+      {sale && <LinkSale sale={sale} onClose={() => setSale(null)} />}
     </details>
   )
 }

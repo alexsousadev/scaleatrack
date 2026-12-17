@@ -547,6 +547,8 @@ export async function getAdObjects(
         level,
         name: meta?.name ?? `(${level} ${id})`,
         status: meta?.effective_status ?? meta?.status ?? null,
+        // O proprio botao, sem contar campanha ou conjunto desligado acima.
+        ownStatus: meta?.status ?? null,
         accountId: meta?.account_id ?? null,
         // Orcamento e lance ficam na moeda da conta; o gasto ja vem convertido.
         accountCurrency: meta?.account_currency ?? null,
