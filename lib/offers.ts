@@ -151,18 +151,26 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
   }
 }
 
-/** Contas com campanha ativa agora e as ofertas de cada uma. */
-export async function liveAccounts(dashboardId: string): Promise<Record<string, { campaigns: number; offers: string[] }>> {
+export type LiveAccount = { campaigns: number; offers: string[]; groups: { offer: string | null; campaigns: { id: string; name: string }[] }[] }
+
+/** Contas com campanha ativa agora e as campanhas de cada oferta. Sem oferta fica por ultimo. */
+export async function liveAccounts(dashboardId: string): Promise<Record<string, LiveAccount>> {
   const [resolver, live] = await Promise.all([
     offerResolver(dashboardId),
-    db.execute({ sql: `SELECT object_id, account_id FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign' AND effective_status = 'ACTIVE'`, args: [dashboardId] }),
+    db.execute({ sql: `SELECT object_id, account_id, name FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign' AND effective_status = 'ACTIVE' ORDER BY name`, args: [dashboardId] }),
   ])
-  const out: Record<string, { campaigns: number; offers: string[] }> = {}
+  const out: Record<string, LiveAccount> = {}
   for (const c of live.rows as any[]) {
-    const row = (out[String(c.account_id)] ??= { campaigns: 0, offers: [] })
+    const row = (out[String(c.account_id)] ??= { campaigns: 0, offers: [], groups: [] })
     row.campaigns++
-    const name = resolver.ofCampaign(String(c.object_id))
-    if (name && !row.offers.includes(name)) row.offers.push(name)
+    const offer = resolver.ofCampaign(String(c.object_id)) ?? null
+    let group = row.groups.find((g) => g.offer === offer)
+    if (!group) row.groups.push((group = { offer, campaigns: [] }))
+    group.campaigns.push({ id: String(c.object_id), name: String(c.name) })
+  }
+  for (const row of Object.values(out)) {
+    row.groups.sort((a, b) => Number(!a.offer) - Number(!b.offer) || b.campaigns.length - a.campaigns.length)
+    row.offers = row.groups.flatMap((g) => (g.offer ? [g.offer] : []))
   }
   return out
 }
