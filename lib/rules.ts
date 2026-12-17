@@ -100,6 +100,7 @@ export async function evaluateRule(dashboardId: string, offerId: string, c: Rule
   const currencies = new Map((enabledAccounts.rows as any[]).map((r) => [String(r.account_id), String(r.currency || currency)]))
   const readsSales = c.conditions.some((x) => x.metric !== 'spend')
   const lost = c.guard && isCut(c.action) && readsSales ? await unidentified(dashboardId, c.level, range, resolver.ofOrder) : null
+  const chosen = c.campaigns?.length ? new Set(c.campaigns.map((x) => x.id)) : null
   const rates = new Map<string, number>()
 
   const out: Verdict[] = []
@@ -107,6 +108,7 @@ export async function evaluateRule(dashboardId: string, offerId: string, c: Rule
     const id = String(o.object_id), accountId = String(o.account_id)
     if (!currencies.has(accountId) || (accounts && !accounts.has(accountId))) continue
     if (c.action === 'activate' ? !(byRule.has(id) && o.status === 'PAUSED') : o.effective_status !== 'ACTIVE') continue
+    if (chosen && !chosen.has(c.level === 'campaign' ? id : String(o.campaign_id))) continue
     if (c.nameFilter && !same(String(o.name)).includes(same(c.nameFilter))) continue
     const own = resolver.ofCampaign(c.level === 'campaign' ? id : o.campaign_id) ?? null
     if (only && !(own && only.has(own))) continue
@@ -157,9 +159,9 @@ export async function runRule(rule: Rule): Promise<{ acted: number; failed: numb
   const { ready, failed: offline } = await freshAccounts(dashboardId)
   const list = await evaluateRule(dashboardId, rule.offerId, c, rule.id, rule.live, ready)
   const log = (v: Verdict, result: string, detail: string) => db.execute({
-    sql: `INSERT INTO rule_runs (rule_id, dashboard_id, offer_id, object_id, object_name, action, result, detail, created_at)
-          SELECT ?,?,?,?,?,?,?,?,? WHERE ? NOT IN ('skipped', 'failed') OR NOT EXISTS (SELECT 1 FROM rule_runs WHERE rule_id = ? AND object_id = ? AND result = ? AND detail = ? AND created_at >= ?)`,
-    args: [rule.id, dashboardId, rule.offerId, v.id, v.name, c.action, result, detail, new Date().toISOString(), result, rule.id, v.id, result, detail, startOfDay],
+    sql: `INSERT INTO rule_runs (rule_id, rule_name, dashboard_id, offer_id, object_id, object_name, action, result, detail, created_at)
+          SELECT ?,?,?,?,?,?,?,?,?,? WHERE ? NOT IN ('skipped', 'failed') OR NOT EXISTS (SELECT 1 FROM rule_runs WHERE rule_id = ? AND object_id = ? AND result = ? AND detail = ? AND created_at >= ?)`,
+    args: [rule.id, rule.name, dashboardId, rule.offerId, v.id, v.name, c.action, result, detail, new Date().toISOString(), result, rule.id, v.id, result, detail, startOfDay],
   })
   const why = (v: Verdict) => `${changesAmount(c.action) ? `${v.detail}. ` : ''}Gasto ${(v.values.spend / 100).toLocaleString('pt-BR', { style: 'currency', currency })}, ${v.values.sales} ${v.values.sales === 1 ? 'venda' : 'vendas'}.`
 

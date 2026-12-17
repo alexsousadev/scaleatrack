@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from 'react'
 import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
 import { Empty, Loading, Modal, Switch, usePanel } from '../../components/ui'
-import { ACTIONS, actionText, conditionsText, LEVELS, PERIODS, ruleSentence, whenText, type Action } from '@/lib/rule-config'
+import { actionText, conditionsText, LEVELS, PERIODS, ruleSentence, whenText } from '@/lib/rule-config'
 import RuleForm, { Preview, usePreview } from './form'
+import History from './history'
 import type { Offer, Rule } from './types'
 
 const ago = (iso: string) => {
@@ -17,6 +18,7 @@ export default function RulesPage() {
   const { dashboardId, currency } = usePanel()
   const [data, setData] = useState<{ rules: Rule[]; offers: Offer[] } | null>(null)
   const [error, setError] = useState('')
+  const [tab, setTab] = useState<'rules' | 'history'>('rules')
   const [filters, setFilters] = useState({ offer: '', level: '', status: '' })
   const [form, setForm] = useState<Partial<Rule> | null>(null)
   const [dialog, setDialog] = useState<{ kind: 'live' | 'delete' | 'history'; rule: Rule } | null>(null)
@@ -51,6 +53,11 @@ export default function RulesPage() {
 
   return (
     <div className="space-y-4">
+      <div role="tablist" aria-label="Regras" className="segmented">
+        <button type="button" role="tab" aria-selected={tab === 'rules'} onClick={() => setTab('rules')} className="segment">Regras</button>
+        <button type="button" role="tab" aria-selected={tab === 'history'} onClick={() => setTab('history')} className="segment">Histórico</button>
+      </div>
+      {tab === 'history' ? <div className="card p-4 md:p-5"><History empty="Nenhuma regra agiu ou simulou ainda. Cada ação aparece aqui com a data e o lugar." /></div> : <>
       <div className="flex flex-wrap items-center gap-2">
         {filter('offer', 'Oferta', 'w-full min-w-0 sm:w-72', [['', 'Todas as ofertas'], ...data.offers.map((o) => [o.id, o.name] as [string, string])])}
         {filter('level', 'Nível', 'min-w-0 flex-1 sm:flex-none', [['', 'Níveis'], ...Object.entries(LEVELS)])}
@@ -77,7 +84,7 @@ export default function RulesPage() {
                     <div className="truncate text-xs text-muted" title={r.offerNames.length > 1 ? r.offerNames.join(', ') : undefined}>{!r.offerId ? 'Todas as ofertas' : r.offerNames.length > 1 ? `${r.offerNames.length} ofertas: ${r.offerNames.join(', ')}` : r.offerNames[0]}{r.removed > 0 && <span className="text-warn">{r.offerNames.length ? ' · ' : ''}{r.removed === 1 ? 'Oferta removida' : `${r.removed} ofertas removidas`}</span>}</div>
                     <div className="mt-1 text-xs text-muted">{r.enabled ? r.lastRunAt ? <>Conferida {ago(r.lastRunAt)}: <span className="text-fg">{r.lastResult ?? 'em andamento'}</span></> : c.when === 'daily' ? `Confere às ${c.hour}h` : 'Confere em instantes' : 'Desligada'}</div>
                   </div>
-                  <div className="col-span-3 min-w-0 lg:col-span-1 lg:col-start-3"><div>{LEVELS[c.level]} {c.action === 'activate' ? 'que uma regra pausou' : 'no ar'}</div><div className="truncate text-xs text-muted">{c.nameFilter ? `Nome contém "${c.nameFilter}"` : 'Todos os nomes'}</div></div>
+                  <div className="col-span-3 min-w-0 lg:col-span-1 lg:col-start-3"><div>{LEVELS[c.level]} {c.action === 'activate' ? 'que uma regra pausou' : 'no ar'}</div><div className="truncate text-xs text-muted" title={c.campaigns?.map((x) => x.name).join(', ') || undefined}>{[c.campaigns?.length ? `Só em ${c.campaigns.map((x) => x.name).join(', ')}` : '', c.nameFilter ? `Nome contém "${c.nameFilter}"` : ''].filter(Boolean).join(' · ') || 'Todas as campanhas'}</div></div>
                   <div className="col-span-3 min-w-0 lg:col-span-1"><div>{actionText(c, currency)}</div><div className="text-xs text-muted">Se {conditionsText(c, currency)}</div></div>
                   <div className="col-span-3 min-w-0 lg:col-span-1"><div>{whenText(c)}</div><div className="text-xs text-muted">Período: {PERIODS[c.period].toLowerCase()} · até {c.maxPerDay}x por dia</div></div>
                   <div className="col-start-3 row-start-1 lg:col-start-6">
@@ -94,9 +101,15 @@ export default function RulesPage() {
         </div>
       )}
 
+      </>}
+
       {form && <RuleForm rule={form} offers={data.offers} onClose={() => setForm(null)} onSaved={() => { setForm(null); load() }} />}
       {dialog?.kind === 'live' && <GoLive rule={dialog.rule} onClose={() => setDialog(null)} onConfirm={async () => { if (await change('PATCH', { id: dialog.rule.id, live: true })) setDialog(null) }} />}
-      {dialog?.kind === 'history' && <History rule={dialog.rule} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'history' && (
+        <Modal wide title={`Histórico de ${dialog.rule.name}`} onClose={() => setDialog(null)}>
+          <History ruleId={dialog.rule.id} empty={dialog.rule.lastResult ? `Nada ainda. Última conferência: ${dialog.rule.lastResult.toLowerCase()}.` : 'Ela ainda não conferiu.'} />
+        </Modal>
+      )}
       {dialog?.kind === 'delete' && (
         <Modal title="Excluir regra" onClose={() => setDialog(null)} footer={<><button onClick={() => setDialog(null)} className="btn">Cancelar</button><button onClick={async () => { await change('DELETE', { id: dialog.rule.id }); setDialog(null) }} className="btn btn-danger">Excluir</button></>}>
           <p className="text-sm">A regra <b>{dialog.rule.name}</b> para de conferir. O que ela já mudou na Meta continua como está.</p>
@@ -139,30 +152,6 @@ function GoLive({ rule, onClose, onConfirm }: { rule: Rule; onClose: () => void;
       <p className="text-sm">{ruleSentence(rule.config, currency, rule.offerNames)}</p>
       <p className="text-sm text-muted">A partir daqui ela muda suas campanhas sozinha e avisa a cada mudança. {rule.config.when === 'interval' && 'A primeira conferência sai em instantes.'}</p>
       <Preview {...preview} currency={currency} />
-    </Modal>
-  )
-}
-
-const RESULTS: Record<string, [string, string]> = { done: ['Feito', 'bg-good/15 text-good'], simulated: ['Simulado', 'bg-brand/15 text-brand'], skipped: ['Sem mexer', 'bg-panel-2 text-muted'], failed: ['Falhou', 'bg-bad/15 text-bad'] }
-
-function History({ rule, onClose }: { rule: Rule; onClose: () => void }) {
-  const [runs, setRuns] = useState<any[] | null>(null)
-  const [error, setError] = useState('')
-  useEffect(() => {
-    fetch(`/api/rules/runs?dashboardId=${rule.dashboardId}&id=${rule.id}`).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); setRuns(j.runs) }).catch(() => setError('Não foi possível carregar o histórico.'))
-  }, [rule.id])
-  return (
-    <Modal wide title={`Histórico de ${rule.name}`} description="O que a regra fez, simulou ou deixou como estava. As 100 últimas." onClose={onClose}>
-      {error ? <p role="alert" className="text-sm text-bad">{error}</p> : !runs ? <p className="text-sm text-muted">Carregando...</p> : !runs.length ? <p className="text-sm text-muted">Nada ainda. {rule.lastResult ? `Última conferência: ${rule.lastResult.toLowerCase()}.` : 'Ela ainda não conferiu.'}</p> : (
-        <ul className="-my-3 divide-y divide-line/60 text-sm">
-          {runs.map((r) => (
-            <li key={r.id} className="py-3">
-              <div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate font-medium" title={r.object_name}>{r.object_name}</span><span className={`tag ${RESULTS[r.result]?.[1]}`}>{RESULTS[r.result]?.[0]}</span></div>
-              <div className="text-xs text-muted">{new Date(r.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {ACTIONS[r.action as Action]} · {r.detail}</div>
-            </li>
-          ))}
-        </ul>
-      )}
     </Modal>
   )
 }

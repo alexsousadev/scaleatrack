@@ -1,11 +1,11 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from '../../components/icons'
 import { Field, Modal, money, num, usePanel } from '../../components/ui'
 import { ACTIONS, changesAmount, cleanRule, FREQUENCIES, groupsOf, isCut, LEVELS, levelsFor, LIMITS, METRICS, OPS, PERIODS, ruleSentence, type Action, type Level, type Metric } from '@/lib/rule-config'
-import OfferPicker from './offers'
-import type { Offer, Rule, Verdict } from './types'
+import Picker from './picker'
+import type { Campaign, Offer, Rule, Verdict } from './types'
 
 type Draft = { key: number; metric: Metric; op: keyof typeof OPS; text: string; or?: boolean }
 const isMoney = (m: Metric) => m === 'spend' || m === 'cpa'
@@ -72,6 +72,19 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
   const [name, setName] = useState(rule.name ?? '')
   const [picked, setPicked] = useState<string[] | null>(rule.config ? (rule.offerId && !rule.offerIds?.length ? null : rule.offerIds ?? []) : null)
   const offerId = picked?.join(',') ?? null
+  const [campaigns, setCampaigns] = useState<Campaign[] | null>(null)
+  const [campaignError, setCampaignError] = useState(false)
+  const [only, setOnly] = useState<string[] | null>(c?.campaigns?.map((x) => x.id) ?? [])
+  useEffect(() => {
+    fetch(`/api/rules/campaigns?dashboardId=${dashboardId}`).then(async (r) => { if (!r.ok) throw new Error(); setCampaigns((await r.json()).campaigns) }).catch(() => setCampaignError(true))
+  }, [dashboardId])
+  // So as campanhas das ofertas marcadas. A ja escolhida que saiu da Meta continua visivel, para poder tirar.
+  const inOffers = (x: Campaign, ids: string[] | null) => !ids?.length || (x.offerId !== null && ids.includes(x.offerId))
+  const nameOf = new Map([...(c?.campaigns ?? []), ...(campaigns ?? [])].map((x) => [x.id, x.name]))
+  const choices = [
+    ...(campaigns ?? []).filter((x) => inOffers(x, picked) || only?.includes(x.id)).map((x) => ({ id: x.id, name: x.name, note: `${x.active ? 'No ar' : 'Desligada'} · ${x.account}` })),
+    ...(only ?? []).filter((id) => !campaigns?.some((x) => x.id === id)).map((id) => ({ id, name: nameOf.get(id) ?? id, note: campaigns ? 'Não está mais na Meta' : undefined })),
+  ]
   const [f, setF] = useState({
     level: (c?.level ?? 'campaign') as Level, nameFilter: c?.nameFilter ?? '', action: (c?.action ?? 'pause') as Action, percent: String(c?.percent || 20), limit: toText(c?.limitCents ?? 0),
     period: c?.period ?? 'today', when: c?.when ?? 'interval', everyMin: c?.everyMin ?? 60, hour: c?.hour ?? 9, maxPerDay: c?.maxPerDay ?? 1, guard: c?.guard ?? true,
@@ -84,9 +97,9 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
   const set = (patch: Partial<typeof f>) => { setF((x) => ({ ...x, ...patch })); preview.reset() }
   const edit = (id: number, patch: Partial<Draft>) => { setConditions((l) => l.map((x) => (x.key === id ? { ...x, ...patch } : x))); preview.reset() }
 
-  const draft = { ...f, percent: toNumber(f.percent), limitCents: Math.round((toNumber(f.limit) || 0) * 100), conditions: conditions.map((x) => ({ or: x.or, metric: x.metric, op: x.op, value: isMoney(x.metric) ? toNumber(x.text) * 100 : toNumber(x.text) })) }
+  const draft = { ...f, campaigns: (only ?? []).map((id) => ({ id, name: nameOf.get(id) ?? id })), percent: toNumber(f.percent), limitCents: Math.round((toNumber(f.limit) || 0) * 100), conditions: conditions.map((x) => ({ or: x.or, metric: x.metric, op: x.op, value: isMoney(x.metric) ? toNumber(x.text) * 100 : toNumber(x.text) })) }
   const clean = cleanRule(draft)
-  const ready = typeof clean !== 'string' && offerId !== null
+  const ready = typeof clean !== 'string' && offerId !== null && only !== null
   const up = f.action.endsWith('_up')
   const readsSales = conditions.some((x) => x.metric !== 'spend')
   const eager = isCut(f.action) && groupsOf(conditions).some((g) => g.every((x) => x.metric === 'sales')) && f.period === 'today'
@@ -103,6 +116,7 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
     e.preventDefault()
     if (!name.trim()) return setError('Dê um nome para a regra.')
     if (offerId === null) return setError('Escolha pelo menos uma oferta, ou todas.')
+    if (only === null) return setError('Escolha pelo menos uma campanha, ou todas.')
     if (typeof clean === 'string') return setError(clean)
     setBusy(true); setError('')
     const res = await fetch('/api/rules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, id: rule.id, name, offerId, config: draft }) }).catch(() => null)
@@ -118,7 +132,15 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
            footer={<><button type="button" onClick={onClose} className="btn">Cancelar</button><button form="rule-form" disabled={busy} className="btn btn-primary">{busy ? 'Salvando...' : rule.id ? 'Salvar regra' : 'Criar regra'}</button></>}>
       <form id="rule-form" onSubmit={save} className="space-y-5">
         <Field label="Nome"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Pausar sem venda" className="field w-full" /></Field>
-        <OfferPicker offers={offers} value={picked} onChange={(v) => { setPicked(v); preview.reset() }} />
+        <Picker label="Ofertas" items={offers} value={picked} all="Todas as ofertas" allNote="Inclui campanhas sem oferta e as que você criar depois" placeholder="Escolha uma ou mais ofertas" many="ofertas" search="Buscar oferta" empty="Nenhuma oferta cadastrada."
+          onChange={(v) => {
+            setPicked(v)
+            // Campanha de oferta desmarcada sai junto, senao a regra nunca a encontraria.
+            if (only?.length && campaigns) { const keep = only.filter((id) => { const x = campaigns.find((y) => y.id === id); return !x || inOffers(x, v) }); setOnly(keep.length ? keep : null) }
+            preview.reset()
+          }} />
+        <Picker label="Campanhas" items={choices} value={only} all="Todas as campanhas" allNote={picked?.length ? 'Das ofertas escolhidas, inclusive as que você criar depois' : 'Inclusive as que você criar depois'} placeholder="Escolha uma ou mais campanhas" many="campanhas" search="Buscar campanha"
+          empty={campaignError ? 'Não foi possível carregar as campanhas.' : campaigns ? 'Nenhuma campanha nestas ofertas.' : 'Carregando...'} onChange={(v) => { setOnly(v); preview.reset() }} />
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Ação" hint={f.action === 'activate' ? 'Só religa o que uma regra pausou. O que você desligou na mão pelo painel continua desligado.' : 'Vale só para o que está no ar.'}>
             <select value={f.action} onChange={(e) => { const action = e.target.value as Action, levels = levelsFor(action); set({ action, level: levels.includes(f.level) ? f.level : levels[0] }) }} className="field w-full">{options(ACTIONS)}</select>

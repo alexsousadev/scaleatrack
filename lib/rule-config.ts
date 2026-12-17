@@ -16,6 +16,8 @@ export type Metric = keyof typeof METRICS
 /** Dinheiro em centavos na moeda da operacao; ROAS e vendas como numero. `or`: comeca um grupo novo, ligado ao anterior por OU. */
 export type Condition = { metric: Metric; op: keyof typeof OPS; value: number; or?: boolean }
 export type RuleConfig = {
+  /** Vazio ou ausente: todas as campanhas. O nome e o da hora em que a regra foi salva. */
+  campaigns?: { id: string; name: string }[]
   level: Level; nameFilter: string; action: Action; percent: number; limitCents: number
   conditions: Condition[]; period: keyof typeof PERIODS
   when: 'interval' | 'daily'; everyMin: number; hour: number; maxPerDay: number; guard: boolean
@@ -54,9 +56,12 @@ export function cleanRule(input: any): RuleConfig | string {
     if (!(percent >= 1 && percent <= (action.endsWith('_up') ? 100 : 90))) return `A mudança deve ser entre 1% e ${action.endsWith('_up') ? 100 : 90}%.`
     if (action.endsWith('_up') && limitCents <= 0) return 'Informe até quanto pode subir. Sem esse teto, a regra aumentaria sem parar.'
   }
+  const campaigns = (Array.isArray(c.campaigns) ? c.campaigns : []).slice(0, 200).map((x: any) => ({ id: String(x?.id ?? ''), name: String(x?.name ?? '').slice(0, 200) }))
+  // Id estranho nao pode ser descartado: a lista ficaria vazia e a regra valeria para todas.
+  if (campaigns.some((x: { id: string }) => !/^\d+$/.test(x.id))) return 'Campanha inválida. Escolha de novo.'
   const hour = Math.floor(Number(c.hour))
   return {
-    level: c.level, action, conditions, period: c.period, percent: changesAmount(action) ? Math.round(percent) : 0, limitCents: changesAmount(action) ? Math.max(0, limitCents) : 0,
+    campaigns, level: c.level, action, conditions, period: c.period, percent: changesAmount(action) ? Math.round(percent) : 0, limitCents: changesAmount(action) ? Math.max(0, limitCents) : 0,
     nameFilter: String(c.nameFilter ?? '').trim().slice(0, 100), when: c.when === 'daily' ? 'daily' : 'interval',
     everyMin: Object.hasOwn(FREQUENCIES, String(c.everyMin)) ? Number(c.everyMin) : 60, hour: hour >= 0 && hour <= 23 ? hour : 9,
     maxPerDay: LIMITS.includes(Number(c.maxPerDay)) ? Number(c.maxPerDay) : 1, guard: c.guard !== false,
@@ -108,5 +113,6 @@ export const actionText = (c: RuleConfig, currency: string) => {
   return `${ACTIONS[c.action].replace(' (bid cap)', '')} em ${c.percent}%${limit}`
 }
 export const whenText = (c: RuleConfig) => (c.when === 'daily' ? `Todo dia às ${c.hour}h` : FREQUENCIES[c.everyMin])
+const joinNames = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} e ${list[list.length - 1]}` : list[0])
 export const ruleSentence = (c: RuleConfig, currency: string, offers: string[]) =>
-  `${whenText(c)}, ${actionText(c, currency).replace(/^./, (x) => x.toLowerCase())}${changesAmount(c.action) ? ` (${LEVELS[c.level].toLowerCase()})` : ''} ${c.action === 'activate' ? 'que uma regra pausou' : 'que estão no ar'}${offers.length ? ` em ${offers.length > 1 ? `${offers.slice(0, -1).join(', ')} e ${offers[offers.length - 1]}` : offers[0]}` : ' em todas as ofertas'}${c.nameFilter ? ` com "${c.nameFilter}" no nome` : ''} se ${conditionsText(c, currency)}, contando ${PERIODS[c.period].toLowerCase()}. No máximo ${c.maxPerDay}x por dia em cada item.`
+  `${whenText(c)}, ${actionText(c, currency).replace(/^./, (x) => x.toLowerCase())}${changesAmount(c.action) ? ` (${LEVELS[c.level].toLowerCase()})` : ''} ${c.action === 'activate' ? 'que uma regra pausou' : 'que estão no ar'}${c.campaigns?.length ? ` ${c.level === 'campaign' ? '(só' : 'só em'} ${joinNames(c.campaigns.map((x) => x.name))}${c.level === 'campaign' ? ')' : ''}` : offers.length ? ` em ${joinNames(offers)}` : ' em todas as ofertas'}${c.nameFilter ? ` com "${c.nameFilter}" no nome` : ''} se ${conditionsText(c, currency)}, contando ${PERIODS[c.period].toLowerCase()}. No máximo ${c.maxPerDay}x por dia em cada item.`

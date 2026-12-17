@@ -33,6 +33,14 @@ test('Groups joined by OR need only one of them to hold', () => {
   assert.match(ruleSentence(c, 'BRL', ['A', 'B', 'C']), /em A, B e C se \(gasto ≥ R\$\s15,00 e vendas = 0\) ou ROAS < 1,5/)
 })
 
+test('A rule can be limited to some campaigns and never widens by mistake', () => {
+  const c = cleanRule({ ...base, campaigns: [{ id: '120', name: 'CT3' }, { id: '121', name: 'CT4' }] })
+  assert.deepEqual(c.campaigns.map((x) => x.id), ['120', '121'])
+  assert.match(ruleSentence(c, 'BRL', ['A']), /\(só CT3 e CT4\) se/)
+  assert.match(cleanRule({ ...base, campaigns: [{ id: '' }] }), /Campanha inválida/)
+  assert.deepEqual(cleanRule(base).campaigns, [])
+})
+
 test('Budgets move by the percentage and stop at the limit', () => {
   assert.equal(nextAmount(1000, 20, true, 5000), 1200)
   assert.equal(nextAmount(1000, 20, true, 1100), 1100)

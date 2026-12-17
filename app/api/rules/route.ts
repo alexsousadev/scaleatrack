@@ -56,6 +56,7 @@ export async function DELETE(req: NextRequest) {
   try {
     const { dashboardId, id } = await req.json()
     await initDb()
+    await db.execute({ sql: `UPDATE rule_runs SET rule_name = (SELECT name FROM rules WHERE id = ?1) WHERE rule_id = ?1 AND rule_name IS NULL AND dashboard_id = ?2`, args: [String(id), String(dashboardId)] })
     // O historico fica: e por ele que outra regra sabe o que pode reativar.
     await db.execute({ sql: `DELETE FROM rules WHERE id = ? AND dashboard_id = ?`, args: [String(id), String(dashboardId)] })
     return NextResponse.json({ ok: true })
