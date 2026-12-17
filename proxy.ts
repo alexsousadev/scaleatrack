@@ -9,6 +9,7 @@ function isPublicPath(pathname: string) {
   if (pathname.startsWith('/api/pixel-config')) return true
   if (pathname.startsWith('/api/webhooks/')) return true
   if (pathname.startsWith('/api/cron/')) return true
+  if (pathname === '/api/recovery/unsubscribe') return true
   return false
 }
 

@@ -1,0 +1,218 @@
+import { db, initDb } from './db'
+import { listOffers, offerOfProduct, type Offer } from './offer-config'
+import {
+  buildEmail, canSendNow, cleanRecovery, dueStep, langOf, MAX_AGE_HOURS, optoutToken, paymentInfo, validOptout,
+  type RecoverySettings,
+} from './recovery-plan'
+
+/* Recuperacao de vendas pendentes por e-mail (Resend) e e-mail de acesso depois da compra. */
+
+const ACCESS_STEP = 4
+const MAX_SENDS_PER_RUN = 60
+
+export async function getRecovery(): Promise<RecoverySettings> {
+  await initDb()
+  const r = await db.execute(`SELECT value FROM settings WHERE key = 'recovery'`)
+  try { return cleanRecovery(JSON.parse(String((r.rows[0] as any)?.value || '{}'))) } catch { return cleanRecovery({}) }
+}
+
+export async function saveRecovery(input: unknown) {
+  const settings = cleanRecovery(input, await getRecovery())
+  await db.execute({
+    sql: `INSERT INTO settings (key, value) VALUES ('recovery', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    args: [JSON.stringify(settings)],
+  })
+  return settings
+}
+
+const secret = () => process.env.RECOVERY_SECRET || process.env.CRON_SECRET || process.env.PANEL_PASSWORD || ''
+const baseUrl = (origin: string) => (process.env.APP_URL || origin).replace(/\/$/, '')
+export const optoutUrl = (origin: string, address: string) =>
+  `${baseUrl(origin)}/api/recovery/unsubscribe?e=${encodeURIComponent(address)}&t=${optoutToken(address, secret())}`
+
+export async function optOut(address: string, token: string) {
+  if (!secret() || !validOptout(address, token, secret())) return false
+  await initDb()
+  await db.execute({ sql: `INSERT INTO email_optouts (email) VALUES (?) ON CONFLICT (email) DO NOTHING`, args: [address.trim().toLowerCase()] })
+  return true
+}
+
+export const emailReady = (s: RecoverySettings) => !!process.env.RESEND_API_KEY && !!s.fromEmail
+
+async function sendEmail(s: RecoverySettings, to: string, key: string, mail: { subject: string; html: string; text: string }, unsubscribe: string) {
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json',
+      // A Resend descarta um segundo envio com a mesma chave: tentar de novo nunca duplica o e-mail.
+      'Idempotency-Key': key,
+    },
+    body: JSON.stringify({
+      from: s.fromName ? `${s.fromName} <${s.fromEmail}>` : s.fromEmail,
+      to: [to],
+      reply_to: s.replyTo || undefined,
+      subject: mail.subject,
+      html: mail.html,
+      text: mail.text,
+      headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+    }),
+  })
+  const j: any = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(`Resend ${res.status}: ${j?.message || j?.name || 'erro'}`)
+  return String(j?.id || '')
+}
+
+/** Reserva o passo antes de mandar: duas execucoes ao mesmo tempo nao mandam o mesmo e-mail. */
+async function sendOnce(o: any, step: number, s: RecoverySettings, mail: { subject: string; html: string; text: string }, unsubscribe: string) {
+  const reserved = await db.execute({
+    sql: `INSERT INTO recovery_emails (order_id, step, dashboard_id, email) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    args: [o.id, step, o.dashboard_id, o.email],
+  })
+  if (!reserved.rowsAffected) return false
+  try {
+    const id = await sendEmail(s, o.email, `${o.id}-${step}`, mail, unsubscribe)
+    await db.execute({ sql: `UPDATE recovery_emails SET status = 'sent', provider_id = ? WHERE order_id = ? AND step = ?`, args: [id, o.id, step] })
+    return true
+  } catch (e) {
+    // Falhou: libera o passo para a proxima rodada tentar de novo.
+    await db.execute({ sql: `DELETE FROM recovery_emails WHERE order_id = ? AND step = ? AND status = 'sending'`, args: [o.id, step] })
+    throw e
+  }
+}
+
+const ORDER_FIELDS = `o.id, o.dashboard_id, o.payment_method, o.customer_name, lower(trim(o.customer_email)) AS email, o.customer_country,
+  o.currency, o.created_at, o.raw,
+  (SELECT group_concat(step) FROM recovery_emails r WHERE r.order_id = o.id) AS sent,
+  (SELECT product_name FROM order_items i WHERE i.order_id = o.id ORDER BY i.is_bump LIMIT 1) AS product`
+
+const offerCache = () => {
+  const cache = new Map<string, Promise<Offer[]>>()
+  return (dashboardId: string) => { if (!cache.has(dashboardId)) cache.set(dashboardId, listOffers(dashboardId)); return cache.get(dashboardId)! }
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+export type RecoveryRun = { reminders: number; access: number; skipped: Record<string, number>; errors: string[] }
+
+/** Uma rodada: chamada pelo agendador a cada ~15 min. */
+export async function runRecovery(origin: string, now = new Date()): Promise<RecoveryRun> {
+  const out: RecoveryRun = { reminders: 0, access: 0, skipped: {}, errors: [] }
+  const skip = (why: string) => { out.skipped[why] = (out.skipped[why] ?? 0) + 1 }
+  const s = await getRecovery()
+  if (!s.enabled || !s.startedAt) return { ...out, skipped: { desligada: 1 } }
+  if (!emailReady(s)) return { ...out, errors: ['Configure RESEND_API_KEY e o e-mail de envio.'] }
+
+  const offersOf = offerCache()
+  const since = new Date(Math.max(Date.parse(s.startedAt), now.getTime() - MAX_AGE_HOURS * 3600e3)).toISOString()
+  let sends = 0
+
+  // Pedidos pendentes criados depois que a recuperacao foi ligada.
+  const pending = await db.execute({
+    sql: `SELECT ${ORDER_FIELDS} FROM orders o
+          WHERE o.status = 'waiting_payment' AND o.parent_id IS NULL AND o.created_at >= ? AND o.created_at >= ?
+            AND o.customer_email LIKE '%@%'
+            AND lower(trim(o.customer_email)) NOT IN (SELECT email FROM email_optouts)
+          ORDER BY o.created_at LIMIT 500`,
+    args: [s.startedAt, since],
+  })
+
+  for (const o of pending.rows as any[]) {
+    if (sends >= MAX_SENDS_PER_RUN) break
+    const offer = offerOfProduct(await offersOf(o.dashboard_id), o.product)
+    const cfg = offer ? s.offers[offer.id] : undefined
+    if (cfg && !cfg.enabled) { skip('oferta desligada'); continue }
+    const sent = String(o.sent || '').split(',').filter(Boolean).map(Number)
+    const step = dueStep(o.created_at, now, sent, s.delays, !!cfg?.discountUrl)
+    if (!step) continue
+    if (!canSendNow(o.customer_country, now)) { skip('fora do horario'); continue }
+
+    // Ja comprou (por este ou outro pedido) ou gerou um pedido mais novo: so o mais recente recebe lembrete.
+    const other = await db.execute({
+      sql: `SELECT 1 FROM orders x WHERE x.dashboard_id = ? AND lower(trim(x.customer_email)) = ? AND x.id <> ?
+              AND ((x.status = 'paid' AND x.created_at >= ?) OR (x.status = 'waiting_payment' AND x.created_at > ?)) LIMIT 1`,
+      args: [o.dashboard_id, o.email, o.id, new Date(Date.parse(o.created_at) - 86400e3).toISOString(), o.created_at],
+    })
+    if (other.rows.length) { skip('ja comprou ou pedido mais novo'); continue }
+
+    const pay = paymentInfo(o.raw)
+    const checkout = offer?.checkoutLinks.find((l) => /^https?:\/\//i.test(l)) || ''
+    // Pix costuma expirar rapido: so o 1o e-mail usa o link do pagamento gerado; os outros mandam ao checkout.
+    const link = step === 3 ? cfg!.discountUrl
+      : step === 1 || o.payment_method === 'boleto' ? pay.paymentUrl || checkout
+        : checkout || pay.paymentUrl || ''
+    if (!link) { skip('sem link de pagamento'); continue }
+
+    const unsubscribe = optoutUrl(origin, o.email)
+    const mail = buildEmail({
+      step: step as 1 | 2 | 3, lang: langOf(o.customer_country, o.currency), name: o.customer_name, product: o.product || offer?.name || 'seu produto',
+      method: o.payment_method, link, pixCode: pay.pixCode, barcode: o.payment_method === 'boleto' ? pay.barcode : null,
+      discountLabel: cfg?.discountLabel, discountHours: s.discountHours, optoutUrl: unsubscribe, sender: s.fromName,
+    })
+    try {
+      if (await sendOnce(o, step, s, mail, unsubscribe)) { out.reminders++; sends++; await wait(600) }
+    } catch (e: any) { out.errors.push(String(e?.message || e)); if (out.errors.length > 5) break }
+  }
+
+  if (s.accessEmail) {
+    const r = await sendAccessEmails(origin, s, now, MAX_SENDS_PER_RUN - sends, offersOf)
+    out.access += r.sent
+    out.errors.push(...r.errors)
+  }
+  return out
+}
+
+/** E-mail proprio com o link do produto logo depois da compra: menos reembolso de quem nao achou o acesso. */
+export async function sendAccessEmails(origin: string, s?: RecoverySettings, now = new Date(), limit = 20, offersOf = offerCache(), orderId?: string) {
+  const out = { sent: 0, errors: [] as string[] }
+  s ??= await getRecovery()
+  if (!s.enabled || !s.accessEmail || !s.startedAt || !emailReady(s) || limit <= 0) return out
+  const since = new Date(Math.max(Date.parse(s.startedAt), now.getTime() - 2 * 86400e3)).toISOString()
+  const paid = await db.execute({
+    sql: `SELECT ${ORDER_FIELDS} FROM orders o
+          WHERE o.status = 'paid' AND o.parent_id IS NULL AND o.created_at >= ? AND COALESCE(o.approved_at, o.created_at) >= ?
+            ${orderId ? 'AND o.id = ?' : ''}
+            AND o.customer_email LIKE '%@%'
+            AND NOT EXISTS (SELECT 1 FROM recovery_emails r WHERE r.order_id = o.id AND r.step = ${ACCESS_STEP})
+          ORDER BY o.created_at LIMIT ?`,
+    args: orderId ? [s.startedAt, since, orderId, limit] : [s.startedAt, since, limit],
+  })
+  for (const o of paid.rows as any[]) {
+    const offer = offerOfProduct(await offersOf(o.dashboard_id), o.product)
+    const cfg = offer ? s.offers[offer.id] : undefined
+    if (!cfg?.enabled || !cfg.accessUrl) continue
+    const unsubscribe = optoutUrl(origin, o.email)
+    const mail = buildEmail({
+      step: 'access', lang: langOf(o.customer_country, o.currency), name: o.customer_name, product: o.product || offer!.name,
+      method: o.payment_method, link: cfg.accessUrl, optoutUrl: unsubscribe, sender: s.fromName,
+    })
+    try {
+      if (await sendOnce(o, ACCESS_STEP, s, mail, unsubscribe)) { out.sent++; await wait(600) }
+    } catch (e: any) { out.errors.push(String(e?.message || e)); if (out.errors.length > 5) break }
+  }
+  return out
+}
+
+/** Quantos lembretes sairam e quantos desses pedidos acabaram pagos, pelo ultimo lembrete antes do pagamento. */
+export async function recoveryStats(dashboardId: string, days = 30) {
+  await initDb()
+  const since = new Date(Date.now() - days * 86400e3).toISOString()
+  const r = await db.execute({
+    sql: `SELECT step, COUNT(*) AS sent, SUM(paid) AS recovered, SUM(CASE WHEN paid = 1 THEN gross_cents ELSE 0 END) AS amount_cents
+          FROM (SELECT MAX(r.step) AS step, o.status = 'paid' AS paid, o.gross_cents
+                FROM recovery_emails r JOIN orders o ON o.id = r.order_id
+                WHERE r.dashboard_id = ? AND r.status = 'sent' AND r.step <= 3 AND r.created_at >= ?
+                GROUP BY r.order_id)
+          GROUP BY step ORDER BY step`,
+    args: [dashboardId, since],
+  })
+  const access = await db.execute({
+    sql: `SELECT COUNT(*) AS n FROM recovery_emails WHERE dashboard_id = ? AND status = 'sent' AND step = ${ACCESS_STEP} AND created_at >= ?`,
+    args: [dashboardId, since],
+  })
+  return {
+    days,
+    steps: (r.rows as any[]).map((x) => ({ step: Number(x.step), sent: Number(x.sent), recovered: Number(x.recovered || 0), amountCents: Number(x.amount_cents || 0) })),
+    access: Number((access.rows[0] as any)?.n || 0),
+  }
+}

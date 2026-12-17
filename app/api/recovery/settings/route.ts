@@ -1,0 +1,29 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { emailReady, getRecovery, recoveryStats, saveRecovery } from '@/lib/recovery'
+import { errorResponse } from '@/lib/request'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+export async function GET(req: NextRequest) {
+  try {
+    const settings = await getRecovery()
+    const dashboardId = req.nextUrl.searchParams.get('dashboardId')
+    return NextResponse.json({
+      settings,
+      hasApiKey: !!process.env.RESEND_API_KEY,
+      ready: emailReady(settings),
+      stats: dashboardId ? await recoveryStats(dashboardId) : null,
+    })
+  } catch (e) {
+    return errorResponse(e)
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  try {
+    return NextResponse.json({ settings: await saveRecovery(await req.json()) })
+  } catch (e) {
+    return errorResponse(e)
+  }
+}
