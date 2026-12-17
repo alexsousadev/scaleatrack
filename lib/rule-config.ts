@@ -13,8 +13,8 @@ export const LIMITS = [1, 2, 3, 5, 10]
 export type Level = keyof typeof LEVELS
 export type Action = keyof typeof ACTIONS
 export type Metric = keyof typeof METRICS
-/** Dinheiro em centavos na moeda da operacao; ROAS e vendas como numero. */
-export type Condition = { metric: Metric; op: keyof typeof OPS; value: number }
+/** Dinheiro em centavos na moeda da operacao; ROAS e vendas como numero. `or`: comeca um grupo novo, ligado ao anterior por OU. */
+export type Condition = { metric: Metric; op: keyof typeof OPS; value: number; or?: boolean }
 export type RuleConfig = {
   level: Level; nameFilter: string; action: Action; percent: number; limitCents: number
   conditions: Condition[]; period: keyof typeof PERIODS
@@ -26,6 +26,12 @@ export const changesAmount = (a: Action) => a.startsWith('budget') || a.startsWi
 /** Niveis em que a Meta guarda cada coisa: anuncio nao tem orcamento, e o lance fica no conjunto. */
 export const levelsFor = (a: Action): Level[] => (a.startsWith('bid') ? ['adset'] : a.startsWith('budget') ? ['campaign', 'adset'] : ['campaign', 'adset', 'ad'])
 export const isCut = (a: Action) => a === 'pause' || a.endsWith('_down')
+/** Dentro do grupo vale E; entre os grupos, OU. */
+export function groupsOf<T extends { or?: boolean }>(list: T[]): T[][] {
+  const out: T[][] = []
+  for (const c of list) if (!out.length || c.or) out.push([c]); else out[out.length - 1].push(c)
+  return out
+}
 const isMoney = (m: Metric) => m === 'spend' || m === 'cpa'
 const has = (o: object, k: unknown) => typeof k === 'string' && Object.hasOwn(o, k)
 
@@ -41,7 +47,7 @@ export function cleanRule(input: any): RuleConfig | string {
     const value = x?.value === '' || x?.value == null ? NaN : Number(x.value)
     if (!has(METRICS, x?.metric) || !has(OPS, x?.op)) return 'Condição inválida.'
     if (!Number.isFinite(value) || value < 0) return `Preencha o valor de ${METRICS[x.metric as Metric]}.`
-    conditions.push({ metric: x.metric, op: x.op, value: isMoney(x.metric) ? Math.round(value) : value })
+    conditions.push({ metric: x.metric, op: x.op, value: isMoney(x.metric) ? Math.round(value) : value, ...(x.or === true && conditions.length ? { or: true } : {}) })
   }
   const percent = Number(c.percent), limitCents = Math.round(Number(c.limitCents) || 0)
   if (changesAmount(action)) {
@@ -60,10 +66,10 @@ export function cleanRule(input: any): RuleConfig | string {
 const OPERATORS: Record<keyof typeof OPS, (a: number, b: number) => boolean> = { lt: (a, b) => a < b, lte: (a, b) => a <= b, gt: (a, b) => a > b, gte: (a, b) => a >= b, eq: (a, b) => a === b }
 /** CPA sem venda e ROAS sem gasto nao existem: a condicao nao vale, em vez de virar zero. */
 export function matches(conditions: Condition[], v: Values): boolean {
-  return conditions.length > 0 && conditions.every((c) => {
+  return groupsOf(conditions).some((group) => group.every((c) => {
     const got = v[c.metric]
     return got != null && OPERATORS[c.op](c.metric === 'roas' ? Math.round(got * 100) / 100 : got, c.value)
-  })
+  }))
 }
 
 /** Novo orcamento ou lance, na mesma moeda do valor atual. Nulo: ja esta no limite. */
@@ -91,7 +97,10 @@ const cash = (cents: number, currency: string) => (cents / 100).toLocaleString('
 const plain = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 export const conditionText = (c: Condition, currency: string) =>
   `${METRICS[c.metric].replace(/^(Vendas|Gasto)$/, (m) => m.toLowerCase())} ${OPS[c.op]} ${isMoney(c.metric) ? cash(c.value, currency) : plain(c.value)}`
-export const conditionsText = (c: RuleConfig, currency: string) => c.conditions.map((x) => conditionText(x, currency)).join(' e ')
+export const conditionsText = (c: RuleConfig, currency: string) => {
+  const groups = groupsOf(c.conditions)
+  return groups.map((g) => { const t = g.map((x) => conditionText(x, currency)).join(' e '); return groups.length > 1 && g.length > 1 ? `(${t})` : t }).join(' ou ')
+}
 export const actionText = (c: RuleConfig, currency: string) => {
   const what = LEVELS[c.level].toLowerCase()
   if (!changesAmount(c.action)) return `${ACTIONS[c.action]} ${what}`
@@ -99,5 +108,5 @@ export const actionText = (c: RuleConfig, currency: string) => {
   return `${ACTIONS[c.action].replace(' (bid cap)', '')} em ${c.percent}%${limit}`
 }
 export const whenText = (c: RuleConfig) => (c.when === 'daily' ? `Todo dia às ${c.hour}h` : FREQUENCIES[c.everyMin])
-export const ruleSentence = (c: RuleConfig, currency: string, offer: string) =>
-  `${whenText(c)}, ${actionText(c, currency).replace(/^./, (x) => x.toLowerCase())}${changesAmount(c.action) ? ` (${LEVELS[c.level].toLowerCase()})` : ''} ${c.action === 'activate' ? 'que uma regra pausou' : 'que estão no ar'}${offer ? ` em ${offer}` : ' em todas as ofertas'}${c.nameFilter ? ` com "${c.nameFilter}" no nome` : ''} se ${conditionsText(c, currency)}, contando ${PERIODS[c.period].toLowerCase()}. No máximo ${c.maxPerDay}x por dia em cada item.`
+export const ruleSentence = (c: RuleConfig, currency: string, offers: string[]) =>
+  `${whenText(c)}, ${actionText(c, currency).replace(/^./, (x) => x.toLowerCase())}${changesAmount(c.action) ? ` (${LEVELS[c.level].toLowerCase()})` : ''} ${c.action === 'activate' ? 'que uma regra pausou' : 'que estão no ar'}${offers.length ? ` em ${offers.length > 1 ? `${offers.slice(0, -1).join(', ')} e ${offers[offers.length - 1]}` : offers[0]}` : ' em todas as ofertas'}${c.nameFilter ? ` com "${c.nameFilter}" no nome` : ''} se ${conditionsText(c, currency)}, contando ${PERIODS[c.period].toLowerCase()}. No máximo ${c.maxPerDay}x por dia em cada item.`

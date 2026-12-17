@@ -6,7 +6,7 @@ const base = { level: 'campaign', action: 'pause', period: 'today', conditions: 
 test('Invalid rules are refused and safe defaults are filled', () => {
   const ok = cleanRule(base)
   assert.equal(ok.guard, true)
-  assert.match(ruleSentence(ok, 'BRL', ''), /pausar campanhas que estão no ar em todas as ofertas se gasto ≥ R\$\s15,00 e vendas = 0/)
+  assert.match(ruleSentence(ok, 'BRL', []), /pausar campanhas que estão no ar em todas as ofertas se gasto ≥ R\$\s15,00 e vendas = 0/)
   assert.match(cleanRule({ ...base, conditions: [{ metric: 'sales', op: 'eq', value: '' }] }), /Preencha/)
   assert.match(cleanRule({ ...base, conditions: [] }), /condição/)
   assert.match(cleanRule({ ...base, action: 'bid_up', percent: 10, limitCents: 100 }), /conjunto/)
@@ -20,6 +20,17 @@ test('All conditions must hold and missing numbers never match', () => {
   assert.equal(matches(base.conditions, { sales: 1, spend: 9000, cpa: 9000, roas: 1 }), false)
   assert.equal(matches([{ metric: 'cpa', op: 'lt', value: 5000 }], { sales: 0, spend: 100, cpa: null, roas: null }), false)
   assert.equal(matches([], { sales: 0, spend: 0, cpa: null, roas: null }), false)
+})
+
+test('Groups joined by OR need only one of them to hold', () => {
+  const c = cleanRule({ ...base, conditions: [{ ...base.conditions[0], or: true }, base.conditions[1], { metric: 'roas', op: 'lt', value: 1.5, or: true }] })
+  assert.equal(c.conditions[0].or, undefined)
+  const on = (sales, spend, roas) => matches(c.conditions, { sales, spend, cpa: null, roas })
+  assert.equal(on(0, 1500, 0), true)
+  assert.equal(on(3, 9000, 1.2), true)
+  assert.equal(on(3, 9000, 2), false)
+  assert.equal(on(0, 100, null), false)
+  assert.match(ruleSentence(c, 'BRL', ['A', 'B', 'C']), /em A, B e C se \(gasto ≥ R\$\s15,00 e vendas = 0\) ou ROAS < 1,5/)
 })
 
 test('Budgets move by the percentage and stop at the limit', () => {

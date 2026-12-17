@@ -8,6 +8,9 @@ import { listOffers, offerIds } from './offer-config'
 import { offerResolver } from './offers'
 import { changesAmount, cleanRule, conditionsText, isCut, isDue, LEVELS, matches, nextAmount, periodDays, type RuleConfig, type Values } from './rule-config'
 
+/** offerId: ids separados por virgula; vazio = todas as ofertas. */
+export const ruleOffers = (offerId: string) => offerId.split(',').filter(Boolean)
+
 export type Rule = { id: string; dashboardId: string; offerId: string; name: string; config: RuleConfig; enabled: boolean; live: boolean; lastRunAt: string | null; lastResult: string | null; startedAt: string }
 export type Verdict = { id: string; name: string; accountId: string; offer: string | null; values: Values; outcome: 'act' | 'skip'; detail: string }
 
@@ -31,8 +34,10 @@ export async function saveRule(dashboardId: string, input: any): Promise<{ id: s
   if (typeof config === 'string') return { error: config }
   const name = String(input?.name ?? '').trim().slice(0, 80)
   if (!name) return { error: 'Dê um nome para a regra.' }
-  const offerId = String(input?.offerId ?? '')
-  if (offerId && !(await listOffers(dashboardId)).some((o) => offerIds(o).includes(offerId))) return { error: 'Escolha a oferta.' }
+  const asked = [...new Set(ruleOffers(String(input?.offerId ?? '')))].slice(0, 200)
+  const known = asked.length ? await listOffers(dashboardId) : []
+  if (!asked.every((id) => known.some((o) => offerIds(o).includes(id)))) return { error: 'Uma das ofertas não existe mais. Escolha de novo.' }
+  const offerId = asked.join(',')
   const now = new Date().toISOString()
   if (input?.id) {
     const r = await db.execute({
@@ -77,20 +82,21 @@ export async function evaluateRule(dashboardId: string, offerId: string, c: Rule
     offerResolver(dashboardId), listOffers(dashboardId), getAdObjects(dashboardId, c.level, range),
     db.execute({ sql: `SELECT object_id, name, status, effective_status, account_id, campaign_id, budget_cents, bid_amount_cents FROM ad_objects WHERE dashboard_id = ? AND platform = 'meta' AND level = ?`, args: [dashboardId, c.level] }),
     db.execute({ sql: `SELECT object_id, COUNT(*) AS total FROM rule_runs WHERE rule_id = ? AND result = ? AND created_at >= ? GROUP BY object_id`, args: [ruleId, live ? 'done' : 'simulated', buildRange(today, today, tz).fromUtc] }),
-    // So reativa o que a ultima acao de uma regra desta oferta deixou pausado.
+    // So reativa o que a ultima acao de uma regra deixou pausado.
     c.action === 'activate' ? db.execute({
-      sql: `SELECT object_id, action, offer_id FROM rule_runs r WHERE dashboard_id = ? AND result = 'done' AND released = 0 AND action IN ('pause', 'activate')
+      sql: `SELECT object_id, action FROM rule_runs r WHERE dashboard_id = ? AND result = 'done' AND released = 0 AND action IN ('pause', 'activate')
               AND id = (SELECT MAX(id) FROM rule_runs x WHERE x.dashboard_id = r.dashboard_id AND x.object_id = r.object_id AND x.result = 'done' AND x.action IN ('pause', 'activate'))`,
       args: [dashboardId],
     }) : null,
     db.execute({ sql: `SELECT account_id, currency FROM ad_accounts WHERE dashboard_id = ? AND enabled = 1 AND platform = 'meta'`, args: [dashboardId] }),
   ])
-  const offer = offerId ? offers.find((o) => offerIds(o).includes(offerId)) : null
-  if (offerId && !offer) throw new Error('A oferta desta regra foi removida. Edite a regra e escolha outra.')
+  const asked = ruleOffers(offerId)
+  const only = asked.length ? new Set(offers.filter((o) => offerIds(o).some((id) => asked.includes(id))).map((o) => o.name)) : null
+  if (only && !only.size) throw new Error('A oferta desta regra foi removida. Edite a regra e escolha outra.')
 
   const values = new Map(rows.map((r) => [r.id, { sales: r.approvedOrders, spend: r.spend, cpa: r.cpa, roas: r.roas } as Values]))
   const used = new Map((counts.rows as any[]).map((r) => [String(r.object_id), Number(r.total)]))
-  const byRule = new Set(((paused?.rows ?? []) as any[]).filter((r) => r.action === 'pause' && (!offer || !r.offer_id || offerIds(offer).includes(String(r.offer_id)))).map((r) => String(r.object_id)))
+  const byRule = new Set(((paused?.rows ?? []) as any[]).filter((r) => r.action === 'pause').map((r) => String(r.object_id)))
   const currencies = new Map((enabledAccounts.rows as any[]).map((r) => [String(r.account_id), String(r.currency || currency)]))
   const readsSales = c.conditions.some((x) => x.metric !== 'spend')
   const lost = c.guard && isCut(c.action) && readsSales ? await unidentified(dashboardId, c.level, range, resolver.ofOrder) : null
@@ -103,7 +109,7 @@ export async function evaluateRule(dashboardId: string, offerId: string, c: Rule
     if (c.action === 'activate' ? !(byRule.has(id) && o.status === 'PAUSED') : o.effective_status !== 'ACTIVE') continue
     if (c.nameFilter && !same(String(o.name)).includes(same(c.nameFilter))) continue
     const own = resolver.ofCampaign(c.level === 'campaign' ? id : o.campaign_id) ?? null
-    if (offer && own !== offer.name) continue
+    if (only && !(own && only.has(own))) continue
     const v = values.get(id) ?? { sales: 0, spend: 0, cpa: null, roas: null }
     if (!matches(c.conditions, v)) continue
 

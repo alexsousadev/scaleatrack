@@ -41,7 +41,7 @@ export default function RulesPage() {
   }
 
   if (!data) return error ? <p role="alert" className="card p-4 text-sm text-bad">{error}</p> : <Loading />
-  const shown = data.rules.filter((r) => (!filters.offer || r.offerId === filters.offer) && (!filters.level || r.config.level === filters.level)
+  const shown = data.rules.filter((r) => (!filters.offer || !r.offerId || r.offerIds.includes(filters.offer)) && (!filters.level || r.config.level === filters.level)
     && (!filters.status || (filters.status === 'off' ? !r.enabled : r.enabled && r.live === (filters.status === 'live'))))
   const filter = (key: keyof typeof filters, label: string, cls: string, options: [string, string][]) => (
     <select aria-label={label} value={filters[key]} onChange={(e) => setFilters({ ...filters, [key]: e.target.value })} className={`field ${cls}`}>
@@ -74,7 +74,7 @@ export default function RulesPage() {
                   <Switch checked={r.enabled} label={`${r.enabled ? 'Desligar' : 'Ligar'} regra ${r.name}`} onChange={(enabled) => { void change('PATCH', { id: r.id, enabled }) }} />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="break-words font-medium">{r.name}</span><span className={`tag ${r.live ? 'bg-good/15 text-good' : 'bg-panel-2 text-muted'}`}>{r.live ? 'Agindo na Meta' : 'Simulando'}</span></div>
-                    <div className={`truncate text-xs ${r.offerId && !r.offerName ? 'text-warn' : 'text-muted'}`}>{r.offerId ? r.offerName ?? 'Oferta removida' : 'Todas as ofertas'}</div>
+                    <div className="truncate text-xs text-muted" title={r.offerNames.length > 1 ? r.offerNames.join(', ') : undefined}>{!r.offerId ? 'Todas as ofertas' : r.offerNames.length > 1 ? `${r.offerNames.length} ofertas: ${r.offerNames.join(', ')}` : r.offerNames[0]}{r.removed > 0 && <span className="text-warn">{r.offerNames.length ? ' · ' : ''}{r.removed === 1 ? 'Oferta removida' : `${r.removed} ofertas removidas`}</span>}</div>
                     <div className="mt-1 text-xs text-muted">{r.enabled ? r.lastRunAt ? <>Conferida {ago(r.lastRunAt)}: <span className="text-fg">{r.lastResult ?? 'em andamento'}</span></> : c.when === 'daily' ? `Confere às ${c.hour}h` : 'Confere em instantes' : 'Desligada'}</div>
                   </div>
                   <div className="col-span-3 min-w-0 lg:col-span-1 lg:col-start-3"><div>{LEVELS[c.level]} {c.action === 'activate' ? 'que uma regra pausou' : 'no ar'}</div><div className="truncate text-xs text-muted">{c.nameFilter ? `Nome contém "${c.nameFilter}"` : 'Todos os nomes'}</div></div>
@@ -136,7 +136,7 @@ function GoLive({ rule, onClose, onConfirm }: { rule: Rule; onClose: () => void;
   useEffect(() => { void preview.run(rule.offerId, rule.config, rule.id) }, [])
   return (
     <Modal wide title="Agir de verdade na Meta" onClose={onClose} footer={<><button onClick={onClose} className="btn">Continuar simulando</button><button disabled={busy || preview.state === 'loading' || !!preview.error} onClick={async () => { setBusy(true); await onConfirm(); setBusy(false) }} className="btn btn-primary">{busy ? 'Ligando...' : 'Agir de verdade'}</button></>}>
-      <p className="text-sm">{ruleSentence(rule.config, currency, rule.offerName ?? '')}</p>
+      <p className="text-sm">{ruleSentence(rule.config, currency, rule.offerNames)}</p>
       <p className="text-sm text-muted">A partir daqui ela muda suas campanhas sozinha e avisa a cada mudança. {rule.config.when === 'interval' && 'A primeira conferência sai em instantes.'}</p>
       <Preview {...preview} currency={currency} />
     </Modal>

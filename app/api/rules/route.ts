@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { listOffers, offerIds } from '@/lib/offer-config'
 import { errorResponse } from '@/lib/request'
-import { listRules, saveRule } from '@/lib/rules'
+import { listRules, ruleOffers, saveRule } from '@/lib/rules'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -13,7 +13,10 @@ export async function GET(req: NextRequest) {
     const [rules, offers] = await Promise.all([listRules(dashboardId), listOffers(dashboardId)])
     return NextResponse.json({
       offers: offers.map((o) => ({ id: o.id, name: o.name })),
-      rules: rules.map((r) => { const offer = offers.find((o) => offerIds(o).includes(r.offerId)); return { ...r, offerId: offer?.id ?? r.offerId, offerName: offer?.name ?? null } }),
+      rules: rules.map((r) => {
+        const found = ruleOffers(r.offerId).map((id) => offers.find((o) => offerIds(o).includes(id)))
+        return { ...r, offerIds: [...new Set(found.flatMap((o) => (o ? [o.id] : [])))], offerNames: [...new Set(found.flatMap((o) => (o ? [o.name] : [])))], removed: found.filter((o) => !o).length }
+      }),
     })
   } catch (e) {
     return errorResponse(e)

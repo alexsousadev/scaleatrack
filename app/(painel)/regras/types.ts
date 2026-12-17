@@ -1,5 +1,5 @@
 import type { RuleConfig, Values } from '@/lib/rule-config'
 
 export type Offer = { id: string; name: string }
-export type Rule = { id: string; dashboardId: string; offerId: string; offerName: string | null; name: string; config: RuleConfig; enabled: boolean; live: boolean; lastRunAt: string | null; lastResult: string | null }
+export type Rule = { id: string; dashboardId: string; offerId: string; offerIds: string[]; offerNames: string[]; removed: number; name: string; config: RuleConfig; enabled: boolean; live: boolean; lastRunAt: string | null; lastResult: string | null }
 export type Verdict = { id: string; name: string; offer: string | null; values: Values; outcome: 'act' | 'skip'; detail: string }

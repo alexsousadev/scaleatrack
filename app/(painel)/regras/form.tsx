@@ -3,10 +3,11 @@
 import { useRef, useState } from 'react'
 import Icon from '../../components/icons'
 import { Field, Modal, money, num, usePanel } from '../../components/ui'
-import { ACTIONS, changesAmount, cleanRule, FREQUENCIES, isCut, LEVELS, levelsFor, LIMITS, METRICS, OPS, PERIODS, ruleSentence, type Action, type Level, type Metric } from '@/lib/rule-config'
+import { ACTIONS, changesAmount, cleanRule, FREQUENCIES, groupsOf, isCut, LEVELS, levelsFor, LIMITS, METRICS, OPS, PERIODS, ruleSentence, type Action, type Level, type Metric } from '@/lib/rule-config'
+import OfferPicker from './offers'
 import type { Offer, Rule, Verdict } from './types'
 
-type Draft = { key: number; metric: Metric; op: keyof typeof OPS; text: string }
+type Draft = { key: number; metric: Metric; op: keyof typeof OPS; text: string; or?: boolean }
 const isMoney = (m: Metric) => m === 'spend' || m === 'cpa'
 const toText = (cents: number) => (cents ? (cents / 100).toFixed(2).replace('.', ',') : '')
 /** "1.250,50", "1250.50" e "15" sao aceitos. */
@@ -53,17 +54,29 @@ export function Preview({ state, items, error, currency }: { state: string; item
   )
 }
 
+/** Liga uma condicao a anterior. OU abre um grupo novo. */
+function Joint({ or = false, onChange }: { or?: boolean; onChange: (or: boolean) => void }) {
+  const item = (on: boolean) => `h-8 w-11 rounded text-xs font-semibold transition-colors ${on ? 'bg-accent text-white' : 'text-muted hover:text-fg'}`
+  return (
+    <div role="group" aria-label="Ligação com a condição anterior" className="my-2 flex w-fit rounded-md border border-line bg-ink p-0.5">
+      <button type="button" aria-pressed={!or} onClick={() => onChange(false)} className={item(!or)}>E</button>
+      <button type="button" aria-pressed={or} onClick={() => onChange(true)} className={item(or)}>OU</button>
+    </div>
+  )
+}
+
 export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Partial<Rule>; offers: Offer[]; onClose: () => void; onSaved: () => void }) {
   const { dashboardId, currency } = usePanel()
   const c = rule.config
   const key = useRef(10)
   const [name, setName] = useState(rule.name ?? '')
-  const [offerId, setOfferId] = useState<string | null>(rule.config ? (rule.offerId && !offers.some((o) => o.id === rule.offerId) ? null : rule.offerId ?? '') : null)
+  const [picked, setPicked] = useState<string[] | null>(rule.config ? (rule.offerId && !rule.offerIds?.length ? null : rule.offerIds ?? []) : null)
+  const offerId = picked?.join(',') ?? null
   const [f, setF] = useState({
     level: (c?.level ?? 'campaign') as Level, nameFilter: c?.nameFilter ?? '', action: (c?.action ?? 'pause') as Action, percent: String(c?.percent || 20), limit: toText(c?.limitCents ?? 0),
     period: c?.period ?? 'today', when: c?.when ?? 'interval', everyMin: c?.everyMin ?? 60, hour: c?.hour ?? 9, maxPerDay: c?.maxPerDay ?? 1, guard: c?.guard ?? true,
   })
-  const [conditions, setConditions] = useState<Draft[]>(c ? c.conditions.map((x, i) => ({ key: i, metric: x.metric, op: x.op, text: isMoney(x.metric) ? (x.value ? toText(x.value) : '0') : String(x.value).replace('.', ',') }))
+  const [conditions, setConditions] = useState<Draft[]>(c ? c.conditions.map((x, i) => ({ key: i, or: x.or, metric: x.metric, op: x.op, text: isMoney(x.metric) ? (x.value ? toText(x.value) : '0') : String(x.value).replace('.', ',') }))
     : [{ key: 0, metric: 'spend', op: 'gte', text: '' }, { key: 1, metric: 'sales', op: 'eq', text: '0' }])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -71,18 +84,25 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
   const set = (patch: Partial<typeof f>) => { setF((x) => ({ ...x, ...patch })); preview.reset() }
   const edit = (id: number, patch: Partial<Draft>) => { setConditions((l) => l.map((x) => (x.key === id ? { ...x, ...patch } : x))); preview.reset() }
 
-  const draft = { ...f, percent: toNumber(f.percent), limitCents: Math.round((toNumber(f.limit) || 0) * 100), conditions: conditions.map((x) => ({ metric: x.metric, op: x.op, value: isMoney(x.metric) ? toNumber(x.text) * 100 : toNumber(x.text) })) }
+  const draft = { ...f, percent: toNumber(f.percent), limitCents: Math.round((toNumber(f.limit) || 0) * 100), conditions: conditions.map((x) => ({ or: x.or, metric: x.metric, op: x.op, value: isMoney(x.metric) ? toNumber(x.text) * 100 : toNumber(x.text) })) }
   const clean = cleanRule(draft)
   const ready = typeof clean !== 'string' && offerId !== null
   const up = f.action.endsWith('_up')
   const readsSales = conditions.some((x) => x.metric !== 'spend')
-  const eager = isCut(f.action) && conditions.length > 0 && conditions.every((x) => x.metric === 'sales') && f.period === 'today'
+  const eager = isCut(f.action) && groupsOf(conditions).some((g) => g.every((x) => x.metric === 'sales')) && f.period === 'today'
   const options = (map: object) => Object.entries(map).map(([v, t]) => <option key={v} value={v}>{t as string}</option>)
+
+  const grouped = conditions.some((x, i) => i > 0 && x.or)
+  // Tirou a primeira de um grupo: a seguinte continua comecando esse grupo.
+  const remove = (id: number) => {
+    setConditions((l) => { const at = l.findIndex((y) => y.key === id); return l.flatMap((y, i) => (i === at ? [] : [i === at + 1 ? { ...y, or: at > 0 && (y.or || l[at].or) } : y])) })
+    preview.reset()
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
     if (!name.trim()) return setError('Dê um nome para a regra.')
-    if (offerId === null) return setError('Escolha a oferta.')
+    if (offerId === null) return setError('Escolha pelo menos uma oferta, ou todas.')
     if (typeof clean === 'string') return setError(clean)
     setBusy(true); setError('')
     const res = await fetch('/api/rules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, id: rule.id, name, offerId, config: draft }) }).catch(() => null)
@@ -98,11 +118,7 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
            footer={<><button type="button" onClick={onClose} className="btn">Cancelar</button><button form="rule-form" disabled={busy} className="btn btn-primary">{busy ? 'Salvando...' : rule.id ? 'Salvar regra' : 'Criar regra'}</button></>}>
       <form id="rule-form" onSubmit={save} className="space-y-5">
         <Field label="Nome"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Pausar sem venda" className="field w-full" /></Field>
-        <Field label="Oferta">
-          <select value={offerId ?? '?'} onChange={(e) => { setOfferId(e.target.value === '?' ? null : e.target.value); preview.reset() }} className="field w-full">
-            <option value="?">Escolha a oferta</option><option value="">Todas as ofertas</option>{offers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </select>
-        </Field>
+        <OfferPicker offers={offers} value={picked} onChange={(v) => { setPicked(v); preview.reset() }} />
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Ação" hint={f.action === 'activate' ? 'Só religa o que uma regra pausou. O que você desligou na mão pelo painel continua desligado.' : 'Vale só para o que está no ar.'}>
             <select value={f.action} onChange={(e) => { const action = e.target.value as Action, levels = levelsFor(action); set({ action, level: levels.includes(f.level) ? f.level : levels[0] }) }} className="field w-full">{options(ACTIONS)}</select>
@@ -118,16 +134,28 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
         <Field label="Filtrar por nome" hint="Só os itens com este texto no nome. Vazio vale para todos."><input value={f.nameFilter} onChange={(e) => set({ nameFilter: e.target.value })} maxLength={100} placeholder="Qualquer nome" className="field w-full" /></Field>
 
         <fieldset className="space-y-3">
-          <legend className="mb-2 text-xs text-muted">Condições (todas precisam valer)</legend>
-          {conditions.map((x) => (
-            <div key={x.key} className="grid grid-cols-[5rem_minmax(0,1fr)_2.25rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)_2.25rem]">
-              <select aria-label="Métrica" value={x.metric} onChange={(e) => edit(x.key, { metric: e.target.value as Metric, text: '' })} className="field col-span-3 min-w-0 sm:col-span-1">{options(METRICS)}</select>
-              <select aria-label="Comparação" value={x.op} onChange={(e) => edit(x.key, { op: e.target.value as Draft['op'] })} className="field min-w-0">{options(OPS)}</select>
-              <input aria-label={`Valor de ${METRICS[x.metric]}`} inputMode="decimal" value={x.text} onChange={(e) => edit(x.key, { text: e.target.value })} placeholder={isMoney(x.metric) ? `${currency} 15,00` : x.metric === 'roas' ? '1,5' : '0'} className="field min-w-0" />
-              <button type="button" aria-label="Remover condição" disabled={conditions.length === 1} onClick={() => { setConditions((l) => l.filter((y) => y.key !== x.key)); preview.reset() }} className="grid h-9 w-9 place-items-center rounded-md text-muted hover:text-bad disabled:opacity-30"><Icon name="close" /></button>
-            </div>
-          ))}
-          <p className="text-xs text-muted">Vendas são só as pagas, sem contar order bump. {conditions.some((x) => x.metric === 'cpa') && 'Sem venda não existe CPA: para isso use Gasto com Vendas = 0.'}</p>
+          <legend className="mb-2 text-xs text-muted">Condições</legend>
+          <div>
+            {groupsOf(conditions).map((group, g) => (
+              <div key={group[0].key}>
+                {g > 0 && <Joint or onChange={(or) => edit(group[0].key, { or })} />}
+                <div className={grouped ? 'rounded-lg border border-line p-3' : ''}>
+                  {group.map((x, i) => (
+                    <div key={x.key}>
+                      {i > 0 && <Joint onChange={(or) => edit(x.key, { or })} />}
+                      <div className="grid grid-cols-[5rem_minmax(0,1fr)_2.25rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)_2.25rem]">
+                        <select aria-label="Métrica" value={x.metric} onChange={(e) => edit(x.key, { metric: e.target.value as Metric, text: '' })} className="field col-span-3 min-w-0 sm:col-span-1">{options(METRICS)}</select>
+                        <select aria-label="Comparação" value={x.op} onChange={(e) => edit(x.key, { op: e.target.value as Draft['op'] })} className="field min-w-0">{options(OPS)}</select>
+                        <input aria-label={`Valor de ${METRICS[x.metric]}`} inputMode="decimal" value={x.text} onChange={(e) => edit(x.key, { text: e.target.value })} placeholder={isMoney(x.metric) ? `${currency} 15,00` : x.metric === 'roas' ? '1,5' : '0'} className="field min-w-0" />
+                        <button type="button" aria-label="Remover condição" disabled={conditions.length === 1} onClick={() => { remove(x.key) }} className="grid h-9 w-9 place-items-center rounded-md text-muted hover:text-bad disabled:opacity-30"><Icon name="close" /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-muted">{conditions.length > 1 && (grouped ? 'A regra age quando um dos grupos vale por inteiro. ' : 'A regra age quando todas valem. Troque E por OU para bastar uma delas. ')}Vendas são só as pagas, sem contar order bump. {conditions.some((x) => x.metric === 'cpa') && 'Sem venda não existe CPA: para isso use Gasto com Vendas = 0.'}</p>
           {conditions.length < 6 && <button type="button" onClick={() => { setConditions((l) => [...l, { key: key.current++, metric: 'roas', op: 'lt', text: '' }]); preview.reset() }} className="btn"><Icon name="plus" /> Condição</button>}
           {eager && <p className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm">Só com Vendas, a regra vale já no começo do dia, antes de qualquer gasto. Junte uma condição de Gasto.</p>}
         </fieldset>
@@ -147,7 +175,7 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
         </div>
 
         <div className="space-y-3 rounded-lg bg-panel-2 p-4">
-          <p className="text-sm">{ready ? ruleSentence(clean, currency, offers.find((o) => o.id === offerId)?.name ?? '') : <span className="text-muted">Preencha os campos para ver a regra em uma frase.</span>}</p>
+          <p className="text-sm">{ready ? ruleSentence(clean, currency, offers.filter((o) => picked?.includes(o.id)).map((o) => o.name)) : <span className="text-muted">Preencha os campos para ver a regra em uma frase.</span>}</p>
           {ready && preview.state === 'idle' && <button type="button" onClick={() => void preview.run(offerId!, draft)} className="btn bg-panel">Ver o que faria agora</button>}
           <Preview {...preview} currency={currency} />
         </div>
