@@ -25,6 +25,7 @@ const STATUS_OPTIONS = [
   { id: 'PAUSED', label: 'Desligados' },
   { id: 'red', label: 'No vermelho' },
   { id: 'sales', label: 'Com venda' },
+  { id: 'pending', label: 'Com pendente' },
   { id: 'spend', label: 'Com gasto no período' },
 ]
 
@@ -214,6 +215,7 @@ export default function MetaTable({ offer }: { offer: string }) {
     let list = rows.map((r) => ({ ...r, ...changed[r.id], connect: metricValue(r, 'connect'), conversion: metricValue(r, 'conversion'), icRate: metricValue(r, 'icRate') })).filter((r) => matchesMetricFilter(r, metricFilter)).filter((r) => {
       if (status === 'red') return r.profit < 0 || (r.spend > 0 && r.approvedOrders === 0)
       if (status === 'sales') return r.approvedOrders > 0
+      if (status === 'pending') return r.pendingOrders > 0
       if (status === 'spend') return r.spend > 0
       if (status) return String(r.status || '').toUpperCase().includes(status)
       return true
@@ -582,7 +584,7 @@ export default function MetaTable({ offer }: { offer: string }) {
                     {isCol('bid') && <Td muted={Number(r.bidAmount || r.budget || 0) <= 0}>{bidOrBudgetLabel(r, r.accountCurrency || currency)}</Td>}
                     {isCol('spend') && <Td>{money(r.spend, currency)}</Td>}
                     {isCol('sales') && <Td>{num(r.approvedOrders)}</Td>}
-                    {isCol('pendingSales') && <Td>{num(r.pendingOrders)}</Td>}
+                    {isCol('pendingSales') && <Td cls={r.pendingOrders > 0 ? 'text-warn' : ''}>{num(r.pendingOrders)}</Td>}
                     {isCol('revenue') && <Td>{money(r.revenue, currency)}</Td>}
                     {isCol('profit') && <Td cls={r.profit >= 0 ? 'text-good' : 'text-bad'}>{money(r.profit, currency)}</Td>}
                     {isCol('roas') && <Td cls={metricClass('roas', r.roas)}>{ratio(r.roas)}</Td>}

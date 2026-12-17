@@ -104,9 +104,9 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
       args: [dashboardId, range.fromLocal, range.toLocal, ...accounts],
     }),
     db.execute({
-      sql: `SELECT id, campaign_id, created_at, net_cents, cost_cents + tax_cents AS cost, parent_id, ${MAIN_PRODUCT},
+      sql: `SELECT id, status, campaign_id, created_at, net_cents, cost_cents + tax_cents AS cost, parent_id, ${MAIN_PRODUCT},
                    (SELECT product_name FROM order_items i WHERE i.order_id = orders.id ORDER BY i.is_bump LIMIT 1) AS own_product
-            FROM orders WHERE dashboard_id = ? AND created_at BETWEEN ? AND ? AND status = 'paid'${accountSql}
+            FROM orders WHERE dashboard_id = ? AND created_at BETWEEN ? AND ? AND status IN ('paid', 'waiting_payment')${accountSql}
             ORDER BY created_at DESC`,
       args: [dashboardId, range.fromUtc, range.toUtc, ...accounts],
     }),
@@ -132,17 +132,37 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
   }
   const sales = (orders.rows as any[]).map((r) => {
     const offer = resolver.ofOrder(r.product, r.campaign_id)
-    const row = entry(offer)
-    row.revenue += n(r.net_cents)
-    row.cost += n(r.cost)
-    if (!r.parent_id) row.sales++
-    return { id: r.id, product: r.own_product, bump: !!r.parent_id, offer, createdAt: r.created_at, revenue: n(r.net_cents) }
+    const pending = r.status !== 'paid'
+    // Pendente so aparece na lista: nao e dinheiro recebido.
+    if (!pending) {
+      const row = entry(offer)
+      row.revenue += n(r.net_cents)
+      row.cost += n(r.cost)
+      if (!r.parent_id) row.sales++
+    }
+    return { pending, id: r.id, product: r.own_product, bump: !!r.parent_id, offer, createdAt: r.created_at, revenue: n(r.net_cents) }
   })
 
   const rows = [...offers.values()].map((r) => ({ ...r, profit: r.revenue - r.spend - r.cost, roas: r.spend > 0 ? r.revenue / r.spend : null }))
   return {
     positive: rows.filter((r) => r.profit >= 0).sort((a, b) => b.profit - a.profit),
     negative: rows.filter((r) => r.profit < 0).sort((a, b) => a.profit - b.profit),
-    latest: sales.slice(0, 6),
+    latest: sales.slice(0, 8),
   }
+}
+
+/** Contas com campanha ativa agora e as ofertas de cada uma. */
+export async function liveAccounts(dashboardId: string): Promise<Record<string, { campaigns: number; offers: string[] }>> {
+  const [resolver, live] = await Promise.all([
+    offerResolver(dashboardId),
+    db.execute({ sql: `SELECT object_id, account_id FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign' AND effective_status = 'ACTIVE'`, args: [dashboardId] }),
+  ])
+  const out: Record<string, { campaigns: number; offers: string[] }> = {}
+  for (const c of live.rows as any[]) {
+    const row = (out[String(c.account_id)] ??= { campaigns: 0, offers: [] })
+    row.campaigns++
+    const name = resolver.ofCampaign(String(c.object_id))
+    if (name && !row.offers.includes(name)) row.offers.push(name)
+  }
+  return out
 }

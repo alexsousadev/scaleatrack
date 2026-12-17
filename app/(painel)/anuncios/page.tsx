@@ -129,8 +129,8 @@ function NoAd({ rows, currency }: { rows: any[]; currency: string }) {
       <ul className="max-h-72 divide-y divide-line/60 overflow-y-auto border-t border-line px-4 text-sm md:px-5">
         {rows.map((r) => (
           <li key={r.id} className="flex items-center gap-4 py-2.5">
-            <span className="min-w-0 flex-1"><span className="block truncate">{r.product || 'Produto sem nome'}</span><span className="block text-xs text-muted">{r.source} · {new Date(r.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></span>
-            <span className="font-semibold tabular-nums">{money(r.value, currency)}</span>
+            <span className="min-w-0 flex-1"><span className="flex min-w-0 items-center gap-2"><span className="truncate">{r.product || 'Produto sem nome'}</span>{Number(r.pending) === 1 && <span className="tag shrink-0 bg-warn/15 text-warn">Pendente</span>}</span><span className="block text-xs text-muted">{r.source} · {new Date(r.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></span>
+            <span className={`font-semibold tabular-nums ${Number(r.pending) ? 'text-warn' : ''}`}>{money(r.value, currency)}</span>
             <button type="button" onClick={() => setSale({ id: String(r.id), product: r.product || 'Produto sem nome', value: r.value })} className="btn shrink-0">Vincular</button>
           </li>
         ))}

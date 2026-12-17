@@ -337,6 +337,17 @@ const SCHEMA = [
     created_at        TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
   `CREATE INDEX IF NOT EXISTS idx_offers_dash ON offers (dashboard_id)`,
+  /* O que cada conexao de venda ja enviou: sem isto, nao da para saber se um evento nao chega ou se o painel o descarta. */
+  `CREATE TABLE IF NOT EXISTS webhook_log (
+    hook_id      TEXT NOT NULL,
+    dashboard_id TEXT NOT NULL,
+    platform     TEXT NOT NULL,
+    event        TEXT NOT NULL,
+    result       TEXT NOT NULL,                    -- status da venda, ignored ou error
+    total        INTEGER NOT NULL DEFAULT 0,
+    last_at      TEXT NOT NULL,
+    PRIMARY KEY (hook_id, event)
+  )`,
   /* Campanhas montadas no painel. status: template|draft|partial|publishing|done. result guarda o que ja foi criado na Meta. */
   `CREATE TABLE IF NOT EXISTS launches (
     id           TEXT PRIMARY KEY,

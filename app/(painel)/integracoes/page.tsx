@@ -424,11 +424,14 @@ function UtmsTab() {
   )
 }
 
+type HookEvent = { platform: string; event: string; result: string; total: number; last_at: string }
+const RESULT: Record<string, string> = { paid: 'venda paga', waiting_payment: 'pendente', refunded: 'reembolso', chargedback: 'chargeback', refused: 'recusada ou expirada', ignored: 'não usado pelo painel', error: 'falhou ao ler' }
+
 type Connection = { id: string; kind: 'token' | 'webhook'; name: string; platform: string; currency: string; urls: { title: string; url: string }[]; lastUsed?: string }
 
 /** So plataformas com leitor de webhook em lib/adapters. Listar outras faria a venda se perder. */
 const SALES_PLATFORMS = [
-  { id: 'hotmart', name: 'Hotmart', short: 'H', tile: 'bg-[#f04e23] text-white', about: 'Vendas, reembolsos e chargebacks', where: 'Na Hotmart: Ferramentas, depois Webhook.', tip: 'Marque o produto principal e todos os order bumps. O que ficar desmarcado não chega ao painel, e o faturamento aparece menor que o real.' },
+  { id: 'hotmart', name: 'Hotmart', short: 'H', tile: 'bg-[#f04e23] text-white', about: 'Vendas, pendentes, reembolsos e chargebacks', where: 'Na Hotmart: Ferramentas, depois Webhook.', tip: 'Marque o produto principal e todos os order bumps. O que ficar desmarcado não chega ao painel, e o faturamento aparece menor que o real.' },
   { id: 'wiapy', name: 'Wiapy', short: 'W', tile: 'bg-[#2f9e58] text-white', about: 'Pagamentos aprovados, pendentes e estornos', where: 'Na Wiapy: configurações de webhook do produto.' },
   { id: 'lowify', name: 'Lowify', short: 'Lo', tile: 'bg-[#5aa845] text-white', about: 'Vendas pagas, pendentes e reembolsadas', where: 'Na Lowify: configurações de webhook, campo “URL para enviar (POST)”.' },
   { id: 'kirvano', name: 'Kirvano', short: 'K', tile: 'bg-white text-[#14141c]', about: 'Vendas, Pix e boleto gerados, reembolsos', where: 'Na Kirvano: configurações de webhook.' },
@@ -438,6 +441,7 @@ const SALES_PLATFORMS = [
 
 function SalesTab({ dashboardId }: { dashboardId: string }) {
   const [connections, setConnections] = useState<Connection[] | null>(null)
+  const [events, setEvents] = useState<HookEvent[]>([])
   const [open, setOpen] = useState('')
   const [error, setError] = useState('')
 
@@ -448,6 +452,7 @@ function SalesTab({ dashboardId }: { dashboardId: string }) {
         if (!res.ok) throw new Error()
         return res.json()
       }))
+      setEvents(w.events || [])
       setConnections([
         ...(t.tokens || []).map((x: any) => ({ id: x.id, kind: 'token', name: x.name, platform: x.platform, currency: x.currency || 'BRL', urls: [{ title: 'URL do webhook', url: x.url }], lastUsed: x.last_used_at })),
         ...(w.webhooks || []).map((x: any) => ({ id: x.id, kind: 'webhook', name: x.name, platform: x.platform, currency: x.currency || 'BRL', urls: x.integrationUrls || [] })),
@@ -467,7 +472,7 @@ function SalesTab({ dashboardId }: { dashboardId: string }) {
       <div className="grid grid-cols-1 items-start gap-3 md:gap-4 lg:grid-cols-2">
         {SALES_PLATFORMS.map((p) => (
           <PlatformCard key={p.id} platform={p} dashboardId={dashboardId} reload={load}
-            connections={connections.filter((c) => c.platform === p.id)}
+            connections={connections.filter((c) => c.platform === p.id)} events={events.filter((e) => e.platform === p.id)}
             open={open === p.id} onToggle={() => setOpen(open === p.id ? '' : p.id)} />
         ))}
       </div>
@@ -476,8 +481,8 @@ function SalesTab({ dashboardId }: { dashboardId: string }) {
   )
 }
 
-function PlatformCard({ platform, connections, dashboardId, open, onToggle, reload }: {
-  platform: (typeof SALES_PLATFORMS)[number]; connections: Connection[]; dashboardId: string; open: boolean; onToggle: () => void; reload: () => Promise<void>
+function PlatformCard({ platform, connections, events, dashboardId, open, onToggle, reload }: {
+  platform: (typeof SALES_PLATFORMS)[number]; connections: Connection[]; events: HookEvent[]; dashboardId: string; open: boolean; onToggle: () => void; reload: () => Promise<void>
 }) {
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
@@ -544,6 +549,20 @@ function PlatformCard({ platform, connections, dashboardId, open, onToggle, relo
             <div className="flex items-start gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
               <Icon name="alert" className="mt-0.5 h-4 w-4 text-warn" /><p>{platform.tip}</p>
             </div>
+          )}
+          {connected && platform.id === 'hotmart' && !events.some((e) => e.result === 'waiting_payment') && (
+            <div className="rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
+              <p className="font-medium">Nenhuma venda pendente chegou da Hotmart</p>
+              <p className="mt-1 text-muted">Ela só envia os eventos marcados. Na Hotmart, abra Ferramentas, Webhook, edite esta configuração e marque <b className="text-fg">Aguardando pagamento</b>. Marque também <b className="text-fg">Compra expirada</b> e <b className="text-fg">Compra cancelada</b>, para o pendente sair da lista quando não for pago.</p>
+            </div>
+          )}
+          {events.length > 0 && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-muted">O que já chegou desta plataforma</summary>
+              <ul className="mt-2 divide-y divide-line/60">
+                {events.map((e) => <li key={e.event + e.result} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-2"><span className="min-w-0 flex-1 truncate" title={e.event}>{e.event}</span><span className={e.result === 'error' ? 'text-bad' : 'text-muted'}>{RESULT[e.result] ?? e.result}</span><span className="tabular-nums text-muted">{e.total}x · {formatDateTime(e.last_at)}</span></li>)}
+              </ul>
+            </details>
           )}
           {connected && <p className="text-sm"><b>Cole a URL abaixo na plataforma.</b> <span className="text-muted">{platform.where} Sem esse passo, as vendas não chegam ao painel.</span></p>}
           {local && <p className="text-sm text-warn">Esta URL aponta para o seu computador e não recebe vendas. Copie a do painel publicado.</p>}

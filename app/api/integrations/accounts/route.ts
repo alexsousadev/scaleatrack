@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
-import { offerResolver } from '@/lib/offers'
+import { liveAccounts } from '@/lib/offers'
 import { errorResponse } from '@/lib/request'
 import { listMetaAdAccountsWithDiagnostics } from '@/lib/meta'
 
@@ -11,19 +11,14 @@ export async function GET(req: NextRequest) {
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
-    const [r, live, resolver] = await Promise.all([db.execute({
+    const [r, live] = await Promise.all([db.execute({
       sql: `SELECT id, platform, profile_name, business_id, business_name, account_id, name, currency, spend_currency_set, tax_percent, account_status, enabled, insights_synced_at,
                    (SELECT COUNT(*) FROM ad_objects o WHERE o.dashboard_id = ad_accounts.dashboard_id AND o.account_id = ad_accounts.account_id
                       AND o.level = 'campaign' AND o.effective_status = 'ACTIVE') AS active_campaigns
             FROM ad_accounts WHERE dashboard_id = ? ORDER BY platform, name`,
       args: [dashboardId],
-    }), db.execute({ sql: `SELECT object_id, account_id FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign' AND effective_status = 'ACTIVE'`, args: [dashboardId] }), offerResolver(dashboardId)])
-    const offers = new Map<string, Set<string>>()
-    for (const c of live.rows as any[]) {
-      const name = resolver.ofCampaign(String(c.object_id))
-      if (name) offers.set(String(c.account_id), (offers.get(String(c.account_id)) ?? new Set()).add(name))
-    }
-    return NextResponse.json({ accounts: (r.rows as any[]).map((a) => ({ ...a, offers: [...(offers.get(String(a.account_id)) ?? [])] })) })
+    }), liveAccounts(dashboardId)])
+    return NextResponse.json({ accounts: (r.rows as any[]).map((a) => ({ ...a, offers: live[String(a.account_id)]?.offers ?? [] })) })
   } catch (e) {
     return errorResponse(e)
   }

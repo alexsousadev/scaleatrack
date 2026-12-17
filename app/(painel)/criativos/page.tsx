@@ -8,14 +8,14 @@ import { Loading, money, num, pct, ratio, usePanel, useQuery } from '../../compo
 import Detail from './detail'
 import Picker, { type Option } from './picker'
 
-type Totals = { spend: number; revenue: number; cost: number; sales: number; impressions: number; clicks: number; ic: number; video3s: number; thruplays: number; videoImpressions: number }
+type Totals = { spend: number; revenue: number; cost: number; sales: number; pending: number; impressions: number; clicks: number; ic: number; video3s: number; thruplays: number; videoImpressions: number }
 type Ad = Omit<Totals, 'videoImpressions'> & { id: string; name: string; status: string | null; campaignId: string | null; adsetId: string | null; campaign: string | null; adset: string | null; media: Media | null; stale: boolean; days: number[] | null }
 type Creative = ReturnType<typeof measure> & { key: string; name: string; ads: Ad[]; media: Media | null; days: number[] | null }
 
-const FIELDS = ['spend', 'revenue', 'cost', 'sales', 'impressions', 'clicks', 'ic', 'video3s', 'thruplays'] as const
+const FIELDS = ['spend', 'revenue', 'cost', 'sales', 'pending', 'impressions', 'clicks', 'ic', 'video3s', 'thruplays'] as const
 
 function measure(rows: any[]) {
-  const t = { spend: 0, revenue: 0, cost: 0, sales: 0, impressions: 0, clicks: 0, ic: 0, video3s: 0, thruplays: 0, videoImpressions: 0 } as Totals
+  const t = { spend: 0, revenue: 0, cost: 0, sales: 0, pending: 0, impressions: 0, clicks: 0, ic: 0, video3s: 0, thruplays: 0, videoImpressions: 0 } as Totals
   for (const r of rows) {
     for (const f of FIELDS) t[f] += r[f]
     // Imagem nao tem os 3 segundos de video e derrubaria o Hook medio.
@@ -38,6 +38,7 @@ type Metric = Exclude<keyof ReturnType<typeof measure>, 'videoImpressions'>
 
 const METRICS: Partial<Record<Metric, { label: string; kind: 'money' | 'ratio' | 'pct' | 'num'; hint?: string; low?: boolean }>> = {
   profit: { label: 'Lucro', kind: 'money' }, roas: { label: 'ROAS', kind: 'ratio' }, cpa: { label: 'CPA', kind: 'money', low: true }, sales: { label: 'Vendas', kind: 'num' },
+  pending: { label: 'Pendentes', kind: 'num', hint: 'Gerou o pagamento e ainda não pagou: mostra intenção de compra. Não entra no lucro' },
   spend: { label: 'Investimento', kind: 'money' }, revenue: { label: 'Receita', kind: 'money' },
   hook: { label: 'Hook', kind: 'pct', hint: 'De cada 100 exibições do vídeo, quantas passaram de 3 segundos' },
   retention: { label: 'Retenção', kind: 'pct', hint: 'De quem passou de 3 segundos, quantos viram 15 segundos ou o vídeo inteiro' },
@@ -45,7 +46,7 @@ const METRICS: Partial<Record<Metric, { label: string; kind: 'money' | 'ratio' |
   clicks: { label: 'Cliques', kind: 'num' }, costPerIc: { label: 'Custo por checkout', kind: 'money', low: true },
 }
 const MODES: Record<'offer' | 'traffic', { label: string; cards: Metric[]; columns: Metric[]; small: Metric[] }> = {
-  offer: { label: 'Gestão de oferta', cards: ['profit', 'roas', 'cpa', 'sales', 'spend', 'revenue', 'hook', 'retention'], columns: ['profit', 'roas', 'cpa', 'sales', 'hook', 'retention', 'ctr', 'spend'], small: ['spend', 'sales', 'cpa'] },
+  offer: { label: 'Gestão de oferta', cards: ['profit', 'roas', 'cpa', 'sales', 'pending', 'spend', 'revenue', 'hook'], columns: ['profit', 'roas', 'cpa', 'sales', 'pending', 'hook', 'retention', 'ctr', 'spend'], small: ['spend', 'sales', 'pending'] },
   traffic: { label: 'Gestão de tráfego', cards: ['spend', 'ctr', 'cpc', 'cpm', 'clicks', 'costPerIc', 'hook', 'retention'], columns: ['spend', 'ctr', 'cpc', 'cpm', 'clicks', 'costPerIc', 'hook', 'retention', 'profit'], small: ['ctr', 'cpc', 'hook'] },
 }
 const show = (metric: Metric, v: number | null, currency: string) => {
@@ -53,7 +54,7 @@ const show = (metric: Metric, v: number | null, currency: string) => {
   const kind = METRICS[metric]!.kind
   return kind === 'money' ? money(v, currency) : kind === 'ratio' ? `${ratio(v)}x` : kind === 'pct' ? pct(v) : num(v)
 }
-const tone = (metric: Metric, v: number | null) => (metric === 'profit' && v ? (v > 0 ? 'text-good' : 'text-bad') : '')
+const tone = (metric: Metric, v: number | null) => (metric === 'profit' && v ? (v > 0 ? 'text-good' : 'text-bad') : metric === 'pending' && v ? 'text-warn' : '')
 const options = (rows: Ad[], id: (a: Ad) => string | null, name: (a: Ad) => string | null): Option[] =>
   [...new Map(rows.flatMap((a) => { const key = id(a); return key ? [[key, { id: key, name: name(a) || key }] as const] : [] })).values()].sort((a, b) => a.name.localeCompare(b.name))
 
@@ -181,7 +182,7 @@ export default function CreativesPage() {
                     <span className="block p-4">
                       <span className="block truncate font-medium" title={c.name}>{c.name}</span>
                       <span className="mt-1 flex items-baseline justify-between gap-3 tabular-nums"><span className={`text-lg font-semibold ${tone('profit', c.profit)}`}>{money(c.profit, currency)}</span><span className="text-sm text-muted">{show('roas', c.roas, currency)}</span></span>
-                      <span className="mt-3 grid grid-cols-3 gap-2 text-sm tabular-nums">{small.map((m) => <span key={m} className="min-w-0"><span className="block truncate text-xs text-muted">{METRICS[m]!.label}</span><span className="block truncate">{show(m, c[m], currency)}</span></span>)}</span>
+                      <span className="mt-3 grid grid-cols-3 gap-2 text-sm tabular-nums">{small.map((m) => <span key={m} className="min-w-0"><span className="block truncate text-xs text-muted">{METRICS[m]!.label}</span><span className={`block truncate ${tone(m, c[m])}`}>{show(m, c[m], currency)}</span></span>)}</span>
                     </span>
                   </button>
                 </li>

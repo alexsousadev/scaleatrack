@@ -49,7 +49,7 @@ export async function getCreatives(dashboardId: string, range: Range, tzOffset: 
   const soon = Date.now() / 1000 + 3600
   const moved = (a: any) => a.spend > 0 || a.totalOrders > 0
   const slim = (a: any) => ({
-    id: a.id, campaignId: a.campaignId, adsetId: a.adsetId, spend: a.spend, revenue: a.revenue, cost: a.cost, sales: a.approvedOrders,
+    id: a.id, campaignId: a.campaignId, adsetId: a.adsetId, spend: a.spend, revenue: a.revenue, cost: a.cost, sales: a.approvedOrders, pending: a.pendingOrders,
     impressions: a.impressions, clicks: a.clicks, ic: a.ic, video3s: a.video3s, thruplays: a.thruplays,
   })
   return {

@@ -10,6 +10,7 @@ import { cachedJson } from '../../components/cached-json'
 import Icon, { type IconName } from '../../components/icons'
 import LinkLoose from '../../components/link-loose'
 import LinkOffer from '../../components/link-offer'
+import Balances from './balances'
 import { CardGroup, decimal, Empty, Loading, money, num, pct, ratio, usePanel } from '../../components/ui'
 
 export default function DashboardPage() {
@@ -17,28 +18,11 @@ export default function DashboardPage() {
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [selectedAccount, setSelectedAccount] = useState<string>('all')
-  const [editingThresholdId, setEditingThresholdId] = useState<string | null>(null)
-  const [thresholdInput, setThresholdInput] = useState<string>('')
   const dataRef = useRef<any>(null)
 
   useEffect(() => {
     dataRef.current = data
   }, [data])
-
-  const saveThreshold = async (accId: string) => {
-    const cleanStr = thresholdInput.replace(/\./g, '').replace(',', '.')
-    const numVal = parseFloat(cleanStr)
-    const cents = isNaN(numVal) ? 0 : Math.round(numVal * 100)
-    try {
-      await fetch('/api/integrations/accounts', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: accId, billingThresholdCents: cents }),
-      })
-      setEditingThresholdId(null)
-      fetchSummary()
-    } catch {}
-  }
 
   const latest = useRef(0)
   const shown = useRef('')
@@ -186,12 +170,12 @@ export default function DashboardPage() {
             <ul className="-my-3 divide-y divide-line/60">
               {data.offers.latest.map((sale: any) => (
                 <li key={sale.id} className="flex items-center gap-3 py-3 text-sm">
-                  <Badge icon="money" tone="good" />
+                  <Badge icon={sale.pending ? 'clock' : 'money'} tone={sale.pending ? 'warn' : 'good'} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium" title={sale.product}>{sale.product || 'Produto sem nome'}</div>
+                    <div className="flex items-center gap-2"><span className="truncate font-medium" title={sale.product}>{sale.product || 'Produto sem nome'}</span>{sale.pending && <span className="tag shrink-0 bg-warn/15 text-warn">Pendente</span>}</div>
                     <div className="truncate text-xs text-muted">{new Date(sale.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}{sale.bump ? ` · Order bump de ${sale.offer}` : sale.offer !== sale.product ? ` · ${sale.offer}` : ''}</div>
                   </div>
-                  <span className="font-semibold tabular-nums text-good">{money(sale.revenue, currency)}</span>
+                  <span className={`font-semibold tabular-nums ${sale.pending ? 'text-warn' : 'text-good'}`}>{money(sale.revenue, currency)}</span>
                 </li>
               ))}
             </ul>
@@ -228,45 +212,7 @@ export default function DashboardPage() {
 
       <Block title="Saldo das contas" hint="Saldo pré-pago ou fatura atual de cada conta" aside={prepaidTotal > 0 && <span className="text-sm text-muted">Pré-pago total <b className="tabular-nums text-fg">{money(prepaidTotal, currency)}</b></span>}>
         {accounts.length === 0 ? <Empty>Nenhuma conta importada. <Link href="/integracoes" className="text-brand hover:underline">Conectar em Integrações</Link></Empty> : (
-          <ul className="-my-3 divide-y divide-line/60">
-            {accounts.map((acc: any) => {
-              const cur = acc.currency || currency
-              const limit = Number(acc.billingThresholdCents) || 0
-              const used = limit ? (acc.balance / limit) * 100 : 0
-              return (
-                <li key={acc.accountId} className="grid items-center gap-x-6 gap-y-2 py-3 text-sm md:grid-cols-[minmax(0,1.4fr)_9rem_minmax(0,1.6fr)]">
-                  <div className="min-w-0">
-                    <div className="truncate font-medium" title={acc.name}>{acc.name || acc.accountId}</div>
-                    <div className="truncate text-xs text-muted" title={acc.fundingSourceLabel}>{acc.enabled ? '' : 'Desativada · '}{acc.prepaid ? 'Pré-pago' : 'Pós-pago'} · {acc.fundingSourceLabel || acc.accountId}</div>
-                  </div>
-                  <div className="md:text-right">
-                    <div className={`font-semibold tabular-nums ${acc.low ? 'text-bad' : ''}`}>{money(acc.balance, cur)}</div>
-                    <div className="text-xs text-muted">{acc.prepaid ? 'disponível' : 'a pagar'}</div>
-                  </div>
-                  {!acc.prepaid && (
-                    editingThresholdId === acc.id ? (
-                      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void saveThreshold(acc.id) }}>
-                        <input autoFocus inputMode="decimal" aria-label="Valor em que a Meta cobra o cartão" value={thresholdInput} onChange={(e) => setThresholdInput(e.target.value)} placeholder="415,00" className="field w-28" />
-                        <button className="btn btn-primary">Salvar</button>
-                        <button type="button" onClick={() => setEditingThresholdId(null)} className="btn">Cancelar</button>
-                      </form>
-                    ) : (
-                      <div className="min-w-0">
-                        <button className="flex items-center gap-2 text-xs text-muted hover:text-fg" onClick={() => {
-                          setEditingThresholdId(acc.id)
-                          setThresholdInput(limit > 0 ? (limit / 100).toFixed(2).replace('.', ',') : '')
-                        }}>
-                          {limit ? <>Cobrança ao chegar a <b className="tabular-nums text-fg">{money(limit, cur)}</b> · restam {money(Math.max(0, limit - acc.balance), cur)}</> : 'Definir valor de cobrança'}
-                          <Icon name="edit" className="h-3.5 w-3.5" />
-                        </button>
-                        {limit > 0 && <Meter value={used} className={`mt-2 ${used >= 90 ? 'bg-bad' : used >= 70 ? 'bg-warn' : 'bg-brand'}`} />}
-                      </div>
-                    )
-                  )}
-                </li>
-              )
-            })}
-          </ul>
+          <Balances accounts={accounts.map((a: any) => ({ ...a, enabled: !!Number(a.enabled), live: data.liveAccounts?.[a.accountId] ?? null }))} currency={currency} reload={fetchSummary} />
         )}
       </Block>
     </div>

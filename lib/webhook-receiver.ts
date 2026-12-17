@@ -29,6 +29,16 @@ async function readWebhookPayload(req: NextRequest): Promise<WebhookPayload> {
   }
 }
 
+/** Conta os avisos por evento. Guarda so o nome do evento, nunca os dados do cliente. */
+async function logWebhook(hookId: string, dashboardId: string, platform: string, payload: any, result: string) {
+  const event = String(payload?.event ?? payload?.type ?? payload?.status ?? 'sem nome').slice(0, 60)
+  await db.execute({
+    sql: `INSERT INTO webhook_log (hook_id, dashboard_id, platform, event, result, total, last_at) VALUES (?,?,?,?,?,1,datetime('now'))
+          ON CONFLICT (hook_id, event) DO UPDATE SET result = excluded.result, total = total + 1, last_at = excluded.last_at`,
+    args: [hookId, dashboardId, platform, event, result],
+  }).catch((e: any) => console.warn('Registro do webhook:', e?.message))
+}
+
 async function findWebhook(platform: string, webhookId: string) {
   await initDb()
   if (webhookId.startsWith('lt_')) {
@@ -82,7 +92,16 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
   }
 
   const adapter = h.adapter || integrationPlatform(h.platform, h.name)
-  const order = normalize(adapter, payload)
+  const hookId = h.apiTokenId ? `token:${h.id}` : `webhook:${h.id}`
+  const log = (result: string) => logWebhook(hookId, h.dashboard_id, adapter, payload, result)
+  let order: ReturnType<typeof normalize>
+  try {
+    order = normalize(adapter, payload)
+  } catch (e) {
+    await log('error')
+    throw e
+  }
+  await log(order?.status ?? 'ignored')
   if (!order) return NextResponse.json({ ok: true, ignored: true })
 
   const saleType = req.nextUrl.searchParams.get('saleType')
@@ -92,7 +111,7 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
   }
 
   const result = await ingestOrder(h.dashboard_id, h.platform, order, payload, {
-    id: h.apiTokenId ? `token:${h.id}` : `webhook:${h.id}`,
+    id: hookId,
     name: h.name || adapter,
     currency: h.currency,
   })

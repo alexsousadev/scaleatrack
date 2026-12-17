@@ -33,11 +33,12 @@ export async function GET(req: NextRequest) {
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
-    const r = await db.execute({
-      sql: `SELECT id, name, platform, currency, enabled, created_at FROM webhooks WHERE dashboard_id = ? ORDER BY created_at DESC`,
-      args: [dashboardId],
-    })
+    const [r, events] = await Promise.all([
+      db.execute({ sql: `SELECT id, name, platform, currency, enabled, created_at FROM webhooks WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] }),
+      db.execute({ sql: `SELECT platform, event, result, SUM(total) AS total, MAX(last_at) AS last_at FROM webhook_log WHERE dashboard_id = ? GROUP BY platform, event, result ORDER BY last_at DESC`, args: [dashboardId] }),
+    ])
     return NextResponse.json({
+      events: events.rows,
       webhooks: (r.rows as any[]).map((w) => ({ ...w, platform: integrationPlatform(w.platform, w.name), integrationUrls: urlsFor(req, integrationPlatform(w.platform, w.name), w.id) })),
     })
   } catch (e) {
