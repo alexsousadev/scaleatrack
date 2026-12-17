@@ -1,4 +1,4 @@
-/** Sons gerados na hora pelo navegador: sem arquivo para baixar nem licenca de terceiros. */
+/** Caixa registradora vem de um arquivo escolhido pelo dono; os outros sons sao gerados na hora. */
 let context: AudioContext | null = null
 
 /** Navegadores so liberam audio depois de um toque na pagina. */
@@ -9,6 +9,13 @@ export function unlockAudio() {
   } catch {}
 }
 export const audioReady = () => context?.state === 'running'
+
+let cash: Promise<AudioBuffer | null> | null = null
+/** Baixado uma vez e guardado: a proxima venda toca na hora. */
+function cashBuffer() {
+  cash ??= fetch('/sounds/cash.mp3').then((r) => r.arrayBuffer()).then((b) => context!.decodeAudioData(b)).catch(() => { cash = null; return null })
+  return cash
+}
 
 function tone(out: AudioNode, at: number, frequency: number, length: number, gain: number, type: OscillatorType = 'sine') {
   const osc = context!.createOscillator()
@@ -51,10 +58,18 @@ export async function playSound(sound: string, volume: number) {
   out.connect(context.destination)
   const t = context.currentTime + 0.02
   if (sound === 'cash') {
-    click(out, t, 0.9, 1800)
-    click(out, t + 0.09, 1.1, 2600)
-    // Sino metalico: parciais nao harmonicas
-    for (const [f, g, l] of [[2093, 0.3, 1.1], [2637, 0.22, 0.95], [4186, 0.14, 0.7], [5588, 0.08, 0.5]]) tone(out, t + 0.17, f, l, g)
+    const buffer = await cashBuffer()
+    if (buffer) {
+      const source = context.createBufferSource()
+      source.buffer = buffer
+      source.connect(out)
+      source.start()
+    } else {
+      // Sem o arquivo (rede caiu): o som antigo, gerado aqui mesmo.
+      click(out, t, 0.9, 1800)
+      click(out, t + 0.09, 1.1, 2600)
+      for (const [f, g, l] of [[2093, 0.3, 1.1], [2637, 0.22, 0.95], [4186, 0.14, 0.7], [5588, 0.08, 0.5]]) tone(out, t + 0.17, f, l, g)
+    }
   } else if (sound === 'coins') {
     ;[0, 0.07, 0.15, 0.22, 0.31, 0.42].forEach((d, i) => {
       const f = 3100 + ((i * 617) % 1400)
