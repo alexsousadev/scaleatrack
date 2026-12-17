@@ -217,6 +217,12 @@ export async function tickRules(now = Date.now()): Promise<{ ran: number }> {
   let ran = 0
   try {
     await initDb()
+    // A memoria vale so para este servidor: a trava no banco vale para todos, inclusive chamadas em paralelo.
+    const gate = await db.execute({
+      sql: `INSERT INTO settings (key, value) VALUES ('rules_tick', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE CAST(settings.value AS INTEGER) <= ?2`,
+      args: [String(now), now - 45e3],
+    })
+    if (!gate.rowsAffected) return { ran: 0 }
     const r = await db.execute(`SELECT r.*, d.tz_offset FROM rules r JOIN dashboards d ON d.id = r.dashboard_id WHERE r.enabled = 1 ORDER BY r.last_run_at`)
     for (const row of r.rows as any[]) {
       const rule = parse(row)

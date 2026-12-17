@@ -1,21 +1,5 @@
+import { SESSION_COOKIE, validSession } from './lib/auth-token'
 import { NextResponse, type NextRequest } from 'next/server'
-
-const COOKIE_NAME = 'scaletrack_auth'
-
-function toHex(bytes: ArrayBuffer) {
-  return Array.from(new Uint8Array(bytes))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
-}
-
-async function authToken() {
-  const password = process.env.PANEL_PASSWORD
-  if (!password) return null
-
-  const secret = process.env.PANEL_AUTH_SECRET || password
-  const data = new TextEncoder().encode(`${password}:${secret}`)
-  return toHex(await crypto.subtle.digest('SHA-256', data))
-}
 
 function isPublicPath(pathname: string) {
   if (pathname === '/login') return true
@@ -29,10 +13,9 @@ function isPublicPath(pathname: string) {
 }
 
 export async function proxy(request: NextRequest) {
-  const expected = await authToken()
   if (isPublicPath(request.nextUrl.pathname)) return NextResponse.next()
 
-  if (!expected) {
+  if (!process.env.PANEL_PASSWORD) {
     if (request.nextUrl.pathname.startsWith('/api/')) {
       return NextResponse.json({ error: 'autenticacao nao configurada' }, { status: 503 })
     }
@@ -40,8 +23,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
 
-  const current = request.cookies.get(COOKIE_NAME)?.value
-  if (current === expected) return NextResponse.next()
+  if (await validSession(request.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next()
 
   if (request.nextUrl.pathname.startsWith('/api/')) {
     return NextResponse.json({ error: 'nao autorizado' }, { status: 401 })

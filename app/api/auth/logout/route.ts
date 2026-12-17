@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
+import { SESSION_COOKIE } from '@/lib/auth-token'
 
 export async function POST() {
   const res = NextResponse.json({ ok: true })
-  res.cookies.set('scaletrack_auth', '', {
+  res.cookies.set(SESSION_COOKIE, '', {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',

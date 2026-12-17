@@ -379,6 +379,12 @@ const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_rule_runs_rule ON rule_runs (rule_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_rule_runs_object ON rule_runs (dashboard_id, object_id)`,
+  /* Tentativas de login erradas por IP, para valer em todos os servidores. */
+  `CREATE TABLE IF NOT EXISTS login_attempts (
+    key      TEXT PRIMARY KEY,
+    count    INTEGER NOT NULL,
+    reset_at INTEGER NOT NULL
+  )`,
   /* Campanhas montadas no painel. status: template|draft|partial|publishing|done. result guarda o que ja foi criado na Meta. */
   `CREATE TABLE IF NOT EXISTS launches (
     id           TEXT PRIMARY KEY,
@@ -538,6 +544,9 @@ async function migrate() {
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_dash_date ON visits (dashboard_id, created_at)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_fbclid ON visits (dashboard_id, fbclid)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_fbp ON visits (dashboard_id, fbp)`)
+      // A fila e lida o tempo todo por situacao e horario; a visita, pela sessao.
+      await db.execute(`CREATE INDEX IF NOT EXISTS idx_capi_due ON capi_queue (status, next_attempt_at, created_at)`)
+      await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_session ON visits (dashboard_id, visitor_id, session_id, created_at)`)
       await addColumn('offers', 'status', `TEXT NOT NULL DEFAULT 'active'`)
       // Oferta juntada a outra: some das telas e conta na principal.
       await addColumn('offers', 'merged_into', 'TEXT')
@@ -598,8 +607,12 @@ export async function ensureDefaultDashboard(): Promise<string> {
 }
 
 /** Valida que o dashboard existe antes de consultar metricas. */
+const existing = new Map<string, number>()
+/** Lembra por 2 minutos as operacoes que existem: cada visita de pagina perguntava ao banco. */
 export async function dashboardExists(id: string): Promise<boolean> {
+  if ((existing.get(id) ?? 0) > Date.now()) return true
   await initDb()
   const r = await db.execute({ sql: `SELECT 1 FROM dashboards WHERE id = ? LIMIT 1`, args: [id] })
+  if (r.rows.length) { if (existing.size > 500) existing.clear(); existing.set(id, Date.now() + 120e3) }
   return r.rows.length > 0
 }

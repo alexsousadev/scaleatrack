@@ -24,12 +24,15 @@ export type CapiEvent = {
 }
 
 /** Enfileira o evento uma unica vez por pixel. Reenvios do gateway sao ignorados. */
+/** Sem gravar: para juntar com outras escritas numa viagem so ao banco. */
+export const capiInsert = (dashboardId: string, pixelId: string, event: CapiEvent) => ({
+  sql: `INSERT OR IGNORE INTO capi_queue (id, dashboard_id, pixel_id, event_name, event_id, payload) VALUES (?,?,?,?,?,?)`,
+  args: [newId(), dashboardId, pixelId, event.eventName, event.eventId, JSON.stringify(event)],
+})
+
 export async function enqueueCapi(dashboardId: string, pixelId: string, event: CapiEvent) {
   await initDb()
-  await db.execute({
-    sql: `INSERT OR IGNORE INTO capi_queue (id, dashboard_id, pixel_id, event_name, event_id, payload) VALUES (?,?,?,?,?,?)`,
-    args: [newId(), dashboardId, pixelId, event.eventName, event.eventId, JSON.stringify(event)],
-  })
+  await db.execute(capiInsert(dashboardId, pixelId, event))
 }
 
 export function buildPayload(e: CapiEvent, sendIpRule: string) {
@@ -70,10 +73,23 @@ export function buildPayload(e: CapiEvent, sendIpRule: string) {
   }
 }
 
-async function sendEvent(row: any): Promise<string | null> {
-  const pixel: any = (await db.execute({ sql: `SELECT enabled, send_ip_rule FROM pixels WHERE id = ?`, args: [row.pixel_id] })).rows[0]
+type Pixels = Map<string, { pixel: any; targets: any[] }>
+
+/** Os pixels de uma rodada inteira em duas consultas, em vez de duas por evento. */
+async function loadPixels(ids: string[]): Promise<Pixels> {
+  const list = JSON.stringify([...new Set(ids)])
+  const [pixels, targets] = await Promise.all([
+    db.execute({ sql: `SELECT id, enabled, send_ip_rule FROM pixels WHERE id IN (SELECT value FROM json_each(?))`, args: [list] }),
+    db.execute({ sql: `SELECT * FROM pixel_targets WHERE pixel_id IN (SELECT value FROM json_each(?))`, args: [list] }),
+  ])
+  return new Map((pixels.rows as any[]).map((p) => [String(p.id), { pixel: p, targets: (targets.rows as any[]).filter((t) => String(t.pixel_id) === String(p.id)) }]))
+}
+
+async function sendEvent(row: any, pixels: Pixels): Promise<string | null> {
+  const found = pixels.get(String(row.pixel_id))
+  const pixel = found?.pixel
   if (!pixel || !pixel.enabled) return 'pixel inativo'
-  const targets = (await db.execute({ sql: `SELECT * FROM pixel_targets WHERE pixel_id = ?`, args: [row.pixel_id] })).rows as any[]
+  const targets = found.targets
   const ready = targets.filter((t) => t.capi_token)
   if (!ready.length) return 'pixel sem token da API de Conversoes'
 
@@ -119,8 +135,9 @@ export async function flushCapiQueue(limit = 100) {
 
   let sent = 0
   let failed = 0
+  const pixels = claimed.rows.length ? await loadPixels((claimed.rows as any[]).map((r) => String(r.pixel_id))) : new Map()
   const deliver = async (row: any) => {
-    const error = await sendEvent(row).catch((e: any) => e?.message || 'falha')
+    const error = await sendEvent(row, pixels).catch((e: any) => e?.message || 'falha')
     if (!error) {
       await db.execute({ sql: `UPDATE capi_queue SET status='sent', sent_at=datetime('now'), last_error=NULL WHERE id = ?`, args: [row.id] })
       sent++

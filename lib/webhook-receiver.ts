@@ -7,6 +7,7 @@ import { enqueueCapi, flushCapiQueue } from '@/lib/capi'
 import { offerOfSale, pixelAllowed, pixelsFor } from '@/lib/offer-config'
 import { notifyOrder } from '@/lib/notifications'
 import { tickRules } from '@/lib/rules'
+import { sameText } from '@/lib/auth-token'
 
 type WebhookPayload = {
   payload: any
@@ -85,7 +86,7 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
 
   if (h.secret) {
     const got = ((h.adapter || integrationPlatform(h.platform, h.name)) === 'hotmart' ? req.headers.get('x-hotmart-hottok') : null) || req.headers.get('x-webhook-secret') || req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || payload?.secret
-    if (got !== h.secret) return NextResponse.json({ ok: false, error: 'segredo invalido' }, { status: 401 })
+    if (!sameText(String(got ?? ''), String(h.secret))) return NextResponse.json({ ok: false, error: 'segredo invalido' }, { status: 401 })
   }
 
   if (h.apiTokenId) {

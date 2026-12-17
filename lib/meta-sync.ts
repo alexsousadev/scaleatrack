@@ -138,14 +138,19 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
           WHERE enabled = 0 AND platform = 'meta' AND COALESCE(access_token, '') <> ''${dashboardId ? ' AND dashboard_id = ?' : ''}`,
     args: dashboardId ? [dashboardId] : [],
   })
-  const inactiveAccounts = (await Promise.all((accountId ? [] : disabled.rows as any[]).map(async (a) => {
-    try {
-      return { account: a.account_id, name: a.name, activeCampaigns: await countActiveMetaCampaigns(a.account_id, a.access_token) }
-    } catch (e: any) {
-      warnings.push(`${a.name || a.account_id}: ${e?.message || 'falha'}`)
-      return null
+  // Tres por vez, como as ligadas: muitas contas paradas de uma vez estouravam o limite de consultas da Meta.
+  const checked: ({ account: any; name: any; activeCampaigns: number } | null)[] = []
+  const idle = [...(accountId ? [] : disabled.rows as any[])]
+  await Promise.all(Array.from({ length: 3 }, async () => {
+    for (let a; (a = idle.shift()); ) {
+      try {
+        checked.push({ account: a.account_id, name: a.name, activeCampaigns: await countActiveMetaCampaigns(a.account_id, a.access_token) })
+      } catch (e: any) {
+        warnings.push(`${a.name || a.account_id}: ${e?.message || 'falha'}`)
+      }
     }
-  }))).filter((a) => a && a.activeCampaigns > 0)
+  }))
+  const inactiveAccounts = checked.filter((a) => a && a.activeCampaigns > 0)
 
   return {
     ok: !warnings.length && !results.some((r) => r.error || r.balanceError),
