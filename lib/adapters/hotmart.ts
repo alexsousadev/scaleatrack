@@ -17,6 +17,7 @@ const STATUS: Record<string, OrderStatus> = {
   CHARGEBACK: 'chargedback',
   PURCHASE_BILLET_PRINTED: 'waiting_payment',
   PRINTED_BILLET: 'waiting_payment',
+  BILLET_PRINTED: 'waiting_payment',
   PURCHASE_DELAYED: 'waiting_payment',
   OVERDUE: 'waiting_payment',
   PRE_ORDER: 'waiting_payment',

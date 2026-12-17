@@ -166,6 +166,9 @@ export default function DashboardPage() {
         </Block>
 
         <Block title="Últimas vendas" hint="No período" aside={<Link href="/pedidos" className="text-sm text-brand hover:underline">Ver todas</Link>}>
+          {data.noPending && (
+            <p className="mb-4 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm">A Hotmart não está enviando as vendas pendentes para este painel. <Link href="/integracoes" className="font-medium text-brand hover:underline">Ver como ativar</Link></p>
+          )}
           {data.offers?.latest?.length ? (
             <ul className="-my-3 divide-y divide-line/60">
               {data.offers.latest.map((sale: any) => (
