@@ -5,7 +5,7 @@ import { converter } from './fx'
 /** 1: visualizacoes de video (Hook e Retencao). */
 const INSIGHTS_VERSION = 1
 
-export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: string) {
+export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: string, accountId?: string) {
   await initDb()
   const days = Math.min(Math.max(Number(daysInput) || 3, 1), 90)
 
@@ -16,7 +16,8 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
           WHERE platform = 'meta' AND COALESCE(access_token, '') <> ''${dashboardId ? ' AND dashboard_id = ?' : ''}`,
     args: dashboardId ? [dashboardId] : [],
   })
-  for (const t of tokens.rows as any[]) {
+  // Uma conta so: pula a busca de contas novas e o aviso das desligadas.
+  for (const t of accountId ? [] : tokens.rows as any[]) {
     try {
       await discoverMetaAccounts(t.dashboard_id, t.access_token)
     } catch (e: any) {
@@ -26,8 +27,8 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
 
   const accounts = await db.execute({
     sql: `SELECT a.*, d.tz_offset, d.currency AS dashboard_currency FROM ad_accounts a JOIN dashboards d ON d.id = a.dashboard_id
-          WHERE a.enabled = 1 AND a.platform = 'meta'${dashboardId ? ' AND a.dashboard_id = ?' : ''}`,
-    args: dashboardId ? [dashboardId] : [],
+          WHERE a.enabled = 1 AND a.platform = 'meta'${dashboardId ? ' AND a.dashboard_id = ?' : ''}${accountId ? ' AND a.account_id = ?' : ''}`,
+    args: [dashboardId, accountId].filter(Boolean) as string[],
   })
 
   const results: any[] = []
@@ -131,7 +132,7 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
           WHERE enabled = 0 AND platform = 'meta' AND COALESCE(access_token, '') <> ''${dashboardId ? ' AND dashboard_id = ?' : ''}`,
     args: dashboardId ? [dashboardId] : [],
   })
-  const inactiveAccounts = (await Promise.all((disabled.rows as any[]).map(async (a) => {
+  const inactiveAccounts = (await Promise.all((accountId ? [] : disabled.rows as any[]).map(async (a) => {
     try {
       return { account: a.account_id, name: a.name, activeCampaigns: await countActiveMetaCampaigns(a.account_id, a.access_token) }
     } catch (e: any) {

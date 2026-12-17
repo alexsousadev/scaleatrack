@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
+import LinkOffer from '../../components/link-offer'
 import { Empty, Loading, money, num, usePanel, useQuery } from '../../components/ui'
 
 const STATUS_LABEL: Record<string, { label: string; color: string }> = {
@@ -90,6 +91,13 @@ export default function PedidosPage() {
     return `${num(rows.length)} pedidos no período`
   }, [rows.length, status])
 
+  const [linking, setLinking] = useState('')
+  const loose = useMemo(() => {
+    const total = new Map<string, number>()
+    for (const r of rows) if (!r.offer && r.main_product) total.set(r.main_product, (total.get(r.main_product) ?? 0) + 1)
+    return [...total].sort((a, b) => b[1] - a[1])
+  }, [rows])
+
   function exportCsv() {
     const headers = ['data', 'cliente', 'email', 'produto', 'valor', 'plataforma', 'origem', 'campanha', 'status']
     const body = rows.map((r) => [
@@ -136,6 +144,23 @@ export default function PedidosPage() {
         <p role="status" className="text-sm text-muted sm:ml-auto">{title}</p>
       </div>
 
+      {!loading && loose.length > 0 && (
+        <details className="card group">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
+            <Icon name="alert" className="h-4 w-4 shrink-0 text-warn" /> {num(loose.length)} {loose.length === 1 ? 'produto vendido' : 'produtos vendidos'} sem oferta cadastrada<Icon name="chevron" className="ml-auto h-4 w-4 text-muted transition-transform group-open:rotate-180" />
+          </summary>
+          <ul className="max-h-72 divide-y divide-line/60 overflow-y-auto border-t border-line px-4 text-sm">
+            {loose.map(([name, total]) => (
+              <li key={name} className="flex items-center gap-3 py-2">
+                <span className="min-w-0 flex-1"><span className="block truncate" title={name}>{name}</span><span className="block text-xs text-muted">{num(total)} {total === 1 ? 'pedido' : 'pedidos'}</span></span>
+                <button type="button" onClick={() => setLinking(name)} className="btn">Vincular</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {linking && <LinkOffer product={linking} onClose={() => setLinking('')} />}
+
       {loading ? (
         <Loading rows={6} />
       ) : rows.length === 0 ? (
@@ -162,6 +187,7 @@ export default function PedidosPage() {
                   <Cell className="order-3 lg:order-none">
                     <div className="truncate" title={r.products}>{r.products || '-'}</div>
                     {Number(r.bump_only) === 1 && <div className="text-xs text-brand">Order bump</div>}
+                    {r.offer ? r.offer !== r.products && <div className="truncate text-xs text-muted" title={r.offer}>{r.offer}</div> : r.main_product && <div className="text-xs text-warn">Sem oferta cadastrada</div>}
                     <div className="truncate text-xs text-muted">{short(r.external_id)}</div>
                   </Cell>
                   <Cell className="text-right">
@@ -177,6 +203,12 @@ export default function PedidosPage() {
                   <Cell className="hidden lg:block">{r.capi_status === 'sent' ? <span className="text-good">Enviado</span> : <span className="text-muted">-</span>}</Cell>
                   <Cell className="order-4 text-right tabular-nums text-muted lg:order-none">{fmtDate(r.created_at)}</Cell>
                 </button>
+                {isOpen && !r.offer && r.main_product && (
+                  <div className="flex flex-wrap items-center gap-3 border-t border-line/60 bg-warn/5 px-4 py-3 text-sm">
+                    <p className="mr-auto min-w-0">Este produto não está em nenhuma oferta cadastrada.</p>
+                    <button type="button" onClick={() => setLinking(r.main_product)} className="btn">Vincular a uma oferta</button>
+                  </div>
+                )}
                 {isOpen && <SaleDetails row={r} currency={currency} />}
               </div>
             )

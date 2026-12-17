@@ -67,7 +67,8 @@ export async function offerResolver(dashboardId: string) {
   const ofOrder = (product?: string | null, campaignId?: string | null): string =>
     linked(campaignId) ?? ofProduct(product) ?? ofCampaign(campaignId) ?? (product || NO_OFFER)
   const idOf = (name: string) => registered.find((o) => o.name === name)?.id ?? null
-  return { ofCampaign, ofOrder, linked, idOf }
+  const isPaused = (name: string) => registered.find((o) => o.name === name)?.status === 'paused'
+  return { ofCampaign, ofOrder, linked, idOf, isPaused }
 }
 
 /** Order bump vale para a oferta do pedido principal. */
@@ -116,9 +117,9 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
     }),
   ])
 
-  const offers = new Map<string, { id: string | null; name: string; revenue: number; spend: number; cost: number; sales: number; campaigns: number; active: boolean }>()
+  const offers = new Map<string, { id: string | null; name: string; revenue: number; spend: number; cost: number; sales: number; campaigns: number; active: boolean; paused: boolean }>()
   const entry = (name: string) => {
-    const row = offers.get(name) ?? { id: resolver.idOf(name), name, revenue: 0, spend: 0, cost: 0, sales: 0, campaigns: 0, active: false }
+    const row = offers.get(name) ?? { id: resolver.idOf(name), name, revenue: 0, spend: 0, cost: 0, sales: 0, campaigns: 0, active: false, paused: resolver.isPaused(name) }
     offers.set(name, row)
     return row
   }

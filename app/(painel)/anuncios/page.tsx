@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
 import { Loading, money, num, ratio, usePanel, useQuery } from '../../components/ui'
@@ -20,8 +20,17 @@ export default function CampaignsPage() {
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
 
-  // Oferta escolhida pertence a operacao: ao trocar, volta para todas.
-  useEffect(() => { setOffer(''); setData(null) }, [dashboardId])
+  // Vindo de Ofertas (?oferta=), ja abre filtrado. A oferta pertence a operacao: ao trocar, volta para todas.
+  const first = useRef('')
+  useEffect(() => {
+    if (!dashboardId) return
+    first.current ||= dashboardId
+    const asked = first.current === dashboardId ? new URLSearchParams(window.location.search).get('oferta') ?? '' : ''
+    setOffer(asked)
+    const view = TABS.find(([id]) => id === new URLSearchParams(window.location.search).get('aba'))
+    if (first.current === dashboardId && view) setTab(view[0])
+    setData(null)
+  }, [dashboardId])
   useEffect(() => {
     if (!query) return
     let latest = 0
@@ -76,11 +85,11 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
         <div className="border-t border-line p-4 md:px-5">
           <div className="flex flex-wrap gap-2">
             <input type="search" aria-label="Buscar oferta" placeholder="Buscar oferta" value={search} onChange={(e) => setSearch(e.target.value)} className="field w-full sm:w-64" />
-            <select aria-label="Filtrar ofertas" value={only} onChange={(e) => setOnly(e.target.value)} className="field"><option value="all">Com movimento</option><option value="spend">Com gasto</option><option value="sales">Com venda</option></select>
-            <select aria-label="Ordenar ofertas" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="field"><option value="spend">Ordenar por gasto</option><option value="profit">Ordenar por lucro</option><option value="revenue">Ordenar por faturamento</option><option value="sales">Ordenar por vendas</option></select>
+            <select aria-label="Filtrar ofertas" value={only} onChange={(e) => setOnly(e.target.value)} className="field w-full sm:w-auto"><option value="all">Com movimento</option><option value="spend">Com gasto</option><option value="sales">Com venda</option></select>
+            <select aria-label="Ordenar ofertas" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="field w-full sm:w-auto"><option value="spend">Ordenar por gasto</option><option value="profit">Ordenar por lucro</option><option value="revenue">Ordenar por faturamento</option><option value="sales">Ordenar por vendas</option></select>
           </div>
           {rows.length === 0 ? <p className="py-8 text-center text-sm text-muted">{offers.length ? 'Nenhuma oferta com esses filtros.' : 'Nenhuma venda ou gasto no período.'}</p> : (
-            <ul className="mt-4 grid max-h-72 gap-2 overflow-y-auto sm:grid-cols-2 xl:grid-cols-4">
+            <ul className="mt-4 grid max-h-72 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 xl:grid-cols-4">
               {rows.map((o) => {
                 const on = o.name === selected
                 return (

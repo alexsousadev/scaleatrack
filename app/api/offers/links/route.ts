@@ -12,6 +12,18 @@ export async function GET(req: NextRequest) {
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
+    const campaignId = req.nextUrl.searchParams.get('campaignId')
+    if (campaignId) {
+      const rows = (await db.execute({
+        sql: `SELECT object_id AS id, level, name, adset_id, effective_status AS status FROM ad_objects
+              WHERE dashboard_id = ? AND campaign_id = ? AND level IN ('adset', 'ad') ORDER BY effective_status = 'ACTIVE' DESC, name`,
+        args: [dashboardId, campaignId],
+      })).rows as any[]
+      const item = (r: any) => ({ id: String(r.id), name: r.name || String(r.id), status: r.status })
+      return NextResponse.json({
+        adsets: rows.filter((r) => r.level === 'adset').map((s) => ({ ...item(s), ads: rows.filter((a) => a.level === 'ad' && a.adset_id === s.id).map(item) })),
+      })
+    }
     const [resolver, accounts, campaigns, links] = await Promise.all([
       offerResolver(dashboardId),
       db.execute({ sql: `SELECT account_id AS id, name, enabled FROM ad_accounts WHERE dashboard_id = ? ORDER BY enabled DESC, name`, args: [dashboardId] }),

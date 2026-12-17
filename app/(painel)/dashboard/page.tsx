@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import BarChart from '../../components/bar-chart'
 import { cachedJson } from '../../components/cached-json'
 import Icon, { type IconName } from '../../components/icons'
+import LinkOffer from '../../components/link-offer'
 import { CardGroup, decimal, Empty, Loading, money, num, pct, ratio, usePanel } from '../../components/ui'
 
 export default function DashboardPage() {
@@ -302,6 +303,7 @@ function Kpi({ icon, title, value, sub, tone, highlight }: { icon: IconName; tit
 
 function Offers({ title, tone, rows, currency, empty }: { title: string; tone: 'good' | 'bad'; rows: any[]; currency: string; empty: string }) {
   const total = rows.reduce((sum, r) => sum + r.profit, 0)
+  const [linking, setLinking] = useState('')
   return (
     <div className={`flex flex-col overflow-hidden rounded-lg border ${tone === 'good' ? 'border-good/30 bg-good/5' : 'border-bad/30 bg-bad/5'}`}>
       <div className={`flex items-center gap-2 border-b px-4 py-2.5 text-sm font-medium ${tone === 'good' ? 'border-good/30 text-good' : 'border-bad/30 text-bad'}`}>
@@ -314,12 +316,15 @@ function Offers({ title, tone, rows, currency, empty }: { title: string; tone: '
             <li key={r.name} className="flex items-center gap-3 px-4 py-3 text-sm">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="truncate font-medium" title={r.name}>{r.name}</span>
-                  {r.active && <span className="tag bg-brand/15 text-brand">Ativa</span>}
+                  <Link href={`/anuncios?oferta=${encodeURIComponent(r.name)}&aba=resumo`} className="truncate font-medium underline-offset-4 hover:text-brand hover:underline" title={`${r.name}: ver funil`}>{r.name}</Link>
+                  {r.paused ? <span className="tag bg-warn/15 text-warn">Em pausa</span> : r.active && <span className="tag bg-brand/15 text-brand">Ativa</span>}
                 </div>
                 <div className="mt-0.5 truncate text-xs text-muted">
                   {r.spend > 0 ? `ROAS ${ratio(r.roas)}x · ` : ''}{num(r.sales)} {r.sales === 1 ? 'venda' : 'vendas'} · {r.spend > 0 ? `gasto ${money(r.spend, currency)}` : 'sem gasto registrado'}
                 </div>
+                {!r.id && (r.name === 'Sem oferta identificada'
+                  ? <Link href="/anuncios?aba=vincular" className="mt-1 inline-block text-xs text-brand hover:underline">Vincular campanhas a uma oferta</Link>
+                  : <button type="button" onClick={() => setLinking(r.name)} className="mt-1 text-xs text-brand hover:underline">Não cadastrada. Vincular ou criar oferta</button>)}
               </div>
               <span className={`shrink-0 font-semibold tabular-nums ${TONES[tone].text}`}>{money(r.profit, currency)}</span>
             </li>
@@ -329,6 +334,7 @@ function Offers({ title, tone, rows, currency, empty }: { title: string; tone: '
       <div className={`flex items-center justify-between border-t px-4 py-2.5 text-sm font-semibold ${tone === 'good' ? 'border-good/30' : 'border-bad/30'}`}>
         Total no {tone === 'good' ? 'positivo' : 'negativo'}<span className={`tabular-nums ${TONES[tone].text}`}>{money(total, currency)}</span>
       </div>
+      {linking && <LinkOffer product={linking} onClose={() => setLinking('')} />}
     </div>
   )
 }

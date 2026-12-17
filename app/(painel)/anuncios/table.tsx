@@ -2,10 +2,12 @@
 
 import Link from 'next/link'
 import { cachedJson } from '../../components/cached-json'
+import Thumb, { type Media } from '../../components/ad-thumb'
 import Icon from '../../components/icons'
 import MetricGuide from '../../components/metric-guide'
 import { matchesMetricFilter, metricClass, metricValue, type MetricFilter } from '../../../lib/metric-thresholds'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import AdPreview, { type PreviewTarget } from './preview'
 import { decimal, Empty, Loading, Modal, money, num, ratio, usePanel, useQuery } from '../../components/ui'
 
 type LevelId = 'account' | 'campaign' | 'adset' | 'ad'
@@ -157,7 +159,7 @@ function bidOrBudgetLabel(r: any, currency: string) {
 
 export default function MetaTable({ offer }: { offer: string }) {
   const query = useQuery()
-  const { currency } = usePanel()
+  const { currency, dashboardId } = usePanel()
   const [level, setLevel] = useState<LevelId>('campaign')
   const [trail, setTrail] = useState<{ level: LevelId; id: string; name: string }[]>([])
   const [status, setStatus] = useState('')
@@ -171,6 +173,8 @@ export default function MetaTable({ offer }: { offer: string }) {
   // Personalizacao de colunas
   const [visibleColumns, setVisibleColumns] = useState<ColumnKey[]>(getInitialColumns)
   const [modalOpen, setModalOpen] = useState(false)
+  const [preview, setPreview] = useState<PreviewTarget | null>(null)
+  const [media, setMedia] = useState<Record<string, Media>>({})
   const [tempColumns, setTempColumns] = useState<ColumnKey[]>(visibleColumns)
 
   useEffect(() => {
@@ -243,6 +247,18 @@ export default function MetaTable({ offer }: { offer: string }) {
     })
   }, [rows, status, search, sortField, sortOrder, metricFilter])
 
+  // Miniaturas dos anuncios na tela, uma vez cada.
+  const asked = useRef(new Set<string>())
+  useEffect(() => {
+    const ids = level === 'ad' && !loading ? filtered.slice(0, 150).map((r) => String(r.id)).filter((id) => !asked.current.has(id)) : []
+    if (!ids.length) return
+    ids.forEach((id) => asked.current.add(id))
+    for (let i = 0; i < ids.length; i += 50) {
+      fetch('/api/creatives/media', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, ads: ids.slice(i, i + 50) }) })
+        .then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setMedia((m) => ({ ...m, ...j.media })) }).catch(() => {})
+    }
+  }, [level, loading, filtered, dashboardId])
+
   function handleSort(field: string) {
     if (sortField === field) {
       setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))
@@ -286,6 +302,8 @@ export default function MetaTable({ offer }: { offer: string }) {
     setTrail([...trail, { level, id: row.id, name: row.name }])
     setLevel(nextLevel)
   }
+
+  const open = (row: any) => { if (level !== 'account') setPreview({ id: String(row.id), level, name: row.name }) }
 
   function backTo(index: number) {
     const nextTrail = trail.slice(0, index + 1)
@@ -450,10 +468,10 @@ export default function MetaTable({ offer }: { offer: string }) {
         </p>
       </div>
 
-      <div role="radiogroup" aria-label="Status" className="flex flex-wrap gap-2">
+      <div role="radiogroup" aria-label="Status" className="-mx-4 flex gap-2 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
         {STATUS_OPTIONS.map((o) => (
           <button key={o.id} role="radio" aria-checked={status === o.id} onClick={() => setStatus(o.id)}
-                  className={`h-8 rounded-full border px-3 text-sm transition-colors ${status === o.id ? 'border-brand bg-brand/15 text-fg' : 'border-line text-muted hover:text-fg'}`}>{o.label}</button>
+                  className={`h-9 shrink-0 rounded-full border px-3 text-sm transition-colors md:h-8 ${status === o.id ? 'border-brand bg-brand/15 text-fg' : 'border-line text-muted hover:text-fg'}`}>{o.label}</button>
         ))}
       </div>
 
@@ -517,12 +535,14 @@ export default function MetaTable({ offer }: { offer: string }) {
                     <td className="sticky left-0 z-10 border-b border-line/60 bg-panel px-4 py-2.5 group-hover:bg-panel-2">
                       <div className="flex w-40 items-center gap-3 md:w-64">
                         <span className={`h-2 w-2 shrink-0 rounded-full ${r.status === 'ACTIVE' ? 'bg-good' : 'bg-line'}`} />
-                        <div className="min-w-0">
+                        {level === 'ad' && <button type="button" onClick={() => open(r)} tabIndex={-1} aria-hidden="true" className="hidden shrink-0 md:block"><Thumb media={media[r.id] ?? null} small className="h-10 w-10 rounded-md" /></button>}
+                        <div className="min-w-0 flex-1">
                           {childLevel(level)
                             ? <button className="block max-w-full truncate text-left font-medium hover:underline" title={r.name}>{r.name}</button>
-                            : <div className="truncate font-medium" title={r.name}>{r.name}</div>}
+                            : <button type="button" onClick={() => open(r)} className="block max-w-full truncate text-left font-medium hover:underline" title={r.name}>{r.name}</button>}
                           <div className="text-xs text-muted">{statusLabel(r.status)}</div>
                         </div>
+                        {level !== 'account' && <button type="button" onClick={(e) => { e.stopPropagation(); open(r) }} aria-label={`Ver anúncio de ${r.name}`} title="Ver anúncio" className="-my-1 grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg"><Icon name="eye" /></button>}
                       </div>
                     </td>
                     {isCol('bid') && <Td muted={Number(r.bidAmount || r.budget || 0) <= 0}>{bidOrBudgetLabel(r, r.accountCurrency || currency)}</Td>}
@@ -590,6 +610,7 @@ export default function MetaTable({ offer }: { offer: string }) {
         </div>
       )}
 
+      {preview && <AdPreview key={preview.id} target={preview} onClose={() => setPreview(null)} />}
       {modalOpen && (
         <Modal title="Personalizar colunas" description="Escolha quais métricas aparecem na tabela." onClose={() => setModalOpen(false)}
                footer={<>

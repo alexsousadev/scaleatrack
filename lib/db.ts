@@ -493,6 +493,7 @@ async function migrate() {
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_dash_date ON visits (dashboard_id, created_at)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_fbclid ON visits (dashboard_id, fbclid)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_fbp ON visits (dashboard_id, fbp)`)
+      await addColumn('offers', 'status', `TEXT NOT NULL DEFAULT 'active'`)
       await addColumn('dashboards', 'color', 'TEXT')
       await addColumn('dashboards', 'is_default', 'INTEGER NOT NULL DEFAULT 0')
       await addColumn('orders', 'integration_id', 'TEXT')

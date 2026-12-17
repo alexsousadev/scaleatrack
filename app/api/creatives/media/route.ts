@@ -7,7 +7,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-/** Renova na Meta a imagem e o texto de ate 50 anuncios da operacao. */
+/** Renova na Meta, se venceu ou o criativo mudou, a imagem e o texto de ate 50 anuncios da operacao. */
 export async function POST(req: NextRequest) {
   try {
     const { dashboardId, ads } = await req.json()
@@ -16,7 +16,9 @@ export async function POST(req: NextRequest) {
     const rows = (await db.execute({
       sql: `SELECT o.object_id, o.account_id, a.access_token FROM ad_objects o
             JOIN ad_accounts a ON a.dashboard_id = o.dashboard_id AND a.platform = o.platform AND a.account_id = o.account_id
-            WHERE o.dashboard_id = ? AND o.platform = 'meta' AND o.level = 'ad' AND o.object_id IN (SELECT value FROM json_each(?))`,
+            WHERE o.dashboard_id = ? AND o.platform = 'meta' AND o.level = 'ad' AND o.object_id IN (SELECT value FROM json_each(?))
+              AND NOT EXISTS (SELECT 1 FROM ad_media m WHERE m.dashboard_id = o.dashboard_id AND m.ad_id = o.object_id
+                AND m.expires_at > unixepoch() + 3600 AND (o.creative_id IS NULL OR m.creative_id IS NULL OR m.creative_id = o.creative_id))`,
       args: [String(dashboardId || ''), JSON.stringify(ids)],
     })).rows as any[]
     const accounts = new Map<string, { token: string; ids: string[] }>()

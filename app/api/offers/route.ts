@@ -90,6 +90,14 @@ export async function PATCH(req: NextRequest) {
       set.page_url = String(b.pageUrl).trim() || null
       if (set.page_url && !isUrl(set.page_url)) return bad('A página de vendas precisa começar com https://')
     }
+    if (b.status === 'active' || b.status === 'paused') set.status = b.status
+    const added = String(b.addProduct || '').trim()
+    if (added) {
+      set.products = JSON.stringify([...new Set([...offer.products, added])].slice(-50))
+      // Um produto pertence a uma oferta so: sai de qualquer outra.
+      const others = (await listOffers(String(b.dashboardId))).filter((o) => o.id !== offer.id && o.products.includes(added))
+      if (others.length) await db.batch(others.map((o) => ({ sql: `UPDATE offers SET products = ? WHERE id = ?`, args: [JSON.stringify(o.products.filter((p) => p !== added)), o.id] })), 'write')
+    }
     if (b.products !== undefined) set.products = JSON.stringify(strings(b.products, 50))
     if (b.checkoutPlatform !== undefined) set.checkout_platform = String(b.checkoutPlatform).slice(0, 30)
     if (b.checkoutLinks !== undefined) {

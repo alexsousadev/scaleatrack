@@ -2,13 +2,13 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { cachedJson } from '../../components/cached-json'
+import Thumb, { type Media } from '../../components/ad-thumb'
 import Icon from '../../components/icons'
 import { Loading, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui'
 import Detail from './detail'
 import Picker, { type Option } from './picker'
 
 type Totals = { spend: number; revenue: number; cost: number; sales: number; impressions: number; clicks: number; ic: number; video3s: number; thruplays: number; videoImpressions: number }
-type Media = { kind: 'video' | 'image' | null; key: string | null; image: string | null; title: string | null; body: string | null }
 type Ad = Omit<Totals, 'videoImpressions'> & { id: string; name: string; status: string | null; campaignId: string | null; adsetId: string | null; campaign: string | null; adset: string | null; media: Media | null; stale: boolean; days: number[] | null }
 type Creative = ReturnType<typeof measure> & { key: string; name: string; ads: Ad[]; media: Media | null; days: number[] | null }
 
@@ -163,8 +163,8 @@ export default function CreativesPage() {
       </dl>
 
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto font-semibold">{offer ? 'Melhores criativos da oferta' : 'Melhores criativos'} <span className="font-normal text-muted">{num(rows.length)}</span></h2>
-        <select aria-label="Ordenar criativos" value={sort} onChange={(e) => setSort(e.target.value as Metric)} className="field">{[...new Set([...columns, ...cards])].map((m) => <option key={m} value={m}>Ordenar por {METRICS[m]!.label}</option>)}</select>
+        <h2 className="mr-auto w-full font-semibold sm:w-auto">{offer ? 'Melhores criativos da oferta' : 'Melhores criativos'} <span className="font-normal text-muted">{num(rows.length)}</span></h2>
+        <select aria-label="Ordenar criativos" value={sort} onChange={(e) => setSort(e.target.value as Metric)} className="field w-full sm:w-auto">{[...new Set([...columns, ...cards])].map((m) => <option key={m} value={m}>Ordenar por {METRICS[m]!.label}</option>)}</select>
         <Toggle label="Exibição" value={view} onChange={(v) => setView(v as typeof view)} items={[['grid', 'Grade', 'grid'], ['list', 'Lista', 'list']]} />
         <Toggle label="Tipo" value={kind} onChange={(v) => setKind(v as typeof kind)} items={[['', 'Todos'], ['video', 'Vídeo'], ['image', 'Imagem']]} />
       </div>
@@ -233,18 +233,6 @@ function Toggle({ label, value, items, onChange }: { label: string; value: strin
     <div role="group" aria-label={label} className="segmented">
       {items.map(([id, name, icon]) => <button key={id} aria-pressed={value === id} onClick={() => onChange(id)} className={`segment ${value === id ? 'bg-panel-2 font-medium text-fg' : ''}`}>{icon && <Icon name={icon} />}{name}</button>)}
     </div>
-  )
-}
-
-function Thumb({ media, className, small }: { media: Media | null; className: string; small?: boolean }) {
-  const [broken, setBroken] = useState('')
-  const src = media?.image && media.image !== broken ? media.image : null
-  return (
-    <span className={`relative grid place-items-center overflow-hidden bg-ink text-muted ${className}`}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {src ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(src)} className="absolute inset-0 h-full w-full object-cover" /> : <Icon name="creatives" className={small ? 'h-4 w-4' : 'h-8 w-8'} />}
-      {media?.kind === 'video' && !small && <span className="absolute bottom-3 left-3 flex items-center gap-1 rounded-md bg-ink/80 px-2 py-1 text-xs text-fg"><Icon name="play" className="h-3 w-3" />Vídeo</span>}
-    </span>
   )
 }
 

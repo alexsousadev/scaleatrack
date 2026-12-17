@@ -141,8 +141,8 @@ export function Empty({ children }: { children: React.ReactNode }) {
 }
 
 /** <dialog> nativo: Esc fecha, o foco fica preso dentro e volta pro botao de origem. */
-export function Modal({ title, description, onClose, children, footer }: {
-  title: string; description?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode
+export function Modal({ title, description, onClose, children, footer, wide }: {
+  wide?: boolean; title: string; description?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -153,7 +153,7 @@ export function Modal({ title, description, onClose, children, footer }: {
   return (
     <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose() }}
             onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}
-            className="m-auto w-[calc(100%-2rem)] max-w-md rounded-lg border border-line bg-panel p-0 text-fg shadow-[0_24px_64px_rgba(0,0,0,0.5)]">
+            className={`m-auto w-[calc(100%-2rem)] ${wide ? 'max-w-2xl' : 'max-w-md'} rounded-lg border border-line bg-panel p-0 text-fg shadow-[0_24px_64px_rgba(0,0,0,0.5)]`}>
       <div className="flex max-h-[85dvh] flex-col">
         <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div>
@@ -186,16 +186,16 @@ export function RangePicker() {
     <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
       <div className="flex max-w-full overflow-x-auto rounded-lg border border-line bg-ink p-0.5 [scrollbar-width:none]" role="group" aria-label="Período">
         {ranges.map((r) => (
-          <button key={r.label} aria-pressed={active?.label === r.label} className="chip"
-                  onClick={() => { setCustom(false); setRange(r.from, r.to) }}>{r.label}</button>
+          <button key={r.label} aria-pressed={active?.label === r.label} className="chip px-2 sm:px-3"
+                  onClick={() => { setCustom(false); setRange(r.from, r.to) }}>{r.label.endsWith(' dias') ? <>{r.label.slice(0, -5)}<span className="sm:hidden">d</span><span className="hidden sm:inline">&nbsp;dias</span></> : r.label}</button>
         ))}
-        <button aria-pressed={showDates} className="chip" onClick={() => setCustom(true)}>Personalizado</button>
+        <button aria-pressed={showDates} className="chip px-2 sm:px-3" onClick={() => setCustom(true)}>Personalizado</button>
       </div>
       {showDates && (
-        <div className="flex items-center gap-2">
-          <input type="date" aria-label="Data inicial" value={from} max={to} onChange={(e) => e.target.value && setRange(e.target.value, to)} className="field" />
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <input type="date" aria-label="Data inicial" value={from} max={to} onChange={(e) => e.target.value && setRange(e.target.value, to)} className="field min-w-0 flex-1 px-2 sm:px-3" />
           <span className="text-sm text-muted">até</span>
-          <input type="date" aria-label="Data final" value={to} min={from} onChange={(e) => e.target.value && setRange(from, e.target.value)} className="field" />
+          <input type="date" aria-label="Data final" value={to} min={from} onChange={(e) => e.target.value && setRange(from, e.target.value)} className="field min-w-0 flex-1 px-2 sm:px-3" />
         </div>
       )}
     </div>

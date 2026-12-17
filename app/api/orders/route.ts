@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
+import { offerResolver } from '@/lib/offers'
 import { errorResponse, readContext } from '@/lib/request'
 
 export const runtime = 'nodejs'
@@ -22,6 +23,7 @@ export async function GET(req: NextRequest) {
                       o.gross_cents, o.net_cents, o.gateway_fee_cents, o.tax_cents, o.cost_cents, o.original_currency, o.original_net_cents,
                       o.src, o.sck, o.utm_source, o.utm_medium, o.utm_campaign, o.utm_content, o.utm_term,
                       o.traffic_source, o.account_id, o.campaign_id, o.adset_id, o.ad_id,
+                      (SELECT product_name FROM order_items i WHERE i.order_id = COALESCE(o.parent_id, o.id) ORDER BY i.is_bump, i.price_cents DESC LIMIT 1) AS main_product,
                       o.visitor_id, o.fbp, o.fbc, o.created_at, o.approved_at, o.refunded_at,
                       (SELECT group_concat(product_name, ' + ') FROM (SELECT DISTINCT product_name FROM order_items i WHERE i.order_id = o.id ORDER BY is_bump)) AS products,
                       (SELECT SUM(CASE WHEN is_bump = 1 THEN 1 ELSE 0 END) FROM order_items i WHERE i.order_id = o.id) AS bumps,
@@ -85,7 +87,7 @@ export async function GET(req: NextRequest) {
         dashboardId, range.fromUtc, range.toUtc,
       ],
     })
-    const [r, facets] = await Promise.all([ordersQuery, facetsQuery])
+    const [r, facets, resolver] = await Promise.all([ordersQuery, facetsQuery, offerResolver(dashboardId)])
     const options = { products: [] as string[], platforms: [] as string[], campaigns: [] as string[], origins: [] as string[] }
     for (const f of facets.rows as any[]) {
       if (!f.value) continue
@@ -95,7 +97,11 @@ export async function GET(req: NextRequest) {
       if (f.kind === 'origin') options.origins.push(String(f.value))
     }
 
-    return NextResponse.json({ currency, orders: r.rows, options })
+    return NextResponse.json({ currency, orders: (r.rows as any[]).map((o) => {
+      const name = resolver.ofOrder(o.main_product, o.campaign_id)
+      // So oferta cadastrada conta; sem ela, a tela oferece vincular.
+      return { ...o, offer: resolver.idOf(name) ? name : null }
+    }), options })
   } catch (e) {
     return errorResponse(e)
   }

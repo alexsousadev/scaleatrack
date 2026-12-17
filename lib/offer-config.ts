@@ -5,10 +5,10 @@ const list = (v: unknown): string[] => {
   try { const j = JSON.parse(String(v || '[]')); return Array.isArray(j) ? j.map(String) : [] } catch { return [] }
 }
 
-export type Offer = { id: string; name: string; products: string[]; pageUrl: string; checkoutPlatform: string; checkoutLinks: string[]; doneSteps: string[]; createdAt: string }
+export type Offer = { status: 'active' | 'paused'; id: string; name: string; products: string[]; pageUrl: string; checkoutPlatform: string; checkoutLinks: string[]; doneSteps: string[]; createdAt: string }
 
 export const parseOffer = (r: any): Offer => ({
-  id: String(r.id), name: String(r.name), products: list(r.products), pageUrl: String(r.page_url || ''), checkoutPlatform: String(r.checkout_platform || ''),
+  status: r.status === 'paused' ? 'paused' : 'active', id: String(r.id), name: String(r.name), products: list(r.products), pageUrl: String(r.page_url || ''), checkoutPlatform: String(r.checkout_platform || ''),
   checkoutLinks: list(r.checkout_links), doneSteps: list(r.done_steps), createdAt: String(r.created_at),
 })
 

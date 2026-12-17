@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Dashboard obrigatório.' }, { status: 400 })
   }
   try {
-    return NextResponse.json(await syncEnabledMetaAccounts(Number(body?.days || 7), body.dashboardId))
+    return NextResponse.json(await syncEnabledMetaAccounts(Number(body?.days || 7), body.dashboardId, typeof body.accountId === 'string' ? body.accountId : undefined))
   } catch {
     return NextResponse.json({ error: 'Não foi possível sincronizar as contas. Tente novamente.' }, { status: 500 })
   }

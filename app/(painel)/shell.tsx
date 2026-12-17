@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useRef } from 'react'
 import MetaRefresh from '../components/meta-refresh'
 import Logo from '../components/logo'
 import Icon, { type IconName } from '../components/icons'
@@ -9,8 +10,8 @@ import { OperationSwitcher } from '../components/operations'
 import SaleNotifier from '../components/sale-notifier'
 import { PanelProvider, RangePicker, usePanel } from '../components/ui'
 
-const NAV: { href: string; label: string; title?: string; hint: string; short?: string; icon: IconName }[] = [
-  { href: '/dashboard', label: 'Dashboard', title: 'Dashboard geral', hint: 'Receita, investimento, lucro e as ofertas que puxam o resultado.', icon: 'dashboard' },
+const NAV: { href: string; label: string; hint: string; short?: string; icon: IconName }[] = [
+  { href: '/dashboard', label: 'Dashboard', hint: 'Receita, investimento, lucro e as ofertas que puxam o resultado.', icon: 'dashboard' },
   { href: '/anuncios', label: 'Campanhas', short: 'Anúncios', hint: 'Desempenho por conta, campanha, conjunto e anúncio.', icon: 'campaigns' },
   { href: '/subir', label: 'Subir campanha', short: 'Subir', hint: 'Monte a estrutura aqui e envie para a Meta sem os extras automáticos.', icon: 'launch' },
   { href: '/criativos', label: 'Criativos', hint: 'Quais imagens e vídeos dão lucro em cada oferta.', icon: 'creatives' },
@@ -21,7 +22,10 @@ const NAV: { href: string; label: string; title?: string; hint: string; short?: 
   { href: '/integracoes', label: 'Integrações', short: 'Conexões', hint: 'Contas de anúncio, pixel e webhooks.', icon: 'integrations' },
 ]
 
-const SETTINGS = { href: '/configuracoes', label: 'Configurações', title: undefined, hint: 'Avisos de venda, resumo do dia e operações.' }
+const SETTINGS = { href: '/configuracoes', label: 'Configurações', hint: 'Avisos de venda, resumo do dia e operações.' }
+
+/** Atalhos fixos no celular; o resto fica em "Mais". */
+const MOBILE = ['/dashboard', '/anuncios', '/subir', '/pedidos']
 
 async function logout() {
   await fetch('/api/auth/logout', { method: 'POST' })
@@ -34,14 +38,12 @@ function Header({ title, hint, comPeriodo, comMeta }: { title: string; hint?: st
   return (
     <header className="card mb-5">
       <div className="flex flex-wrap items-center gap-3 p-4 md:px-5">
-        <div className="w-full min-w-0 sm:mr-auto sm:w-auto">
+        <div className="mr-auto min-w-0">
           <h1 className="text-xl font-semibold">{title}</h1>
           {hint && <p className="mt-0.5 hidden text-sm text-muted sm:block">{hint}</p>}
         </div>
         <div id="header-actions" className="contents" />
         {comMeta && <MetaRefresh />}
-        <Link href="/configuracoes" aria-label="Configurações" className="btn px-2.5 md:hidden"><Icon name="settings" /></Link>
-        <button onClick={logout} aria-label="Sair" className="btn px-2.5 md:hidden"><Icon name="logout" /></button>
       </div>
       {comPeriodo && (
         <div className="flex flex-wrap items-center gap-2 border-t border-line p-3 md:px-5">
@@ -85,7 +87,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 flex-1 p-4 pb-24 md:px-8 md:py-6">
           <div className="mx-auto max-w-[1600px]">
             <div className="mb-3 md:hidden"><OperationSwitcher /></div>
-            <Header title={current?.title ?? current?.label ?? ''} hint={current?.hint} comPeriodo={pathname !== '/integracoes' && pathname !== '/subir' && pathname !== SETTINGS.href} comMeta={pathname !== SETTINGS.href && pathname !== '/subir'} />
+            <Header title={current?.label ?? ''} hint={current?.hint} comPeriodo={pathname !== '/integracoes' && pathname !== '/subir' && pathname !== SETTINGS.href} comMeta={pathname !== SETTINGS.href && pathname !== '/subir'} />
             <div id="panel-notices" />
             {children}
           </div>
@@ -93,16 +95,51 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
         <SaleNotifier />
 
-        <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-30 flex overflow-x-auto [scrollbar-width:none] border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
-          {NAV.map((n) => (
-            <Link key={n.href} href={n.href} aria-current={pathname === n.href ? 'page' : undefined}
-                  className={`flex h-14 min-w-[3.6rem] flex-1 flex-col items-center justify-center gap-1 text-[10px] ${pathname === n.href ? 'text-fg' : 'text-muted'}`}>
-              <Icon name={n.icon} className={`h-5 w-5 ${pathname === n.href ? 'text-brand' : ''}`} />
-              <span className="max-w-full truncate px-0.5">{n.short ?? n.label}</span>
-            </Link>
-          ))}
-        </nav>
+        <MobileNav pathname={pathname} />
       </div>
     </PanelProvider>
+  )
+}
+
+function MobileNav({ pathname }: { pathname: string }) {
+  const sheet = useRef<HTMLDialogElement>(null)
+  const close = () => sheet.current?.close()
+  const fixed = NAV.filter((n) => MOBILE.includes(n.href))
+  const rest = [...NAV.filter((n) => !MOBILE.includes(n.href)), { ...SETTINGS, icon: 'settings' as IconName }]
+  const inRest = rest.some((n) => n.href === pathname)
+  const item = (active: boolean) => `flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] ${active ? 'font-medium text-fg' : 'text-muted'}`
+  const row = 'flex h-12 w-full items-center gap-3 rounded-lg px-3 text-base'
+
+  return (
+    <>
+      <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
+        {fixed.map((n) => (
+          <Link key={n.href} href={n.href} aria-current={pathname === n.href ? 'page' : undefined} className={item(pathname === n.href)}>
+            <Icon name={n.icon} className={`h-5 w-5 ${pathname === n.href ? 'text-brand' : ''}`} />
+            <span className="max-w-full truncate px-0.5">{n.href === '/subir' ? n.short : n.label}</span>
+          </Link>
+        ))}
+        <button type="button" aria-haspopup="dialog" onClick={() => sheet.current?.showModal()} className={item(inRest)}>
+          <Icon name="list" className={`h-5 w-5 ${inRest ? 'text-brand' : ''}`} />
+          <span>Mais</span>
+        </button>
+      </nav>
+      <dialog ref={sheet} aria-label="Mais telas" onClick={(e) => { if (e.target === e.currentTarget) close() }}
+              className="sheet mx-0 mb-0 mt-auto w-full max-w-none rounded-t-2xl border-t border-line bg-panel p-0 text-fg md:hidden">
+        <div className="space-y-0.5 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <div className="flex items-center justify-between pb-1 pl-3">
+            <h2 className="font-semibold">Mais telas</h2>
+            <button type="button" onClick={close} aria-label="Fechar" className="grid h-11 w-11 place-items-center rounded-lg text-muted"><Icon name="close" /></button>
+          </div>
+          {rest.map((n) => (
+            <Link key={n.href} href={n.href} onClick={close} aria-current={pathname === n.href ? 'page' : undefined}
+                  className={`${row} ${pathname === n.href ? 'bg-accent font-medium text-white' : 'active:bg-panel-2'}`}>
+              <Icon name={n.icon} className={`h-5 w-5 ${pathname === n.href ? '' : 'text-muted'}`} />{n.label}
+            </Link>
+          ))}
+          <button type="button" onClick={logout} className={`${row} text-muted active:bg-panel-2`}><Icon name="logout" className="h-5 w-5" />Sair</button>
+        </div>
+      </dialog>
+    </>
   )
 }
