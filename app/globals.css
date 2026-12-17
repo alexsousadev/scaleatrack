@@ -96,6 +96,9 @@
 /* Linhas fora da tela nao sao desenhadas: listas longas rolam sem travar. */
 .row-lazy { content-visibility: auto; contain-intrinsic-size: auto 76px; }
 
+/* O nome fica so como uma mancha; o texto em volta continua normal. */
+::highlight(private-name) { color: transparent; text-shadow: 0 0 9px rgb(205 218 238 / 0.9); }
+
 /* Nomes escondidos: imagem, previa, texto do anuncio e campo com o nome ficam borrados. */
 [data-private='on'] :is(main, dialog) :is(img, iframe, video, textarea, [data-ad-text] > :not(summary)) { filter: blur(14px); }
 [data-private='on'] [data-covered] { filter: blur(6px); }

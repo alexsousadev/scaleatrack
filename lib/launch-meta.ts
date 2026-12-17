@@ -337,6 +337,27 @@ export async function setAdStatus(dashboardId: string, id: string, on: boolean, 
   return { status, effective: String(now.effective_status) }
 }
 
+/** Muda o orcamento ou o lance a partir do valor que esta na Meta agora, nao do ultimo sincronizado. */
+export async function changeAmount(dashboardId: string, id: string, kind: 'budget' | 'bid', next: (current: number) => number | null, checkOnly = false) {
+  await initDb()
+  const row: any = (await db.execute({ sql: `SELECT account_id FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta' AND level IN ('campaign', 'adset')`, args: [dashboardId, id] })).rows[0]
+  if (!row) throw new LaunchError('Campanha não encontrada nesta operação.')
+  const { token } = await launchAccount(dashboardId, String(row.account_id))
+  const now = await graph<any>(`${GRAPH}/${id}?fields=effective_status,${kind === 'bid' ? 'bid_amount' : 'daily_budget,lifetime_budget'}&access_token=${encodeURIComponent(token)}`)
+  if (now.effective_status !== 'ACTIVE') throw new LaunchError('Não está mais ativo na Meta.')
+  const field = kind === 'bid' ? 'bid_amount' : Number(now.daily_budget) > 0 ? 'daily_budget' : 'lifetime_budget'
+  const from = Number(now[field]) || 0
+  if (!from) throw new LaunchError(kind === 'bid' ? 'Este conjunto não usa limite de lance.' : 'O orçamento não fica neste nível.')
+  const to = next(from)
+  if (to == null) return { from, to: from }
+  await post(id, token, { [field]: to, ...(checkOnly ? VALIDATE : {}) })
+  if (!checkOnly) await db.execute({
+    sql: `UPDATE ad_objects SET ${kind === 'bid' ? 'bid_amount_cents = ?1' : `budget_cents = ?1, ${field}_cents = ?1`}, updated_at = datetime('now') WHERE dashboard_id = ?2 AND object_id = ?3`,
+    args: [to, dashboardId, id],
+  })
+  return { from, to }
+}
+
 export function launchErrorResponse(e: unknown) {
   const known = e instanceof LaunchError
   return Response.json({ error: (e as Error)?.message || 'Erro inesperado.', help: known ? e.help : undefined }, { status: known ? 422 : 500 })

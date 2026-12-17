@@ -1,0 +1,14 @@
+# O plano gratuito da Vercel so agenda uma vez por dia. Isto acorda o painel para conferir as regras vencidas.
+name: Conferir regras
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  conferir:
+    if: github.repository == 'alexsousadev/scaleatrack'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: curl -fsS --max-time 90 --retry 1 https://scaleatrack.vercel.app/api/cron/rules

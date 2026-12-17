@@ -3,6 +3,7 @@ import { handleWebhookHead, handleWebhookPost, validateWebhookEndpoint } from '@
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
 /**
  * Endpoint que o gateway chama:

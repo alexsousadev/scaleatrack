@@ -6,6 +6,7 @@ import { integrationPlatform } from '@/lib/integration-platform'
 import { enqueueCapi, flushCapiQueue } from '@/lib/capi'
 import { offerOfSale, pixelAllowed, pixelsFor } from '@/lib/offer-config'
 import { notifyOrder } from '@/lib/notifications'
+import { tickRules } from '@/lib/rules'
 
 type WebhookPayload = {
   payload: any
@@ -152,6 +153,7 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
     })
   }
 
+  after(() => tickRules())
   if (!result.stale) after(() => notifyOrder(h.dashboard_id, h.platform, order).catch((e) => console.error('Aviso:', e?.message)))
   after(() => flushCapiQueue(20).catch((e) => console.error('CAPI:', e?.message)))
 

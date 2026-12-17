@@ -116,6 +116,15 @@ export async function notifyOrder(dashboardId: string, platform: string, order: 
   if (await record(dashboardId, key, type.kind, message, quiet) && !quiet) await sendPush({ ...message, tag: key })
 }
 
+/** Regra que agiu (ou falhou) na Meta. */
+export async function notifyRule(dashboardId: string, key: string, title: string, body: string) {
+  const [settings, op] = await Promise.all([getSettings(), operation(dashboardId)])
+  if (!settings.enabled || !op) return
+  const message: Message = { title, body: [body, op.label].filter(Boolean).join(' · '), url: '/regras' }
+  const quiet = isQuiet(settings, op.hour)
+  if (await record(dashboardId, key, 'rule', message, quiet) && !quiet) await sendPush({ ...message, tag: key })
+}
+
 /** Resumo do dia. Pode ser chamado a vontade: cada horario sai uma vez por operacao. */
 export async function sendDueSummaries() {
   const settings = await getSettings()

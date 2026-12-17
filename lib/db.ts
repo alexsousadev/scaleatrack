@@ -348,6 +348,37 @@ const SCHEMA = [
     last_at      TEXT NOT NULL,
     PRIMARY KEY (hook_id, event)
   )`,
+  /* Regras automaticas. live = 0: so registra o que faria. started_at: quando foi ligada, para a regra de horario fixo. */
+  `CREATE TABLE IF NOT EXISTS rules (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    offer_id     TEXT NOT NULL DEFAULT '',         -- vazio = todas as ofertas
+    name         TEXT NOT NULL,
+    config       TEXT NOT NULL,
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    live         INTEGER NOT NULL DEFAULT 0,
+    last_run_at  TEXT,
+    last_result  TEXT,
+    started_at   TEXT NOT NULL,
+    created_at   TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_rules_dash ON rules (dashboard_id, enabled)`,
+  /* result: done|simulated|skipped|failed. released = 1: a pessoa mexeu depois, a regra nao reativa mais. */
+  `CREATE TABLE IF NOT EXISTS rule_runs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    rule_id      TEXT NOT NULL,
+    dashboard_id TEXT NOT NULL,
+    offer_id     TEXT NOT NULL DEFAULT '',
+    object_id    TEXT NOT NULL,
+    object_name  TEXT NOT NULL,
+    action       TEXT NOT NULL,
+    result       TEXT NOT NULL,
+    detail       TEXT NOT NULL DEFAULT '',
+    released     INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_rule_runs_rule ON rule_runs (rule_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_rule_runs_object ON rule_runs (dashboard_id, object_id)`,
   /* Campanhas montadas no painel. status: template|draft|partial|publishing|done. result guarda o que ja foi criado na Meta. */
   `CREATE TABLE IF NOT EXISTS launches (
     id           TEXT PRIMARY KEY,

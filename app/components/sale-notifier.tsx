@@ -15,7 +15,7 @@ export function NoticeCard({ notice, onClose }: { notice: Pick<Notice, 'kind' | 
   return (
     <div className="flex items-start gap-3 rounded-lg border border-line bg-panel-2 p-3 text-sm">
       <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${bad ? 'bg-bad/15 text-bad' : notice.kind === 'sale' ? 'bg-good/15 text-good' : 'bg-brand/15 text-brand'}`}>
-        <Icon name={bad ? 'down' : notice.kind === 'summary' ? 'chart' : 'money'} className="h-[18px] w-[18px]" />
+        <Icon name={bad ? 'down' : notice.kind === 'summary' ? 'chart' : notice.kind === 'rule' ? 'rules' : 'money'} className="h-[18px] w-[18px]" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="font-semibold">{notice.title}</p>
@@ -46,7 +46,7 @@ export default function SaleNotifier() {
         if (!res.ok) return
         const j = await res.json()
         cursor.current = j.cursor
-        // Produto novo ainda nao tem apelido: com os nomes escondidos, o aviso mostra so o valor.
+        // Produto novo ainda nao esta na lista de nomes: com o olho ligado, o aviso mostra so o valor.
         const items: Notice[] = (j.items || []).map((n: Notice) => (isPrivate() && n.kind !== 'summary' ? { ...n, body: '' } : n))
         if (!items.length) return
         setNotices((list) => [...list, ...items].slice(-4))
@@ -86,7 +86,7 @@ export default function SaleNotifier() {
       {notices.map((n) => (
         <div key={n.id} className="relative rounded-lg shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
           <NoticeCard notice={n} onClose={() => setNotices((list) => list.filter((x) => x.id !== n.id))} />
-          <Link href={n.kind === 'summary' ? '/dashboard' : '/pedidos'} onClick={() => setDashboardId(n.dashboard_id)} aria-label={`Abrir: ${n.title}`} className="absolute inset-y-0 left-0 right-12 rounded-lg" />
+          <Link href={n.kind === 'summary' ? '/dashboard' : n.kind === 'rule' ? '/regras' : '/pedidos'} onClick={() => setDashboardId(n.dashboard_id)} aria-label={`Abrir: ${n.title}`} className="absolute inset-y-0 left-0 right-12 rounded-lg" />
         </div>
       ))}
     </div>

@@ -16,6 +16,7 @@ const NAV: { href: string; label: string; hint: string; short?: string; icon: Ic
   { href: '/anuncios', label: 'Campanhas', short: 'Anúncios', hint: 'Desempenho por conta, campanha, conjunto e anúncio.', icon: 'campaigns' },
   { href: '/subir', label: 'Subir campanha', short: 'Subir', hint: 'Monte a estrutura aqui e envie para a Meta sem os extras automáticos.', icon: 'launch' },
   { href: '/criativos', label: 'Criativos', hint: 'Quais imagens e vídeos dão lucro em cada oferta.', icon: 'creatives' },
+  { href: '/regras', label: 'Regras', hint: 'Confere vendas e gasto e age na Meta por você. Toda regra começa simulando.', icon: 'rules' },
   { href: '/ofertas', label: 'Ofertas', hint: 'Pixel, script, checkout e anúncios de cada oferta.', icon: 'offers' },
   { href: '/pedidos', label: 'Vendas', hint: 'Pedidos recebidos das plataformas de pagamento.', icon: 'sales' },
   { href: '/utms', label: 'UTMs', hint: 'Resultado agrupado pelos parâmetros do anúncio.', icon: 'utms' },
@@ -89,7 +90,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 flex-1 p-4 pb-24 md:px-8 md:py-6">
           <div className="mx-auto max-w-[1600px]">
             <div className="mb-3 md:hidden"><OperationSwitcher /></div>
-            <Header title={current?.label ?? ''} hint={current?.hint} comPeriodo={pathname !== '/integracoes' && pathname !== '/subir' && pathname !== SETTINGS.href} comMeta={pathname !== SETTINGS.href && pathname !== '/subir'} />
+            <Header title={current?.label ?? ''} hint={current?.hint} comPeriodo={pathname !== '/integracoes' && pathname !== '/subir' && pathname !== '/regras' && pathname !== SETTINGS.href} comMeta={pathname !== SETTINGS.href && pathname !== '/subir'} />
             <div id="panel-notices" />
             {children}
           </div>

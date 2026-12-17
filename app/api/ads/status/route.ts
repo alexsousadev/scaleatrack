@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { db } from '@/lib/db'
 import { launchErrorResponse, setAdStatus } from '@/lib/launch-meta'
 
 export const runtime = 'nodejs'
@@ -10,7 +11,10 @@ export async function POST(req: NextRequest) {
   try {
     const { dashboardId, id, on } = await req.json()
     if (typeof on !== 'boolean') return NextResponse.json({ error: 'Status inválido.' }, { status: 400 })
-    return NextResponse.json(await setAdStatus(String(dashboardId || ''), String(id || ''), on))
+    const done = await setAdStatus(String(dashboardId || ''), String(id || ''), on)
+    // A pessoa decidiu na mao: nenhuma regra reativa este item pelo que pausou antes.
+    await db.execute({ sql: `UPDATE rule_runs SET released = 1 WHERE dashboard_id = ? AND object_id = ?`, args: [String(dashboardId), String(id)] })
+    return NextResponse.json(done)
   } catch (e) {
     return launchErrorResponse(e)
   }

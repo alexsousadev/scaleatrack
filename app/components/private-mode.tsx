@@ -1,12 +1,11 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { masker, type Alias } from '../../lib/mask-names'
+import { finder } from '../../lib/mask-names'
 import Icon from './icons'
 import { usePanel } from './ui'
 
-const KEY = 'rt_private', NAMES = 'rt_private_names', CHANGE = 'scaletrack:private'
-const ATTRS = ['title', 'aria-label', 'alt', 'placeholder']
+const KEY = 'rt_private', NAMES = 'rt_private_list', CHANGE = 'scaletrack:private'
 export const isPrivate = () => { try { return localStorage.getItem(KEY) === '1' } catch { return false } }
 
 /** As notificacoes do sistema sao montadas pelo service worker, que nao le o localStorage. */
@@ -39,32 +38,48 @@ export function PrivateButton() {
 }
 
 /**
- * Troca na propria pagina: assim vale para qualquer tela, janela, lista ou dica, inclusive as futuras.
- * Muda so o conteudo de textos e atributos ja criados, sem mexer na estrutura que o React controla.
+ * Borra so o trecho do texto que e o nome, em qualquer tela ou janela, inclusive as futuras.
+ * Usa o realce do navegador (CSS Highlight): o texto da pagina nao muda.
  */
-function cover(mask: (t: string) => string) {
-  const texts = new Map<Text, [string, string]>()
-  const attrs = new Map<Element, Map<string, [string, string]>>()
+function cover(find: (t: string) => [number, number][]) {
+  const highlight = typeof Highlight === 'function' && CSS.highlights ? new Highlight() : null
+  const ranges = new Map<Text, Range[]>()
+  const marked = new Map<Text, Element>()
+  const options = new Map<Text, [string, string]>()
+  const titles = new Map<Element, string>()
+  const hits = (t: string | null) => (t ? find(t).length > 0 : false)
 
+  const clear = (node: Text) => {
+    ranges.get(node)?.forEach((r) => highlight?.delete(r))
+    ranges.delete(node)
+    marked.get(node)?.removeAttribute('data-covered')
+    marked.delete(node)
+  }
   const text = (node: Text) => {
-    if (texts.get(node)?.[1] === node.data || /^(SCRIPT|STYLE)$/.test(node.parentElement?.tagName ?? '')) return
-    const real = node.data, out = mask(real)
-    if (out === real.normalize('NFC')) { texts.delete(node); return }
-    texts.set(node, [real, out])
-    node.data = out
+    const parent = node.parentElement
+    if (!parent || /^(SCRIPT|STYLE)$/.test(parent.tagName)) return
+    if (parent.tagName === 'OPTION') {
+      // A lista aberta e desenhada pelo sistema e nao aceita borrao: o nome vira pontos.
+      if (options.get(node)?.[1] === node.data) return
+      const real = node.data
+      let out = real
+      for (const [a, b] of find(real).reverse()) out = out.slice(0, a) + '•'.repeat(Math.min(24, b - a)) + out.slice(b)
+      if (out === real) { options.delete(node); return }
+      options.set(node, [real, out])
+      if (!parent.hasAttribute('value')) return // Sem value, o texto e o proprio valor enviado.
+      node.data = out
+      return
+    }
+    clear(node)
+    const found = find(node.data)
+    if (!found.length) return
+    if (!highlight) { parent.setAttribute('data-covered', ''); marked.set(node, parent); return }
+    ranges.set(node, found.map(([a, b]) => { const r = new Range(); r.setStart(node, a); r.setEnd(node, b); highlight.add(r); return r }))
   }
-  const attr = (el: Element, name: string) => {
-    const real = el.getAttribute(name)
-    if (!real || attrs.get(el)?.get(name)?.[1] === real) return
-    const out = mask(real)
-    if (out === real.normalize('NFC')) return
-    if (!attrs.has(el)) attrs.set(el, new Map())
-    attrs.get(el)!.set(name, [real, out])
-    el.setAttribute(name, out)
-  }
-  // Valor digitado nao pode mudar, senao seria salvo com o apelido: so fica borrado.
+  // A dica que aparece ao parar o mouse tambem nao aceita borrao: some enquanto o olho esta ligado.
+  const title = (el: Element) => { const t = el.getAttribute('title'); if (hits(t)) { titles.set(el, t!); el.setAttribute('title', '') } }
   const input = (el: Element) => {
-    if (el instanceof HTMLInputElement && /^(text|search|url|)$/.test(el.type)) el.toggleAttribute('data-covered', mask(el.value) !== el.value.normalize('NFC'))
+    if (el instanceof HTMLInputElement && /^(text|search|url|)$/.test(el.type)) el.toggleAttribute('data-covered', hits(el.value) || (!el.value && hits(el.placeholder)))
   }
   const scan = (root: Node) => {
     if (root instanceof Text) return text(root)
@@ -72,27 +87,31 @@ function cover(mask: (t: string) => string) {
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
     for (let n: Node | null = root; n; n = walk.nextNode()) {
       if (n instanceof Text) text(n)
-      else { for (const a of ATTRS) attr(n as Element, a); input(n as Element) }
+      else { title(n as Element); input(n as Element) }
     }
   }
   const typed = (e: Event) => input(e.target as Element)
   const observer = new MutationObserver((list) => {
     for (const m of list) {
       if (m.type === 'characterData') text(m.target as Text)
-      else if (m.type === 'attributes') { if (m.attributeName === 'value') input(m.target as Element); else attr(m.target as Element, m.attributeName!) }
+      else if (m.type === 'attributes') { if (m.attributeName === 'title') title(m.target as Element); else input(m.target as Element) }
       else m.addedNodes.forEach(scan)
     }
-    for (const t of texts.keys()) if (!t.isConnected) texts.delete(t)
-    for (const el of attrs.keys()) if (!el.isConnected) attrs.delete(el)
+    for (const t of ranges.keys()) if (!t.isConnected) clear(t)
+    for (const t of marked.keys()) if (!t.isConnected) clear(t)
+    for (const t of options.keys()) if (!t.isConnected) options.delete(t)
+    for (const el of titles.keys()) if (!el.isConnected) titles.delete(el)
   })
+  if (highlight) CSS.highlights.set('private-name', highlight)
   scan(document.body)
-  observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: [...ATTRS, 'value'] })
+  observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['title', 'value', 'placeholder'] })
   document.addEventListener('input', typed, true)
   return () => {
     observer.disconnect()
     document.removeEventListener('input', typed, true)
-    for (const [t, [real, out]] of texts) if (t.data === out) t.data = real
-    for (const [el, map] of attrs) for (const [name, [real, out]] of map) if (el.getAttribute(name) === out) el.setAttribute(name, real)
+    if (highlight) CSS.highlights.delete('private-name')
+    for (const [t, [real, out]] of options) if (t.data === out) t.data = real
+    for (const [el, real] of titles) if (el.getAttribute('title') === '') el.setAttribute('title', real)
     document.querySelectorAll('[data-covered]').forEach((el) => el.removeAttribute('data-covered'))
   }
 }
@@ -104,9 +123,9 @@ export default function PrivateMode() {
     let active = true, current = ''
     const root = document.documentElement
     const off = () => { stop?.(); stop = null; current = '' }
-    const apply = (names: Alias[]) => {
+    const apply = (names: string[]) => {
       const next = JSON.stringify(names)
-      if (next !== current) { off(); current = next; stop = cover(masker(names)) }
+      if (next !== current) { off(); current = next; stop = cover(finder(names)) }
       root.dataset.private = 'on'
     }
     void tellNotifications(isPrivate())

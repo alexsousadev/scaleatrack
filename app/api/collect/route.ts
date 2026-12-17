@@ -2,10 +2,12 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { dashboardExists, db, newId } from '@/lib/db'
 import { enqueueCapi, flushCapiQueue, type CapiEvent } from '@/lib/capi'
 import { findOffer, pixelsFor } from '@/lib/offer-config'
+import { tickRules } from '@/lib/rules'
 import { domainAllowed, normalizeVisitorId } from '@/lib/attribution'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -44,6 +46,8 @@ export async function POST(req: NextRequest) {
   if (!dashboardId || !Object.hasOwn(EVENTS, type)) return NextResponse.json({ ok: false }, { status: 400, headers: CORS })
   if (!(await dashboardExists(dashboardId))) return NextResponse.json({ ok: false }, { status: 404, headers: CORS })
 
+  // Visita na pagina e sinal de anuncio rodando: aproveita para conferir as regras vencidas.
+  after(() => tickRules())
   const offerId = (await findOffer(dashboardId, text(body.offerId, 64)))?.id ?? null
 
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() || req.headers.get('x-real-ip') || null
