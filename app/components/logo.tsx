@@ -7,9 +7,8 @@ import { APP_NAME } from '@/lib/brand'
 export default function Logo() {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="w-8 h-8 rounded-lg bg-accent shrink-0 grid place-items-center">
-        <span className="w-3 h-3 rounded-sm bg-white" />
-      </span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logo.svg" alt="" width={32} height={32} className="h-8 w-8 shrink-0" />
       {APP_NAME && <span className="font-semibold truncate">{APP_NAME}</span>}
     </div>
   )
