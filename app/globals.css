@@ -96,6 +96,11 @@
 /* Linhas fora da tela nao sao desenhadas: listas longas rolam sem travar. */
 .row-lazy { content-visibility: auto; contain-intrinsic-size: auto 76px; }
 
+/* Nomes escondidos: imagem, previa, texto do anuncio e campo com o nome ficam borrados. */
+[data-private='on'] :is(main, dialog) :is(img, iframe, video, textarea, [data-ad-text] > :not(summary)) { filter: blur(14px); }
+[data-private='on'] [data-covered] { filter: blur(6px); }
+[data-private='wait'] :is(main, dialog) { filter: blur(12px); pointer-events: none; }
+
 /* Abaixo de 16px o Safari do iPhone da zoom ao focar um campo. */
 @media (max-width: 767px) {
   .field { font-size: 16px; }

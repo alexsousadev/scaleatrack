@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_SETTINGS, type NotificationSettings } from '@/lib/notification-settings'
 import { playSound, unlockAudio } from '@/lib/sale-sound'
 import Icon from './icons'
+import { isPrivate } from './private-mode'
 import { usePanel } from './ui'
 
 type Notice = { id: number; dashboard_id: string; kind: string; title: string; body: string }
@@ -45,7 +46,8 @@ export default function SaleNotifier() {
         if (!res.ok) return
         const j = await res.json()
         cursor.current = j.cursor
-        const items: Notice[] = j.items || []
+        // Produto novo ainda nao tem apelido: com os nomes escondidos, o aviso mostra so o valor.
+        const items: Notice[] = (j.items || []).map((n: Notice) => (isPrivate() && n.kind !== 'summary' ? { ...n, body: '' } : n))
         if (!items.length) return
         setNotices((list) => [...list, ...items].slice(-4))
         const timer = window.setTimeout(() => {

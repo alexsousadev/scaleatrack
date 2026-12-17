@@ -5,6 +5,7 @@ import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
 import { Loading, money, num, ratio, usePanel, useQuery } from '../../components/ui'
 import LinkLoose from '../../components/link-loose'
+import { isPrivate } from '../../components/private-mode'
 import LinkSale, { type Sale } from '../../components/link-sale'
 import LinkOffer from '../../components/link-offer'
 import LinkCampaigns from './links'
@@ -32,6 +33,8 @@ export default function CampaignsPage() {
     setOffer(asked)
     const view = TABS.find(([id]) => id === new URLSearchParams(window.location.search).get('aba'))
     if (first.current === dashboardId && view) setTab(view[0])
+    // Com os nomes escondidos, o endereco do navegador tambem nao pode mostrar a oferta.
+    if (asked && isPrivate()) window.history.replaceState(window.history.state, '', window.location.pathname)
     setData(null)
   }, [dashboardId])
   useEffect(() => {

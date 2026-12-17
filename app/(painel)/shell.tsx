@@ -7,6 +7,7 @@ import MetaRefresh from '../components/meta-refresh'
 import Logo from '../components/logo'
 import Icon, { type IconName } from '../components/icons'
 import { OperationSwitcher } from '../components/operations'
+import PrivateMode, { PrivateButton } from '../components/private-mode'
 import SaleNotifier from '../components/sale-notifier'
 import { PanelProvider, RangePicker, usePanel } from '../components/ui'
 
@@ -43,6 +44,7 @@ function Header({ title, hint, comPeriodo, comMeta }: { title: string; hint?: st
           {hint && <p className="mt-0.5 hidden text-sm text-muted sm:block">{hint}</p>}
         </div>
         <div id="header-actions" className="contents" />
+        <PrivateButton />
         {comMeta && <MetaRefresh />}
       </div>
       {comPeriodo && (
@@ -94,6 +96,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </main>
 
         <SaleNotifier />
+        <PrivateMode />
 
         <MobileNav pathname={pathname} />
       </div>

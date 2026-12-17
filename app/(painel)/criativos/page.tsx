@@ -214,7 +214,7 @@ export default function CreativesPage() {
                       </button></td>
                       {columns.map((m) => <td key={m} className={`whitespace-nowrap px-3 text-right ${m === 'profit' ? 'font-semibold' : ''} ${tone(m, c[m])}`}>{show(m, c[m], currency)}</td>)}
                       <td className="px-3"><Trend days={c.days} /></td>
-                      <td className="px-4 py-2"><span className="block w-56 text-xs">{c.media?.title && <span className="block truncate font-medium">{c.media.title}</span>}<span className="line-clamp-2 text-muted">{c.media?.body || (c.media?.title ? '' : '—')}</span></span></td>
+                      <td className="px-4 py-2"><span data-ad-text className="block w-56 text-xs">{c.media?.title && <span className="block truncate font-medium">{c.media.title}</span>}<span className="line-clamp-2 text-muted">{c.media?.body || (c.media?.title ? '' : '—')}</span></span></td>
                     </tr>
                     {open === c.key && <tr className="border-b border-line"><td colSpan={columns.length + 3} className="p-0"><div className="sticky left-0 w-[100cqw] bg-ink p-4 md:p-5">{detail(c)}</div></td></tr>}
                   </Fragment>

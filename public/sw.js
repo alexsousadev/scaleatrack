@@ -2,12 +2,16 @@
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
 
+// O painel grava esta marca quando os nomes das ofertas estao escondidos neste aparelho.
+const isPrivate = () => caches.match('/private-mode').then(Boolean).catch(() => false)
+
 self.addEventListener('push', (event) => {
   let data = {}
   try { data = event.data.json() } catch {}
-  event.waitUntil(self.registration.showNotification(data.title || 'ScaleTrack', {
-    body: data.body || '', tag: data.tag, icon: '/icon-192.png', data: { url: data.url || '/dashboard' },
-  }))
+  const summary = String(data.tag || '').startsWith('summary-')
+  event.waitUntil(isPrivate().then((hide) => self.registration.showNotification(data.title || 'ScaleTrack', {
+    body: hide && !summary ? '' : data.body || '', tag: data.tag, icon: '/icon-192.png', data: { url: data.url || '/dashboard' },
+  })))
 })
 
 self.addEventListener('notificationclick', (event) => {

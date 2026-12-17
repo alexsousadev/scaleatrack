@@ -59,7 +59,7 @@ export default function Detail({ ads, currency, body, title }: { ads: string[]; 
           </ul>
         )}
         <div className="mt-2 flex justify-between text-xs text-muted"><span>{short(days[0].date)}</span><span>◆ teve alteração</span><span>{short(days[days.length - 1].date)}</span></div>
-        {(title || body) && <details className="mt-4 text-sm"><summary className="cursor-pointer text-muted hover:text-fg">Texto do anúncio</summary>{title && <p className="mt-2 font-medium">{title}</p>}{body && <p className="mt-1 max-w-prose whitespace-pre-line text-muted">{body}</p>}</details>}
+        {(title || body) && <details data-ad-text className="mt-4 text-sm"><summary className="cursor-pointer text-muted hover:text-fg">Texto do anúncio</summary>{title && <p className="mt-2 font-medium">{title}</p>}{body && <p className="mt-1 max-w-prose whitespace-pre-line text-muted">{body}</p>}</details>}
       </div>
 
       <div className="min-w-0 text-sm">
