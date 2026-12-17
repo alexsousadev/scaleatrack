@@ -4,6 +4,8 @@ import { useEffect, useState, useRef } from 'react'
 import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
 import { Loading, money, num, ratio, usePanel, useQuery } from '../../components/ui'
+import LinkLoose from '../../components/link-loose'
+import LinkOffer from '../../components/link-offer'
 import LinkCampaigns from './links'
 import Summary from './summary'
 import MetaTable from './table'
@@ -69,6 +71,8 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
   const [only, setOnly] = useState('all')
   const [sort, setSort] = useState<'profit' | 'spend' | 'revenue' | 'sales'>('spend')
   const [open, setOpen] = useState(true)
+  const [linking, setLinking] = useState(false)
+  const loose = !!selected && offers.some((o) => o.name === selected && !o.id)
   const rows = offers
     .filter((o) => o.name.toLowerCase().includes(search.trim().toLowerCase()) && (only === 'all' || (only === 'spend' ? o.spend > 0 : o.sales > 0)))
     .sort((a, b) => b[sort] - a[sort])
@@ -76,7 +80,9 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
     <section className="card">
       <div className="flex items-center gap-3 p-4 md:px-5">
         <h2 className="min-w-0 truncate font-semibold">{selected || 'Ofertas em movimento'}</h2>
-        {selected && <button onClick={() => onSelect('')} className="btn">Ver todas</button>}
+        {loose && <button onClick={() => setLinking(true)} className="btn btn-primary shrink-0">Vincular</button>}
+        {selected && <button onClick={() => onSelect('')} className="btn shrink-0">Ver todas</button>}
+        {linking && (selected === 'Sem oferta identificada' ? <LinkLoose onClose={() => setLinking(false)} /> : <LinkOffer product={selected} onClose={() => setLinking(false)} onDone={() => onSelect('')} />)}
         <button onClick={() => setOpen(!open)} aria-expanded={open} className="ml-auto flex shrink-0 items-center gap-1 text-sm text-muted hover:text-fg">
           {num(offers.length)} {offers.length === 1 ? 'oferta' : 'ofertas'} <Icon name="chevron" className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>

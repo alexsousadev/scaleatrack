@@ -5,7 +5,7 @@ const list = (v: unknown): string[] => {
   try { const j = JSON.parse(String(v || '[]')); return Array.isArray(j) ? j.map(String) : [] } catch { return [] }
 }
 
-export type Offer = { status: 'active' | 'paused'; id: string; name: string; products: string[]; pageUrl: string; checkoutPlatform: string; checkoutLinks: string[]; doneSteps: string[]; createdAt: string }
+export type Offer = { status: 'active' | 'paused'; id: string; name: string; products: string[]; pageUrl: string; checkoutPlatform: string; checkoutLinks: string[]; doneSteps: string[]; createdAt: string; merged?: Offer[] }
 
 export const parseOffer = (r: any): Offer => ({
   status: r.status === 'paused' ? 'paused' : 'active', id: String(r.id), name: String(r.name), products: list(r.products), pageUrl: String(r.page_url || ''), checkoutPlatform: String(r.checkout_platform || ''),
@@ -14,13 +14,24 @@ export const parseOffer = (r: any): Offer => ({
 
 export async function listOffers(dashboardId: string): Promise<Offer[]> {
   const r = await db.execute({ sql: `SELECT * FROM offers WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] })
-  return (r.rows as any[]).map(parseOffer)
+  return foldMerged(r.rows as any[])
 }
+
+/** Ofertas juntadas ficam dentro da principal. Se a principal sumiu, voltam a ser independentes. */
+export function foldMerged(rows: any[]): Offer[] {
+  const ids = new Set(rows.map((r) => String(r.id)))
+  const into = (r: any) => (r.merged_into && ids.has(String(r.merged_into)) ? String(r.merged_into) : null)
+  return rows.filter((r) => !into(r)).map((r) => ({ ...parseOffer(r), merged: rows.filter((m) => into(m) === String(r.id)).map(parseOffer) }))
+}
+
+/** A propria oferta e as juntadas a ela. */
+export const withMerged = (offer: Offer) => [offer, ...(offer.merged ?? [])]
+export const offerIds = (offer: Offer) => withMerged(offer).map((o) => o.id)
 
 export async function findOffer(dashboardId: string, id: string | null): Promise<Offer | null> {
   if (!id) return null
-  const r = await db.execute({ sql: `SELECT * FROM offers WHERE dashboard_id = ? AND id = ?`, args: [dashboardId, id] })
-  return r.rows[0] ? parseOffer(r.rows[0]) : null
+  // Id de oferta juntada (script ou link antigo) responde pela principal.
+  return (await listOffers(dashboardId)).find((o) => offerIds(o).includes(id)) ?? null
 }
 
 /** "Economía en Claro + BONOS" e "economia en claro" sao a mesma oferta. */
@@ -31,25 +42,27 @@ export const nameKey = (name: string) =>
 export function offerOfProduct(offers: Offer[], product: string | null | undefined): Offer | undefined {
   if (!product) return undefined
   const key = nameKey(product)
-  return offers.find((o) => o.products.includes(product)) ?? offers.find((o) => nameKey(o.name) === key)
+  return offers.find((o) => withMerged(o).some((m) => m.products.includes(product))) ?? offers.find((o) => withMerged(o).some((m) => nameKey(m.name) === key))
 }
 
 /** Pixels que valem para a oferta. Sem pixel proprio (ou sem oferta), usa os gerais da operacao. */
 export async function pixelsFor(dashboardId: string, offerId: string | null) {
   const r = await db.execute({
     sql: `SELECT p.*, (SELECT group_concat(t.platform_pixel_id) FROM pixel_targets t WHERE t.pixel_id = p.id) AS meta_ids
-          FROM pixels p WHERE p.dashboard_id = ? AND (p.offer_id IS NULL OR p.offer_id = ?)`,
-    args: [dashboardId, offerId ?? ''],
+          FROM pixels p WHERE p.dashboard_id = ? AND (p.offer_id IS NULL OR p.offer_id = ? OR p.offer_id IN (SELECT id FROM offers WHERE merged_into = ?))`,
+    args: [dashboardId, offerId ?? '', offerId ?? ''],
   })
   const rows = r.rows as any[]
-  const own = rows.filter((p) => p.offer_id)
+  // Pixel da principal primeiro; sem ele, o das ofertas juntadas.
+  const main = rows.filter((p) => p.offer_id === offerId)
+  const own = main.length ? main : rows.filter((p) => p.offer_id)
   return (own.length ? own : rows).filter((p) => p.enabled)
 }
 
 /** Oferta de uma venda: primeiro pelo produto cadastrado, depois pela pagina que a pessoa visitou. */
 export async function offerOfSale(dashboardId: string, product: string | null | undefined, visitOfferId: string | null | undefined) {
   const offers = await listOffers(dashboardId)
-  return (offerOfProduct(offers, product) ?? offers.find((o) => o.id === visitOfferId))?.id ?? null
+  return (offerOfProduct(offers, product) ?? offers.find((o) => !!visitOfferId && offerIds(o).includes(visitOfferId)))?.id ?? null
 }
 
 /** Compra conhece a pagina de origem: um pixel restrito a outro dominio fica de fora. */

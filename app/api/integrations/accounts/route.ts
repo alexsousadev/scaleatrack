@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
+import { offerResolver } from '@/lib/offers'
 import { errorResponse } from '@/lib/request'
 import { listMetaAdAccountsWithDiagnostics } from '@/lib/meta'
 
@@ -10,14 +11,19 @@ export async function GET(req: NextRequest) {
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
-    const r = await db.execute({
-      sql: `SELECT id, platform, profile_name, business_id, business_name, account_id, name, currency, account_status, enabled, insights_synced_at,
+    const [r, live, resolver] = await Promise.all([db.execute({
+      sql: `SELECT id, platform, profile_name, business_id, business_name, account_id, name, currency, spend_currency_set, tax_percent, account_status, enabled, insights_synced_at,
                    (SELECT COUNT(*) FROM ad_objects o WHERE o.dashboard_id = ad_accounts.dashboard_id AND o.account_id = ad_accounts.account_id
                       AND o.level = 'campaign' AND o.effective_status = 'ACTIVE') AS active_campaigns
             FROM ad_accounts WHERE dashboard_id = ? ORDER BY platform, name`,
       args: [dashboardId],
-    })
-    return NextResponse.json({ accounts: r.rows })
+    }), db.execute({ sql: `SELECT object_id, account_id FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign' AND effective_status = 'ACTIVE'`, args: [dashboardId] }), offerResolver(dashboardId)])
+    const offers = new Map<string, Set<string>>()
+    for (const c of live.rows as any[]) {
+      const name = resolver.ofCampaign(String(c.object_id))
+      if (name) offers.set(String(c.account_id), (offers.get(String(c.account_id)) ?? new Set()).add(name))
+    }
+    return NextResponse.json({ accounts: (r.rows as any[]).map((a) => ({ ...a, offers: [...(offers.get(String(a.account_id)) ?? [])] })) })
   } catch (e) {
     return errorResponse(e)
   }
@@ -76,13 +82,23 @@ export async function POST(req: NextRequest) {
   }
 }
 
-/** Liga/desliga a conta ou define o limite de faturamento (threshold). */
+/** Liga/desliga a conta, define moeda e imposto do gasto ou define o limite de faturamento (threshold). */
 export async function PATCH(req: NextRequest) {
   try {
-    const { id, enabled, billingThresholdCents } = await req.json()
+    const { id, enabled, billingThresholdCents, spendCurrency, taxPercent } = await req.json()
     await initDb()
     const r = await db.execute({ sql: `SELECT dashboard_id FROM ad_accounts WHERE id = ?`, args: [id] })
     if (!r.rows.length) return NextResponse.json({ error: 'conta nao encontrada' }, { status: 404 })
+    if (spendCurrency !== undefined || taxPercent !== undefined) {
+      const currency = String(spendCurrency ?? '').toUpperCase(), tax = Number(taxPercent ?? 0)
+      if (!/^[A-Z]{3}$/.test(currency) || !(tax >= 0 && tax <= 100)) return NextResponse.json({ error: 'Moeda ou imposto inválido.' }, { status: 400 })
+      // Mudou: a versao zerada faz a proxima sincronizacao refazer os 90 dias.
+      await db.execute({
+        sql: `UPDATE ad_accounts SET insights_version = 0, spend_currency_set = NULLIF(?, currency), tax_percent = ?
+              WHERE id = ? AND (COALESCE(spend_currency_set, currency) <> ? OR tax_percent <> ?)`,
+        args: [currency, tax, id, currency, tax],
+      })
+    }
     if (enabled !== undefined) {
       await db.execute({ sql: `UPDATE ad_accounts SET enabled = ? WHERE id = ?`, args: [enabled ? 1 : 0, id] })
     }

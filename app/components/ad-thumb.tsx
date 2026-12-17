@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Icon from './icons'
 
-export type Media = { kind: 'video' | 'image' | null; key: string | null; image: string | null; title: string | null; body: string | null }
+export type Media = { total?: number; kind: 'video' | 'image' | null; key: string | null; image: string | null; title: string | null; body: string | null }
 
 export default function Thumb({ media, className, small }: { media: Media | null; className: string; small?: boolean }) {
   const [broken, setBroken] = useState('')

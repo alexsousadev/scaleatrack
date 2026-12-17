@@ -472,6 +472,9 @@ async function migrate() {
       /* Moeda em que o gasto desta conta foi gravado. */
       await addColumn('ad_accounts', 'spend_currency', 'TEXT')
       /* Versao dos dados de gasto: ao subir, a conta busca os 90 dias de novo uma vez. */
+      // Escolhas do usuario: moeda do gasto no lugar da informada pela Meta e imposto somado a verba.
+      await addColumn('ad_accounts', 'spend_currency_set', 'TEXT')
+      await addColumn('ad_accounts', 'tax_percent', 'REAL NOT NULL DEFAULT 0')
       await addColumn('ad_accounts', 'insights_version', 'INTEGER NOT NULL DEFAULT 0')
       await addColumn('ad_insights', 'video_3s', 'INTEGER NOT NULL DEFAULT 0')
       await addColumn('ad_insights', 'thruplays', 'INTEGER NOT NULL DEFAULT 0')
@@ -494,6 +497,8 @@ async function migrate() {
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_fbclid ON visits (dashboard_id, fbclid)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_fbp ON visits (dashboard_id, fbp)`)
       await addColumn('offers', 'status', `TEXT NOT NULL DEFAULT 'active'`)
+      // Oferta juntada a outra: some das telas e conta na principal.
+      await addColumn('offers', 'merged_into', 'TEXT')
       await addColumn('dashboards', 'color', 'TEXT')
       await addColumn('dashboards', 'is_default', 'INTEGER NOT NULL DEFAULT 0')
       await addColumn('orders', 'integration_id', 'TEXT')

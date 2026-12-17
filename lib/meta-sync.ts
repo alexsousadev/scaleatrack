@@ -1,6 +1,7 @@
 import { db, initDb } from './db'
 import { countActiveMetaCampaigns, discoverMetaAccounts, syncMetaHourly, syncMetaInsights, syncMetaStatuses } from './meta'
 import { converter } from './fx'
+import { repairCurrency } from './orders'
 
 /** 1: visualizacoes de video (Hook e Retencao). */
 const INSIGHTS_VERSION = 1
@@ -8,6 +9,8 @@ const INSIGHTS_VERSION = 1
 export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: string, accountId?: string) {
   await initDb()
   const days = Math.min(Math.max(Number(daysInput) || 3, 1), 90)
+
+  if (!accountId) await repairCurrency(dashboardId).catch((e) => console.error('Moeda:', e?.message))
 
   // Contas criadas na Meta depois da importacao nao apareciam em lugar nenhum.
   const warnings: string[] = []
@@ -42,7 +45,8 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
     const missedDays = Number.isFinite(lastSync) ? Math.ceil((Date.now() - lastSync) / 864e5) + 3 : 90
     // Gasto gravado antes da conversao esta na moeda da conta: refaz os 90 dias uma vez.
     const currency = String(a.dashboard_currency || 'BRL')
-    const unconverted = Boolean(a.currency) && a.currency !== currency && a.spend_currency !== currency
+    const from = String(a.spend_currency_set || a.currency || '')
+    const unconverted = Boolean(from) && from !== currency && a.spend_currency !== currency
     const outdated = Number(a.insights_version || 0) < INSIGHTS_VERSION
     const span = unconverted || outdated ? 90 : Math.min(90, Math.max(days, missedDays))
     const since = new Date(now.getTime() - (span - 1) * 864e5).toISOString().slice(0, 10)
@@ -103,7 +107,9 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
         return 0
       })
       const insights = async () => {
-        const convert = await converter(String(a.currency || ''), currency, since, until)
+        const toCurrency = await converter(from, currency, since, until)
+        const tax = 1 + (Number(a.tax_percent) || 0) / 100
+        const convert = (cents: number, date: string) => Math.round(toCurrency(cents, date) * tax)
         const done = await syncMetaInsights({ ...target, since, until, convert })
         const recent = new Date(now.getTime() - 2 * 864e5).toISOString().slice(0, 10)
         await syncMetaHourly({ ...target, since: recent, until, convert }).catch((e: any) => console.warn('Gasto por hora:', e?.message))
@@ -114,7 +120,7 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
         return null
       })
       if (r) {
-        await db.execute({ sql: `UPDATE ad_accounts SET insights_synced_at = datetime('now'), spend_currency = ?, insights_version = ? WHERE id = ?`, args: [currency, INSIGHTS_VERSION, a.id] })
+        await db.execute({ sql: `UPDATE ad_accounts SET insights_synced_at = datetime('now'), spend_currency = ?, insights_version = ? WHERE id = ? AND COALESCE(spend_currency_set, '') = ? AND tax_percent = ?`, args: [currency, INSIGHTS_VERSION, a.id, a.spend_currency_set || '', Number(a.tax_percent) || 0] })
       }
 
       results.push({ account: a.account_id, name: a.name, ...r, statuses, balanceError, error: errors.join(' | ') || undefined })

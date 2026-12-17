@@ -1,7 +1,7 @@
 import { db, initDb } from './db'
 import { landingKey } from './attribution'
 import type { Filters, Range } from './metrics'
-import { listOffers, offerOfProduct } from './offer-config'
+import { listOffers, offerOfProduct, withMerged } from './offer-config'
 
 const n = (v: any) => Number(v || 0)
 export const NO_OFFER = 'Sem oferta identificada'
@@ -41,9 +41,9 @@ export async function offerResolver(dashboardId: string) {
     db.execute({ sql: `SELECT object_id, account_id FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign'`, args: [dashboardId] }),
   ])
 
-  const names = new Map(registered.map((o) => [o.id, o.name]))
+  const names = new Map(registered.flatMap((o) => withMerged(o).map((m) => [m.id, o.name] as const)))
   const ofProduct = (product?: string | null) => offerOfProduct(registered, product)?.name
-  const byPage = new Map(registered.flatMap((o) => { const key = landingKey(o.pageUrl); return key ? [[key, o.name] as const] : [] }))
+  const byPage = new Map(registered.flatMap((o) => withMerged(o).flatMap((m) => { const key = landingKey(m.pageUrl); return key ? [[key, o.name] as const] : [] })))
   const links = new Map((manual.rows as any[]).map((r) => [String(r.object_id), names.get(String(r.offer_id))]))
   const accountOf = new Map((campaigns.rows as any[]).map((r) => [String(r.object_id), String(r.account_id)]))
 

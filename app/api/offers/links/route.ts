@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
-import { findOffer } from '@/lib/offer-config'
+import { findOffer, listOffers, offerIds } from '@/lib/offer-config'
 import { offerResolver } from '@/lib/offers'
 import { errorResponse } from '@/lib/request'
 
@@ -24,13 +24,15 @@ export async function GET(req: NextRequest) {
         adsets: rows.filter((r) => r.level === 'adset').map((s) => ({ ...item(s), ads: rows.filter((a) => a.level === 'ad' && a.adset_id === s.id).map(item) })),
       })
     }
-    const [resolver, accounts, campaigns, links] = await Promise.all([
+    const [resolver, accounts, campaigns, links, offers] = await Promise.all([
       offerResolver(dashboardId),
       db.execute({ sql: `SELECT account_id AS id, name, enabled FROM ad_accounts WHERE dashboard_id = ? ORDER BY enabled DESC, name`, args: [dashboardId] }),
       db.execute({ sql: `SELECT object_id AS id, name, account_id, effective_status AS status FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign' ORDER BY effective_status = 'ACTIVE' DESC, object_id DESC`, args: [dashboardId] }),
       db.execute({ sql: `SELECT object_id, offer_id FROM offer_links WHERE dashboard_id = ?`, args: [dashboardId] }),
+      listOffers(dashboardId),
     ])
-    const manual = new Map((links.rows as any[]).map((l) => [String(l.object_id), String(l.offer_id)]))
+    const mainOf = new Map(offers.flatMap((o) => offerIds(o).map((id) => [id, o.id] as const)))
+    const manual = new Map((links.rows as any[]).map((l) => [String(l.object_id), mainOf.get(String(l.offer_id)) ?? null]))
     return NextResponse.json({
       accounts: (accounts.rows as any[]).map((a) => ({ ...a, linkedTo: manual.get(String(a.id)) ?? null })),
       campaigns: (campaigns.rows as any[]).map((c) => ({
@@ -45,14 +47,15 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { dashboardId, offerId, objectId, level, on } = await req.json()
+    const { dashboardId, offerId, objectId, objectIds, level, on } = await req.json()
+    const ids = [...new Set((Array.isArray(objectIds) ? objectIds : [objectId]).filter(Boolean).map(String))].slice(0, 500)
     await initDb()
-    if (!objectId || !['account', 'campaign'].includes(level)) return NextResponse.json({ error: 'Vínculo inválido.' }, { status: 400 })
+    if (!ids.length || !['account', 'campaign'].includes(level)) return NextResponse.json({ error: 'Vínculo inválido.' }, { status: 400 })
     const offer = await findOffer(String(dashboardId || ''), String(offerId || ''))
     if (!offer) return NextResponse.json({ error: 'Oferta não encontrada.' }, { status: 404 })
-    await db.execute(on
-      ? { sql: `INSERT INTO offer_links (dashboard_id, object_id, level, offer_id) VALUES (?,?,?,?) ON CONFLICT (dashboard_id, object_id) DO UPDATE SET offer_id = excluded.offer_id, level = excluded.level`, args: [dashboardId, String(objectId), level, offer.id] }
-      : { sql: `DELETE FROM offer_links WHERE dashboard_id = ? AND object_id = ? AND offer_id = ?`, args: [dashboardId, String(objectId), offer.id] })
+    await db.batch(ids.map((id) => on
+      ? { sql: `INSERT INTO offer_links (dashboard_id, object_id, level, offer_id) VALUES (?,?,?,?) ON CONFLICT (dashboard_id, object_id) DO UPDATE SET offer_id = excluded.offer_id, level = excluded.level`, args: [dashboardId, id, level, offer.id] }
+      : { sql: `DELETE FROM offer_links WHERE dashboard_id = ? AND object_id = ? AND offer_id IN (SELECT value FROM json_each(?))`, args: [dashboardId, id, JSON.stringify(offerIds(offer))] }), 'write')
     return NextResponse.json({ ok: true })
   } catch (e) {
     return errorResponse(e)

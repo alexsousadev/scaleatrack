@@ -1,7 +1,7 @@
 import { db, initDb, linkBumps, newId } from './db'
 import { dropMacros, parseAdRef, splitNameId, type Utms } from './utm'
 import { fbclidFromFbc } from './attribution'
-import type { NormalizedOrder } from './adapters'
+import { normalize, type NormalizedOrder } from './adapters'
 import { converter } from './fx'
 
 export type MatchedVisit = {
@@ -71,6 +71,35 @@ export async function convertOrder(dashboardId: string, order: NormalizedOrder, 
   order.netCents = convert(order.netCents, date)
   if (order.gatewayFeeCents) order.gatewayFeeCents = convert(order.gatewayFeeCents, date)
   for (const item of order.items) if (item.priceCents) item.priceCents = convert(item.priceCents, date)
+}
+
+/**
+ * Trava: pedido gravado em moeda diferente da operacao apareceria como se fosse real.
+ * A cada sincronizacao, refaz os valores pelo aviso original. Nao reenvia nada a Meta.
+ */
+export async function repairCurrency(dashboardId?: string) {
+  const rows = (await db.execute({
+    sql: `SELECT o.id, o.dashboard_id, o.net_cents, o.tax_cents, o.raw FROM orders o JOIN dashboards d ON d.id = o.dashboard_id
+          WHERE o.platform = 'hotmart' AND o.currency <> d.currency AND json_valid(o.raw)${dashboardId ? ' AND o.dashboard_id = ?' : ''} LIMIT 50`,
+    args: dashboardId ? [dashboardId] : [],
+  })).rows as any[]
+  let fixed = 0
+  for (const r of rows) {
+    try {
+      const order = normalize('hotmart', JSON.parse(r.raw))
+      if (!order) continue
+      await convertOrder(r.dashboard_id, order)
+      const net = Number(r.net_cents)
+      const tax = net ? Math.round((Number(r.tax_cents) * order.netCents) / net) : Number(r.tax_cents)
+      await db.batch([
+        { sql: `UPDATE orders SET currency = ?, gross_cents = ?, net_cents = ?, gateway_fee_cents = ?, tax_cents = ?, original_currency = ?, original_net_cents = ?, updated_at = datetime('now') WHERE id = ?`,
+          args: [order.currency ?? 'BRL', order.grossCents, order.netCents, order.gatewayFeeCents ?? 0, tax, order.original?.currency ?? null, order.original?.netCents ?? null, r.id] },
+        { sql: `UPDATE order_items SET price_cents = ? WHERE order_id = ?`, args: [order.grossCents, r.id] },
+      ], 'write')
+      fixed++
+    } catch (e: any) { console.error('Moeda do pedido:', e?.message) }
+  }
+  return fixed
 }
 
 /**

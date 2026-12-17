@@ -58,9 +58,10 @@ export default function LinkCampaigns({ offer, fixed = false, onChange }: { offe
   if (!offers.length) return <div className="card px-6 py-12 text-center text-sm text-muted">Para vincular campanhas, cadastre primeiro a oferta. <Link href="/ofertas" className="text-brand hover:underline">Cadastrar em Ofertas</Link></div>
 
   const current = offers.find((o) => o.id === picked) ?? offers[0]
+  const live = new Set(data.campaigns.filter((c) => c.status === 'ACTIVE').map((c) => c.accountId))
   const nameOf = (id: string | null) => offers.find((o) => o.id === id)?.name
   // Abre na conta que ja tem campanha desta oferta.
-  const accountId = account || data.accounts.find((a) => a.linkedTo === current.id)?.id || data.campaigns.find((c) => c.linkedTo === current.id || c.offer === current.name)?.accountId || data.accounts[0]?.id || ''
+  const accountId = account || data.accounts.find((a) => a.linkedTo === current.id)?.id || data.campaigns.find((c) => c.linkedTo === current.id || c.offer === current.name)?.accountId || data.accounts.find((a) => live.has(a.id))?.id || data.accounts[0]?.id || ''
   const acc = data.accounts.find((a) => a.id === accountId)
   const q = search.trim().toLowerCase()
   const campaigns = data.campaigns.filter((c) => c.accountId === accountId && (!q || String(c.name).toLowerCase().includes(q) || c.id.includes(q)))
@@ -133,7 +134,7 @@ export default function LinkCampaigns({ offer, fixed = false, onChange }: { offe
         )}
 
         <div className="flex flex-wrap gap-2">
-          <select aria-label="Conta de anúncio" value={accountId} onChange={(e) => { setAccount(e.target.value); setLimit(PAGE) }} className="field min-w-0 flex-1 sm:w-56 sm:flex-none">{data.accounts.map((a) => <option key={a.id} value={a.id}>{a.name || a.id}{Number(a.enabled) ? '' : ' (desligada)'}</option>)}</select>
+          <select aria-label="Conta de anúncio" value={accountId} onChange={(e) => { setAccount(e.target.value); setLimit(PAGE) }} className="field min-w-0 flex-1 sm:w-56 sm:flex-none">{([['Com campanha ativa', data.accounts.filter((a) => live.has(a.id))], ['Outras contas', data.accounts.filter((a) => !live.has(a.id))]] as const).map(([label, list]) => list.length > 0 && <optgroup key={label} label={label}>{list.map((a) => <option key={a.id} value={a.id}>{a.name || a.id}{Number(a.enabled) ? '' : ' (desligada)'}</option>)}</optgroup>)}</select>
           <button type="button" onClick={sync} disabled={syncing || !Number(acc?.enabled)} title={Number(acc?.enabled) ? undefined : 'Ligue a conta em Integrações para sincronizar'} className="btn">
             <Icon name="refresh" className={syncing ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} /> {syncing ? 'Sincronizando...' : <>Sincronizar<span className="-ml-1 hidden sm:inline">conta</span></>}
           </button>

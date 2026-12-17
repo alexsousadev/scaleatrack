@@ -245,7 +245,9 @@ async function syncAdCreatives(dashboardId: string, accountId: string, accessTok
 
 /** Busca imagem, tipo e texto dos anuncios pedidos (a tela pede so o que falta ou venceu). */
 export async function fetchAdMedia(dashboardId: string, accountId: string, accessToken: string, ids: string[]) {
-  const filter = encodeURIComponent(JSON.stringify([{ field: 'ad.id', operator: 'IN', value: ids }]))
+  // Sem pedir os status, a Meta deixa de fora os anuncios arquivados.
+  const statuses = ['ACTIVE', 'PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'ARCHIVED', 'PENDING_REVIEW', 'DISAPPROVED', 'PREAPPROVED', 'PENDING_BILLING_INFO', 'IN_PROCESS', 'WITH_ISSUES']
+  const filter = encodeURIComponent(JSON.stringify([{ field: 'ad.id', operator: 'IN', value: ids }, { field: 'ad.effective_status', operator: 'IN', value: statuses }]))
   const page = await graph<{ data: any[] }>(
     `${GRAPH}/act_${accountId}/ads?filtering=${filter}&fields=id,creative.thumbnail_width(600).thumbnail_height(600){id,object_type,video_id,image_hash,image_url,thumbnail_url,title,body,object_story_spec,asset_feed_spec}&limit=50&access_token=${encodeURIComponent(accessToken)}`,
   )

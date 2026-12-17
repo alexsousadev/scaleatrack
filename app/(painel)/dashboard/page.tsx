@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import BarChart from '../../components/bar-chart'
 import { cachedJson } from '../../components/cached-json'
 import Icon, { type IconName } from '../../components/icons'
+import LinkLoose from '../../components/link-loose'
 import LinkOffer from '../../components/link-offer'
 import { CardGroup, decimal, Empty, Loading, money, num, pct, ratio, usePanel } from '../../components/ui'
 
@@ -301,6 +302,8 @@ function Kpi({ icon, title, value, sub, tone, highlight }: { icon: IconName; tit
   )
 }
 
+const NO_OFFER = 'Sem oferta identificada'
+
 function Offers({ title, tone, rows, currency, empty }: { title: string; tone: 'good' | 'bad'; rows: any[]; currency: string; empty: string }) {
   const total = rows.reduce((sum, r) => sum + r.profit, 0)
   const [linking, setLinking] = useState('')
@@ -322,9 +325,7 @@ function Offers({ title, tone, rows, currency, empty }: { title: string; tone: '
                 <div className="mt-0.5 truncate text-xs text-muted">
                   {r.spend > 0 ? `ROAS ${ratio(r.roas)}x · ` : ''}{num(r.sales)} {r.sales === 1 ? 'venda' : 'vendas'} · {r.spend > 0 ? `gasto ${money(r.spend, currency)}` : 'sem gasto registrado'}
                 </div>
-                {!r.id && (r.name === 'Sem oferta identificada'
-                  ? <Link href="/anuncios?aba=vincular" className="mt-1 inline-block text-xs text-brand hover:underline">Vincular campanhas a uma oferta</Link>
-                  : <button type="button" onClick={() => setLinking(r.name)} className="mt-1 text-xs text-brand hover:underline">Não cadastrada. Vincular ou criar oferta</button>)}
+                {!r.id && <button type="button" onClick={() => setLinking(r.name)} className="btn mt-2 h-8 px-3 text-xs"><Icon name="plus" className="h-3.5 w-3.5" /> {r.name === NO_OFFER ? 'Vincular campanhas' : 'Vincular a uma oferta'}</button>}
               </div>
               <span className={`shrink-0 font-semibold tabular-nums ${TONES[tone].text}`}>{money(r.profit, currency)}</span>
             </li>
@@ -334,7 +335,7 @@ function Offers({ title, tone, rows, currency, empty }: { title: string; tone: '
       <div className={`flex items-center justify-between border-t px-4 py-2.5 text-sm font-semibold ${tone === 'good' ? 'border-good/30' : 'border-bad/30'}`}>
         Total no {tone === 'good' ? 'positivo' : 'negativo'}<span className={`tabular-nums ${TONES[tone].text}`}>{money(total, currency)}</span>
       </div>
-      {linking && <LinkOffer product={linking} onClose={() => setLinking('')} />}
+      {linking && (linking === NO_OFFER ? <LinkLoose onClose={() => setLinking('')} /> : <LinkOffer product={linking} onClose={() => setLinking('')} />)}
     </div>
   )
 }

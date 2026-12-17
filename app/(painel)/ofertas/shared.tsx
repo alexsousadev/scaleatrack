@@ -6,6 +6,7 @@ import { Field, Modal, usePanel } from '../../components/ui'
 export type OfferRow = {
   status: 'active' | 'paused'; id: string; name: string; products: string[]; pageUrl: string; checkoutPlatform: string; checkoutLinks: string[]; doneSteps: string[]; createdAt: string
   pixel: { id: string; tokenSuffix: string | null; testCode: string } | null; visits: number
+  merged: { id: string; name: string }[]; linked: string[]
 }
 export type Product = { name: string; sales: number; bump: boolean }
 export type OffersData = { offers: OfferRow[]; products: Product[]; connected: string[] }

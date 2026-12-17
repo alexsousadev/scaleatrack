@@ -247,14 +247,14 @@ export default function MetaTable({ offer }: { offer: string }) {
     })
   }, [rows, status, search, sortField, sortOrder, metricFilter])
 
-  // Miniaturas dos anuncios na tela, uma vez cada.
+  // Miniaturas das linhas na tela, uma vez cada. Campanha e conjunto mostram o primeiro anuncio.
   const asked = useRef(new Set<string>())
   useEffect(() => {
-    const ids = level === 'ad' && !loading ? filtered.slice(0, 150).map((r) => String(r.id)).filter((id) => !asked.current.has(id)) : []
+    const ids = level !== 'account' && !loading ? filtered.slice(0, 150).map((r) => String(r.id)).filter((id) => !asked.current.has(id)) : []
     if (!ids.length) return
     ids.forEach((id) => asked.current.add(id))
     for (let i = 0; i < ids.length; i += 50) {
-      fetch('/api/creatives/media', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, ads: ids.slice(i, i + 50) }) })
+      fetch('/api/creatives/media', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, level, ads: ids.slice(i, i + 50) }) })
         .then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setMedia((m) => ({ ...m, ...j.media })) }).catch(() => {})
     }
   }, [level, loading, filtered, dashboardId])
@@ -535,14 +535,19 @@ export default function MetaTable({ offer }: { offer: string }) {
                     <td className="sticky left-0 z-10 border-b border-line/60 bg-panel px-4 py-2.5 group-hover:bg-panel-2">
                       <div className="flex w-40 items-center gap-3 md:w-64">
                         <span className={`h-2 w-2 shrink-0 rounded-full ${r.status === 'ACTIVE' ? 'bg-good' : 'bg-line'}`} />
-                        {level === 'ad' && <button type="button" onClick={() => open(r)} tabIndex={-1} aria-hidden="true" className="hidden shrink-0 md:block"><Thumb media={media[r.id] ?? null} small className="h-10 w-10 rounded-md" /></button>}
                         <div className="min-w-0 flex-1">
                           {childLevel(level)
                             ? <button className="block max-w-full truncate text-left font-medium hover:underline" title={r.name}>{r.name}</button>
                             : <button type="button" onClick={() => open(r)} className="block max-w-full truncate text-left font-medium hover:underline" title={r.name}>{r.name}</button>}
                           <div className="text-xs text-muted">{statusLabel(r.status)}</div>
                         </div>
-                        {level !== 'account' && <button type="button" onClick={(e) => { e.stopPropagation(); open(r) }} aria-label={`Ver anúncio de ${r.name}`} title="Ver anúncio" className="-my-1 grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg"><Icon name="eye" /></button>}
+                        {level !== 'account' && (
+                          <button type="button" onClick={(e) => { e.stopPropagation(); open(r) }} aria-label={`Ver criativo de ${r.name}`} title={Number(media[r.id]?.total) > 1 ? `${media[r.id].total} anúncios. Clique para ver` : 'Ver criativo'} className="relative shrink-0">
+                            <Thumb media={media[r.id] ?? null} small className="h-10 w-10 rounded-md border border-line" />
+                            {Number(media[r.id]?.total) > 1 && <span className="absolute -bottom-1 -right-1.5 rounded-full bg-accent px-1.5 text-[11px] font-medium leading-4 tabular-nums text-white">{media[r.id].total}</span>}
+                          </button>
+                        )}
+                        {level !== 'account' && <button type="button" onClick={(e) => { e.stopPropagation(); open(r) }} aria-label={`Ver anúncio de ${r.name}`} title="Ver anúncio" className="-my-1 hidden h-9 w-9 shrink-0 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg md:grid"><Icon name="eye" /></button>}
                       </div>
                     </td>
                     {isCol('bid') && <Td muted={Number(r.bidAmount || r.budget || 0) <= 0}>{bidOrBudgetLabel(r, r.accountCurrency || currency)}</Td>}

@@ -44,3 +44,29 @@ test('Unreplaced ad macros fall back to the visit', async () => {
   assert.equal(order.campaign_id, '120249776471110320')
   assert.equal(order.traffic_source, 'meta')
 })
+
+test('A sale stored in the buyer currency is repaired once', async () => {
+  const { repairCurrency } = require('../lib/orders.ts')
+  const raw = { event: 'PURCHASE_APPROVED', data: { product: { name: 'Hidroponia' }, commissions: [
+    { source: 'MARKETPLACE', currency_value: 'USD', value: 1.09 },
+    { source: 'PRODUCER', currency_value: 'USD', value: 8.87, currency_conversion: { converted_value: 51.21, converted_to_currency: 'BRL', conversion_rate: 5.772976 } },
+  ], purchase: { transaction: 'MX', status: 'APPROVED', order_date: 1792080000000, price: { value: 209, currency_value: 'MXN' } } } }
+  await send('paid', { externalId: 'MX' })
+  await db.execute({ sql: `UPDATE orders SET currency = 'MXN', net_cents = 887, gross_cents = 20900, original_currency = NULL, raw = ? WHERE external_id = 'MX'`, args: [JSON.stringify(raw)] })
+  assert.equal(await repairCurrency('d1'), 1)
+  const o = await read('MX')
+  assert.deepEqual([o.currency, Number(o.net_cents), o.original_currency, Number(o.original_net_cents)], ['BRL', 5121, 'USD', 887])
+  assert.equal(await repairCurrency('d1'), 0)
+})
+
+test('Merged offers answer as the main one and can be split', async () => {
+  const { listOffers, findOffer, offerOfProduct } = require('../lib/offer-config.ts')
+  await db.execute(`INSERT INTO offers (id, dashboard_id, name, merged_into) VALUES ('o1', 'd1', '+100 Actividades', NULL), ('o2', 'd1', '+300 Actividades', 'o1')`)
+  let offers = await listOffers('d1')
+  assert.deepEqual(offers.map((o) => o.id), ['o1'])
+  assert.equal(offerOfProduct(offers, '+300 Actividades + BONO').id, 'o1')
+  assert.equal((await findOffer('d1', 'o2')).id, 'o1')
+  await db.execute(`UPDATE offers SET merged_into = NULL WHERE id = 'o2'`)
+  offers = await listOffers('d1')
+  assert.equal(offerOfProduct(offers, '+300 Actividades + BONO').id, 'o2')
+})

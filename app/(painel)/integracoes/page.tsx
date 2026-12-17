@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Icon, { type IconName } from '../../components/icons'
+import AccountList, { type Account } from './accounts'
 import { Field, Loading, Modal, Switch, usePanel } from '../../components/ui'
 
 const URL_TEMPLATE =
@@ -72,12 +73,11 @@ function Badge({ children, muted }: { children: React.ReactNode; muted?: boolean
 }
 
 function MetaTab({ dashboardId }: { dashboardId: string }) {
-  const [accounts, setAccounts] = useState<any[]>([])
+  const [accounts, setAccounts] = useState<Account[]>([])
   const [token, setToken] = useState('')
   const [name, setName] = useState('')
   const [modal, setModal] = useState(false)
   const [msg, setMsg] = useState('')
-  const [toggleError, setToggleError] = useState('')
   const [loaded, setLoaded] = useState(false)
 
   const load = () =>
@@ -116,28 +116,9 @@ function MetaTab({ dashboardId }: { dashboardId: string }) {
     }
   }
 
-  async function toggle(id: string, enabled: boolean) {
-    setToggleError('')
-    setAccounts((list) => list.map((a) => (a.id === id ? { ...a, enabled: enabled ? 1 : 0 } : a)))
-    const res = await fetch('/api/integrations/accounts', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, enabled }),
-    }).catch(() => null)
-    if (!res?.ok) setToggleError('Não foi possível salvar a mudança. Tente novamente.')
-    load()
-  }
-
   if (!loaded) return <Loading rows={4} />
 
   const active = accounts.filter((a) => a.enabled).length
-  const metaActive = (status: unknown) => Number(status) === 1 || status == null
-  const groups = new Map<string, any[]>()
-  for (const a of accounts) {
-    const key = a.profile_name || 'Perfil Meta Ads'
-    groups.set(key, [...(groups.get(key) ?? []), a])
-  }
-
   return (
     <div>
       <section className="card p-4 md:p-5">
@@ -149,33 +130,7 @@ function MetaTab({ dashboardId }: { dashboardId: string }) {
           </div>
           <button onClick={() => { setMsg(''); setModal(true) }} className={`btn ${accounts.length ? '' : 'btn-primary'}`}><Icon name="plus" /> {accounts.length ? 'Conectar ou trocar token' : 'Conectar'}</button>
         </div>
-        {toggleError && <p role="alert" className="mt-4 text-sm text-bad">{toggleError}</p>}
-
-        {[...groups].map(([profile, list]) => (
-          <div key={profile} className="mt-6">
-            <div className="mb-3 flex flex-wrap items-baseline gap-x-3">
-              <h3 className="text-sm font-semibold">{profile}</h3>
-              <span className="text-xs text-muted">{list.filter((a) => a.enabled).length} de {list.length} ligadas</span>
-            </div>
-            <ul className="space-y-2">
-              {list.map((a) => {
-                const campaigns = Number(a.active_campaigns || 0)
-                return (
-                  <li key={a.id} className={`flex items-center gap-3 rounded-lg border px-3 py-3 transition-colors md:px-4 ${a.enabled ? 'border-brand/50 bg-brand/10' : 'border-line'}`}>
-                    <Switch checked={!!a.enabled} onChange={(v) => toggle(a.id, v)} label={`Sincronizar ${a.name || a.account_id}`} />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium" title={a.name}>{a.name || a.account_id}</div>
-                      <div className="truncate text-xs text-muted">act_{a.account_id} · {a.currency}{a.business_name ? ` · ${a.business_name}` : ''}</div>
-                    </div>
-                    {!metaActive(a.account_status) && <span className="tag bg-warn/15 text-warn">Restrita na Meta</span>}
-                    {campaigns > 0 && <span className={`hidden shrink-0 text-sm sm:block ${a.enabled ? '' : 'text-warn'}`}>{campaigns} {campaigns === 1 ? 'campanha ativa' : 'campanhas ativas'}</span>}
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-        ))}
-        {accounts.length > 0 && <p className="mt-4 text-xs text-muted">Ao ligar uma conta, use Atualizar no topo da página para buscar as campanhas e os gastos dela.</p>}
+        {accounts.length > 0 && <AccountList accounts={accounts} dashboardId={dashboardId} reload={load} />}
       </section>
 
       {modal && (

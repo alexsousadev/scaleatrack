@@ -6,6 +6,7 @@ import { cachedJson } from '../../components/cached-json'
 import LinkOffer from '../../components/link-offer'
 import Icon from '../../components/icons'
 import { decimal, money, num, pct, useQuery } from '../../components/ui'
+import JoinOffers, { joinable } from './join'
 import { STEPS, OfferForm, doneCount, sendOffer, type OfferRow, type OffersData } from './shared'
 
 type Result = { revenue: number; spend: number; profit: number; sales: number; roas: number | null }
@@ -27,6 +28,8 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
   const [view, setView] = useState('cards')
   const [creating, setCreating] = useState(false)
   const [linking, setLinking] = useState('')
+  const [joining, setJoining] = useState('')
+  const joinTarget = data.offers.find((o) => o.id === joining)
   /** Status recem-trocado, enquanto a gravacao nao volta. */
   const [changed, setChanged] = useState<Record<string, OfferRow['status']>>({})
 
@@ -123,7 +126,7 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
       {data.offers.length > 0 && rows.length === 0 && <p className="card px-6 py-12 text-center text-sm text-muted">{search ? 'Nenhuma oferta com esse nome.' : 'Nenhuma oferta com esse status.'}</p>}
       {rows.length > 0 && (view === 'cards' ? (
         <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-          {rows.map((o) => <OfferCard key={o.id} offer={o} result={resultOf(o)} ready={ready} currency={currency} status={statusOf(o)} onStatus={(s) => change(o, s)} />)}
+          {rows.map((o) => <OfferCard key={o.id} offer={o} result={resultOf(o)} ready={ready} currency={currency} status={statusOf(o)} onStatus={(s) => change(o, s)} similar={joinable(o, data).filter((i) => i.similar).length} onJoin={() => setJoining(o.id)} />)}
         </ul>
       ) : (
         <div className="card overflow-x-auto">
@@ -166,6 +169,7 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
         </section>
       )}
       {linking && <LinkOffer product={linking} onClose={() => setLinking('')} onDone={reload} />}
+      {joinTarget && <JoinOffers key={joinTarget.id} offer={joinTarget} data={data} dashboardId={dashboardId} onClose={() => setJoining('')} onSaved={reload} />}
       {creating && <OfferForm onClose={() => setCreating(false)} onSaved={(id) => onCreated(id!)} />}
     </div>
   )
@@ -201,8 +205,9 @@ function Status({ value, name, onChange }: { value: OfferRow['status']; name: st
   )
 }
 
-function OfferCard({ offer: o, result: r, ready, currency, status, onStatus }: { offer: OfferRow; result?: Result; ready: boolean; currency: string; status: OfferRow['status']; onStatus: (s: OfferRow['status']) => void }) {
+function OfferCard({ offer: o, result: r, ready, currency, status, onStatus, similar, onJoin }: { similar: number; onJoin: () => void; offer: OfferRow; result?: Result; ready: boolean; currency: string; status: OfferRow['status']; onStatus: (s: OfferRow['status']) => void }) {
   const done = doneCount(o)
+  const joined = o.merged.length + o.linked.length
   const cells: [string, string, string][] = [
     ['Faturamento', money(r?.revenue, currency), r ? 'text-sky' : 'text-muted'],
     ['Gasto com anúncio', money(r?.spend, currency), r ? 'text-warn' : 'text-muted'],
@@ -220,7 +225,7 @@ function OfferCard({ offer: o, result: r, ready, currency, status, onStatus }: {
         <div className={`mt-3 transition-opacity ${ready ? '' : 'opacity-40'}`}>
           <p className="text-sm text-muted">Lucro</p>
           <p className={`text-3xl font-semibold tabular-nums ${tone(r?.profit)}`}>{r ? money(r.profit, currency) : '—'}</p>
-          <p className="mt-0.5 text-xs text-muted">{r ? `${num(r.sales)} ${r.sales === 1 ? 'venda' : 'vendas'} no período` : ready ? 'Sem venda nem gasto no período' : 'Carregando...'}</p>
+          <p className="mt-0.5 text-xs text-muted">{joined > 0 && `${num(joined + 1)} juntas · `}{r ? `${num(r.sales)} ${r.sales === 1 ? 'venda' : 'vendas'} no período` : ready ? 'Sem venda nem gasto no período' : 'Carregando...'}</p>
         </div>
       </div>
       <dl className={`grid grid-cols-2 gap-px border-y border-line bg-line transition-opacity ${ready ? '' : 'opacity-40'}`}>
@@ -229,6 +234,7 @@ function OfferCard({ offer: o, result: r, ready, currency, status, onStatus }: {
       <div className="grid grid-cols-2 gap-2 p-3">
         <Link href={`/ofertas?id=${o.id}`} className="btn btn-primary"><Icon name="settings" /> Gerenciar</Link>
         <Link href={`/anuncios?oferta=${encodeURIComponent(o.name)}&aba=meta`} className="btn"><Icon name="campaigns" /> Tráfego</Link>
+        <button type="button" onClick={onJoin} className={`btn col-span-2 ${similar ? 'border-brand/60 text-brand' : ''}`}>{similar ? `Juntar com ${num(similar)} ${similar === 1 ? 'parecida' : 'parecidas'}` : joined ? 'Juntar ou separar' : 'Juntar com outra oferta'}</button>
       </div>
     </li>
   )

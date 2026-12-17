@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { findOffer } from '@/lib/offer-config'
+import { findOffer, offerIds } from '@/lib/offer-config'
 import { getOffers } from '@/lib/offers'
 import { errorResponse, readContext } from '@/lib/request'
 
@@ -13,12 +13,12 @@ export async function GET(req: NextRequest) {
     const { dashboardId, range, currency } = await readContext(req)
     const offer = await findOffer(dashboardId, req.nextUrl.searchParams.get('id'))
     if (!offer) return NextResponse.json({ error: 'Oferta não encontrada.' }, { status: 404 })
-    const period = [dashboardId, offer.id, range.fromUtc, range.toUtc]
-    const queue = `FROM capi_queue WHERE pixel_id IN (SELECT id FROM pixels WHERE offer_id = ?) AND created_at BETWEEN datetime(?) AND datetime(?)`
+    const period = [dashboardId, JSON.stringify(offerIds(offer)), range.fromUtc, range.toUtc]
+    const queue = `FROM capi_queue WHERE pixel_id IN (SELECT id FROM pixels WHERE offer_id IN (SELECT value FROM json_each(?))) AND created_at BETWEEN datetime(?) AND datetime(?)`
     const [all, visits, checkouts, events, errors] = await Promise.all([
       getOffers(dashboardId, range),
-      db.execute({ sql: `SELECT COUNT(DISTINCT visitor_id) AS c FROM visits WHERE dashboard_id = ? AND offer_id = ? AND created_at BETWEEN ? AND ?`, args: period }),
-      db.execute({ sql: `SELECT COUNT(DISTINCT visitor_id) AS c FROM events WHERE dashboard_id = ? AND offer_id = ? AND created_at BETWEEN ? AND ? AND type = 'initiate_checkout'`, args: period }),
+      db.execute({ sql: `SELECT COUNT(DISTINCT visitor_id) AS c FROM visits WHERE dashboard_id = ? AND offer_id IN (SELECT value FROM json_each(?)) AND created_at BETWEEN ? AND ?`, args: period }),
+      db.execute({ sql: `SELECT COUNT(DISTINCT visitor_id) AS c FROM events WHERE dashboard_id = ? AND offer_id IN (SELECT value FROM json_each(?)) AND created_at BETWEEN ? AND ? AND type = 'initiate_checkout'`, args: period }),
       db.execute({
         sql: `SELECT event_name, SUM(status = 'sent') AS sent, SUM(status IN ('pending','sending')) AS pending, SUM(status = 'failed') AS failed, MAX(sent_at) AS last ${queue} GROUP BY event_name`,
         args: period.slice(1),
