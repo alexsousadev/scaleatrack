@@ -99,7 +99,7 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
         const checkoutShare = cpc != null && ticket ? cpc / ticket : null
         const { verdict, reason } = judge({ days, sales: g.sales, roas, adsetsWithSale: g.adsetsWithSale.size, cpvShare, checkoutShare, spend: g.spend })
         return {
-          name: g.name, active: g.active, adsets: g.adsets.size, adsetsWithSale: g.adsetsWithSale.size,
+          name: g.name, active: g.active, adIds: g.ads.map((a) => String(a.id)), adsets: g.adsets.size, adsetsWithSale: g.adsetsWithSale.size,
           spend: g.spend, revenue: g.revenue, sales: g.sales, roas, impressions: g.impressions,
           ctr: g.impressions ? g.clicks / g.impressions : null, cpv, cpvShare, costPerCheckout: cpc, checkoutShare, checkouts: g.checkouts,
           verdict, reason,

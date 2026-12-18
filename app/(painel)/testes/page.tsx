@@ -1,10 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Empty, Loading, money, num, pct, ratio, usePanel } from '../../components/ui'
+import { Empty, Loading, Switch, money, num, pct, ratio, usePanel } from '../../components/ui'
 
 type Creative = {
-  name: string; active: boolean; adsets: number; adsetsWithSale: number; spend: number; revenue: number; sales: number; roas: number | null
+  name: string; active: boolean; adIds: string[]; adsets: number; adsetsWithSale: number; spend: number; revenue: number; sales: number; roas: number | null
   ctr: number | null; cpv: number | null; cpvShare: number | null; costPerCheckout: number | null; checkoutShare: number | null; checkouts: number
   verdict: 'maturando' | 'pausar' | 'observar' | 'promissor' | 'escalar'; reason: string
 }
@@ -29,6 +29,25 @@ export default function TestsPage() {
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState('')
   const [onlyActive, setOnlyActive] = useState(true)
+  const [busy, setBusy] = useState<Set<string>>(new Set())
+  const [notice, setNotice] = useState<{ bad?: boolean; text: string } | null>(null)
+
+  // Liga/desliga na Meta (mesma rota de Campanhas). key identifica o item na tela.
+  async function turn(key: string, label: string, ids: string[], on: boolean, apply: (d: Data) => Data) {
+    setNotice(null); setBusy((b) => new Set(b).add(key))
+    const results = await Promise.all(ids.map((id) => fetch('/api/ads/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, id, on }) })
+      .then(async (r) => ({ ok: r.ok, j: await r.json().catch(() => null) })).catch(() => ({ ok: false, j: null as any }))))
+    const failed = results.filter((r) => !r.ok)
+    if (failed.length < results.length) setData((d) => (d ? apply(d) : d))
+    setNotice(failed.length
+      ? { bad: true, text: `${label}: ${failed.length} de ${ids.length} não mudou. ${failed[0].j?.error || 'A Meta não respondeu.'}` }
+      : { text: `${label}: ${on ? 'ligado' : 'desligado'} na Meta.` })
+    setBusy((b) => { const n = new Set(b); n.delete(key); return n })
+  }
+  const turnCampaign = (c: Campaign, on: boolean) => turn(c.id, c.name, [c.id], on, (d) => ({ ...d, campaigns: d.campaigns.map((x) => (x.id === c.id ? { ...x, status: on ? 'ACTIVE' : 'PAUSED' } : x)) }))
+  const turnCreative = (c: Campaign, x: Creative, on: boolean) => turn(`${c.id}:${x.name}`, x.name, x.adIds, on, (d) => ({
+    ...d, campaigns: d.campaigns.map((k) => (k.id === c.id ? { ...k, creatives: k.creatives.map((y) => (y.name === x.name ? { ...y, active: on } : y)) } : k)),
+  }))
 
   useEffect(() => {
     if (!dashboardId) return
@@ -78,6 +97,7 @@ export default function TestsPage() {
       </p>
 
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+      {notice && <p role="status" className={`text-sm ${notice.bad ? 'text-bad' : 'text-good'}`}>{notice.text}</p>}
       {!data && !error && <Loading rows={3} />}
       {data && !data.campaigns.length && <Empty>Nenhuma campanha subiu nos últimos {data.days} dias.</Empty>}
 
@@ -92,7 +112,8 @@ export default function TestsPage() {
         <div className="divide-y divide-line">
       {list.map((c) => (
         <div key={c.id}>
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5 md:px-5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 md:px-5">
+            <span className={busy.has(c.id) ? 'pointer-events-none opacity-50' : ''}><Switch checked={c.status === 'ACTIVE'} onChange={(on) => turnCampaign(c, on)} label={`${c.status === 'ACTIVE' ? 'Desligar' : 'Ligar'} campanha ${c.name}`} /></span>
             <h3 className="min-w-0 truncate font-medium" title={c.name}>{c.name}</h3>
             <span className="text-sm text-muted">
               Subiu {dateBr(c.start)} · {c.days === 0 ? 'hoje' : `${c.days} dia${c.days > 1 ? 's' : ''} no ar`}
@@ -110,8 +131,8 @@ export default function TestsPage() {
               </thead>
               <tbody>
                 {c.creatives.map((x) => (
-                  <tr key={x.name} className={`border-t border-line align-top [&>td]:px-3 [&>td]:py-2.5 ${x.active ? '' : 'opacity-50'}`}>
-                    <td className="!pl-4 md:!pl-5"><div className="max-w-64 truncate font-medium" title={x.name}>{x.name}</div>{!x.active && <div className="text-xs text-muted">pausado</div>}</td>
+                  <tr key={x.name} className={`border-t border-line align-top [&>td]:px-3 [&>td]:py-2.5 ${x.active ? '' : '[&>td:not(:first-child)]:opacity-50'}`}>
+                    <td className="!pl-4 md:!pl-5"><div className="flex items-start gap-3"><span className={busy.has(`${c.id}:${x.name}`) ? 'pointer-events-none opacity-50' : ''}><Switch checked={x.active} onChange={(on) => turnCreative(c, x, on)} label={`${x.active ? 'Desligar' : 'Ligar'} criativo ${x.name}`} /></span><div className="min-w-0"><div className="max-w-64 truncate font-medium" title={x.name}>{x.name}</div>{!x.active && <div className="text-xs text-muted">pausado</div>}</div></div></td>
                     <td className="min-w-56">
                       <span className={`inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${VERDICTS[x.verdict].tone}`}>{VERDICTS[x.verdict].label}</span>
                       <div className="mt-1 text-xs text-muted">{x.reason}</div>
