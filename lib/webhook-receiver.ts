@@ -7,7 +7,6 @@ import { enqueueCapi, flushCapiQueue } from '@/lib/capi'
 import { offerOfSale, pixelAllowed, pixelsFor } from '@/lib/offer-config'
 import { notifyOrder } from '@/lib/notifications'
 import { tickRules } from '@/lib/rules'
-import { sendAccessEmails } from '@/lib/recovery'
 import { sameText } from '@/lib/auth-token'
 
 type WebhookPayload = {
@@ -156,7 +155,6 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
   }
 
   after(() => tickRules())
-  if (order.status === 'paid' && !result.stale) after(() => sendAccessEmails(req.nextUrl.origin, undefined, new Date(), 5, undefined, result.orderId).catch((e) => console.error('E-mail de acesso:', e?.message)))
   if (!result.stale) after(() => notifyOrder(h.dashboard_id, h.platform, order).catch((e) => console.error('Aviso:', e?.message)))
   after(() => flushCapiQueue(20).catch((e) => console.error('CAPI:', e?.message)))
 

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Icon from '../../components/icons'
 import { Modal } from '../../components/ui'
 
-const STEP_LABEL: Record<number, string> = { 1: '1º lembrete', 2: '2º lembrete', 3: '3º com desconto', 4: 'E-mail de acesso' }
+const STEP_LABEL: Record<number, string> = { 1: '1º lembrete', 2: '2º lembrete', 3: '3º com desconto' }
 
 type Plan = { step: number | null; to: string; subject: string; link: string; reason: string }
 

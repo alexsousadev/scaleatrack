@@ -5,9 +5,8 @@ import {
   type RecoverySettings,
 } from './recovery-plan'
 
-/* Recuperacao de vendas pendentes por e-mail (Resend) e e-mail de acesso depois da compra. */
+/* Recuperacao de vendas pendentes por e-mail (Resend). So lembra quem nao pagou; nao entrega produto. */
 
-const ACCESS_STEP = 4
 const MAX_SENDS_PER_RUN = 60
 
 export async function getRecovery(): Promise<RecoverySettings> {
@@ -173,11 +172,11 @@ export async function orderRecovery(orderId: string) {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-export type RecoveryRun = { reminders: number; access: number; skipped: Record<string, number>; errors: string[] }
+export type RecoveryRun = { reminders: number; skipped: Record<string, number>; errors: string[] }
 
 /** Uma rodada: chamada pelo agendador a cada ~15 min. */
 export async function runRecovery(origin: string, now = new Date()): Promise<RecoveryRun> {
-  const out: RecoveryRun = { reminders: 0, access: 0, skipped: {}, errors: [] }
+  const out: RecoveryRun = { reminders: 0, skipped: {}, errors: [] }
   const skip = (why: string) => { out.skipped[why] = (out.skipped[why] ?? 0) + 1 }
   const s = await getRecovery()
   if (!s.enabled || !s.startedAt) return { ...out, skipped: { desligada: 1 } }
@@ -219,42 +218,6 @@ export async function runRecovery(origin: string, now = new Date()): Promise<Rec
     } catch (e: any) { out.errors.push(String(e?.message || e)); if (out.errors.length > 5) break }
   }
 
-  if (s.accessEmail) {
-    const r = await sendAccessEmails(origin, s, now, MAX_SENDS_PER_RUN - sends, offersOf)
-    out.access += r.sent
-    out.errors.push(...r.errors)
-  }
-  return out
-}
-
-/** E-mail proprio com o link do produto logo depois da compra: menos reembolso de quem nao achou o acesso. */
-export async function sendAccessEmails(origin: string, s?: RecoverySettings, now = new Date(), limit = 20, offersOf = offerCache(), orderId?: string) {
-  const out = { sent: 0, errors: [] as string[] }
-  s ??= await getRecovery()
-  if (!s.enabled || !s.accessEmail || !s.startedAt || !emailReady(s) || limit <= 0) return out
-  const since = new Date(Math.max(Date.parse(s.startedAt), now.getTime() - 2 * 86400e3)).toISOString()
-  const paid = await db.execute({
-    sql: `SELECT ${ORDER_FIELDS} FROM orders o
-          WHERE o.status = 'paid' AND o.parent_id IS NULL AND o.created_at >= ? AND COALESCE(o.approved_at, o.created_at) >= ?
-            ${orderId ? 'AND o.id = ?' : ''}
-            AND o.customer_email LIKE '%@%'
-            AND NOT EXISTS (SELECT 1 FROM recovery_emails r WHERE r.order_id = o.id AND r.step = ${ACCESS_STEP})
-          ORDER BY o.created_at LIMIT ?`,
-    args: orderId ? [s.startedAt, since, orderId, limit] : [s.startedAt, since, limit],
-  })
-  for (const o of paid.rows as any[]) {
-    const offer = offerOfProduct(await offersOf(o.dashboard_id), o.product)
-    const cfg = offer ? s.offers[offer.id] : undefined
-    if (cfg?.mode !== 'auto' || !cfg.accessUrl) continue
-    const unsubscribe = optoutUrl(origin, o.email)
-    const mail = buildEmail({
-      step: 'access', lang: langOf(o.customer_country, o.currency), name: o.customer_name, product: o.product || offer!.name,
-      method: o.payment_method, link: cfg.accessUrl, optoutUrl: unsubscribe, sender: s.fromName,
-    })
-    try {
-      if (await sendOnce(o, ACCESS_STEP, s, mail, unsubscribe)) { out.sent++; await wait(600) }
-    } catch (e: any) { out.errors.push(String(e?.message || e)); if (out.errors.length > 5) break }
-  }
   return out
 }
 
@@ -271,13 +234,8 @@ export async function recoveryStats(dashboardId: string, days = 30) {
           GROUP BY step ORDER BY step`,
     args: [dashboardId, since],
   })
-  const access = await db.execute({
-    sql: `SELECT COUNT(*) AS n FROM recovery_emails WHERE dashboard_id = ? AND status = 'sent' AND step = ${ACCESS_STEP} AND created_at >= ?`,
-    args: [dashboardId, since],
-  })
   return {
     days,
     steps: (r.rows as any[]).map((x) => ({ step: Number(x.step), sent: Number(x.sent), recovered: Number(x.recovered || 0), amountCents: Number(x.amount_cents || 0) })),
-    access: Number((access.rows[0] as any)?.n || 0),
   }
 }

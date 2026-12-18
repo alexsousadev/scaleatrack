@@ -5,15 +5,15 @@ import Icon from '../../components/icons'
 import { Loading, Switch, money, usePanel } from '../../components/ui'
 import type { OfferRecovery, RecoveryMode, RecoverySettings } from '@/lib/recovery-plan'
 
-type Stats = { days: number; steps: { step: number; sent: number; recovered: number; amountCents: number }[]; access: number }
+type Stats = { days: number; steps: { step: number; sent: number; recovered: number; amountCents: number }[] }
 type OfferRow = { id: string; name: string; status: string }
 
 const MODES: { id: RecoveryMode; label: string; hint: string }[] = [
-  { id: 'auto', label: 'Automático', hint: 'Lembretes e acesso saem sozinhos' },
+  { id: 'auto', label: 'Automático', hint: 'Os lembretes saem sozinhos' },
   { id: 'manual', label: 'Manual', hint: 'Só pelo botão em Pedidos' },
   { id: 'off', label: 'Desligado', hint: 'Nenhum e-mail' },
 ]
-const EMPTY: OfferRecovery = { mode: 'manual', accessUrl: '', discountUrl: '', discountLabel: '' }
+const EMPTY: OfferRecovery = { mode: 'manual', discountUrl: '', discountLabel: '' }
 const STEP_NAMES = ['1º lembrete', '2º lembrete', '3º com desconto']
 
 export default function Recovery() {
@@ -125,7 +125,6 @@ export default function Recovery() {
                   <div className="min-w-[12rem] flex-1">
                     <div className="font-medium">{o.name}</div>
                     <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
-                      <span className={c.accessUrl ? 'text-good' : ''}>{c.accessUrl ? '✓' : '○'} Link de acesso</span>
                       <span className={c.discountUrl ? 'text-good' : ''}>{c.discountUrl ? '✓' : '○'} Desconto do 3º e-mail</span>
                     </div>
                   </div>
@@ -136,16 +135,11 @@ export default function Recovery() {
                         className={`segment ${c.mode === m.id ? 'bg-accent font-medium text-white hover:text-white' : ''}`}>{m.label}</button>
                     ))}
                   </div>
-                  <button type="button" onClick={() => setEditing(open ? '' : o.id)} aria-expanded={open} className="btn"><Icon name="edit" /> Links</button>
+                  <button type="button" onClick={() => setEditing(open ? '' : o.id)} aria-expanded={open} className="btn"><Icon name="edit" /> Desconto</button>
                 </div>
                 {saved === o.id && !open && <p role="status" className="mt-1 text-xs text-good">Salvo: {MODES.find((m) => m.id === c.mode)?.hint}</p>}
                 {open && (
                   <div className="mt-3 space-y-3 rounded-lg border border-line bg-panel-2/40 p-3">
-                    <label className="block text-sm">
-                      <span className="font-medium">Link de acesso ao produto</span>
-                      <span className="block text-xs text-muted">Onde o cliente acessa o que comprou (área de membros, Drive, página de download). Vai no e-mail enviado logo depois da compra aprovada.</span>
-                      <input className="field mt-1 w-full" value={c.accessUrl} onChange={(e) => setOffer(o.id, { accessUrl: e.target.value })} placeholder="https://..." />
-                    </label>
                     <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
                       <label className="block text-sm">
                         <span className="font-medium">Checkout com desconto (3º e-mail)</span>
@@ -158,7 +152,7 @@ export default function Recovery() {
                         <input className="field mt-1 w-full" value={c.discountLabel} onChange={(e) => setOffer(o.id, { discountLabel: e.target.value })} placeholder="Ex.: 50% OFF" />
                       </label>
                     </div>
-                    <SaveButton where={o.id} label="Salvar links" />
+                    <SaveButton where={o.id} label="Salvar desconto" />
                   </div>
                 )}
               </div>
@@ -170,7 +164,7 @@ export default function Recovery() {
 
       <details className="card group p-4 md:p-5">
         <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden">
-          Horários e e-mail de acesso<Icon name="chevron" className="ml-auto h-4 w-4 text-muted transition-transform group-open:rotate-180" />
+          Horários dos lembretes<Icon name="chevron" className="ml-auto h-4 w-4 text-muted transition-transform group-open:rotate-180" />
         </summary>
         <div className="mt-4 space-y-4">
           <div>
@@ -185,10 +179,6 @@ export default function Recovery() {
             </div>
             <p className="mt-2 text-xs text-muted">Só sai das 8h às 21h no horário de quem comprou. O prazo do desconto é o que o e-mail promete: desative o cupom na plataforma depois dele.</p>
           </div>
-          <label className="flex items-center justify-between gap-3 border-t border-line/60 pt-4 text-sm">
-            <span><span className="block font-medium">E-mail de acesso depois da compra</span><span className="text-muted">Nas ofertas no Automático com link de acesso, manda o link assim que a venda é aprovada</span></span>
-            <Switch checked={s.accessEmail} onChange={(accessEmail) => setS({ ...s, accessEmail })} label="E-mail de acesso depois da compra" />
-          </label>
           <SaveButton where="horarios" />
         </div>
       </details>
@@ -201,7 +191,7 @@ export default function Recovery() {
               const x = info.stats!.steps.find((v) => v.step === i + 1)
               return <div key={name} className="rounded-lg border border-line p-3"><div className="text-xs text-muted">{name}</div><div className="text-lg font-semibold">{x?.sent ?? 0} enviados</div><div className="text-xs text-muted">{x?.recovered ?? 0} pagos depois</div></div>
             })}
-            <div className="rounded-lg border border-brand/40 bg-brand/10 p-3"><div className="text-xs text-muted">Recuperado</div><div className="text-lg font-semibold">{money(amount, currency)}</div><div className="text-xs text-muted">{recovered} vendas · {info.stats.access} acessos enviados</div></div>
+            <div className="rounded-lg border border-brand/40 bg-brand/10 p-3"><div className="text-xs text-muted">Recuperado</div><div className="text-lg font-semibold">{money(amount, currency)}</div><div className="text-xs text-muted">{recovered} {recovered === 1 ? 'venda recuperada' : 'vendas recuperadas'}</div></div>
           </div>
         </section>
       )}

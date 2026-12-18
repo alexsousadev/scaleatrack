@@ -4,11 +4,10 @@ import { createHmac, timingSafeEqual } from 'crypto'
 
 /** auto = o agendador manda sozinho; manual = so pelo botao na tela de pedidos; off = nada sai. */
 export type RecoveryMode = 'auto' | 'manual' | 'off'
-export type OfferRecovery = { mode: RecoveryMode; accessUrl: string; discountUrl: string; discountLabel: string }
+export type OfferRecovery = { mode: RecoveryMode; discountUrl: string; discountLabel: string }
 
 export type RecoverySettings = {
   enabled: boolean
-  accessEmail: boolean
   /** Momento em que a recuperacao foi ligada pela primeira vez. Pedidos anteriores nunca recebem nada. */
   startedAt: string | null
   fromName: string
@@ -22,7 +21,7 @@ export type RecoverySettings = {
 }
 
 export const DEFAULT_RECOVERY: RecoverySettings = {
-  enabled: false, accessEmail: true, startedAt: null, fromName: '', fromEmail: '', replyTo: '',
+  enabled: false, startedAt: null, fromName: '', fromEmail: '', replyTo: '',
   delays: [1, 24, 48], discountHours: 24, offers: {},
 }
 
@@ -41,13 +40,13 @@ export function cleanRecovery(input: any, previous?: RecoverySettings | null): R
     if (!id || !o || typeof o !== 'object') continue
     // Sem escolha feita, a oferta fica no manual: nada sai sozinho para produto real sem voce decidir.
     const mode: RecoveryMode = ['auto', 'manual', 'off'].includes(o.mode) ? o.mode : o.enabled === false ? 'off' : 'manual'
-    offers[id.slice(0, 64)] = { mode, accessUrl: url(o.accessUrl), discountUrl: url(o.discountUrl), discountLabel: text(o.discountLabel, 40) }
+    offers[id.slice(0, 64)] = { mode, discountUrl: url(o.discountUrl), discountLabel: text(o.discountLabel, 40) }
   }
   const enabled = i.enabled === true
   // A data de inicio so e marcada uma vez e nunca volta: desligar e ligar de novo nao alcanca pedidos antigos.
   const startedAt = previous?.startedAt ?? (typeof i.startedAt === 'string' && !Number.isNaN(Date.parse(i.startedAt)) ? i.startedAt : null)
   return {
-    enabled, accessEmail: i.accessEmail !== false,
+    enabled,
     startedAt: startedAt ?? (enabled ? new Date().toISOString() : null),
     fromName: text(i.fromName, 80), fromEmail: email(i.fromEmail), replyTo: email(i.replyTo),
     delays, discountHours: Math.round(hours(i.discountHours, 24)), offers,
@@ -133,7 +132,7 @@ export function validOptout(address: string, token: string, secret: string) {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 export type EmailInput = {
-  step: 1 | 2 | 3 | 'access'
+  step: 1 | 2 | 3
   lang: Lang
   name: string | null
   product: string
@@ -159,9 +158,6 @@ const T = {
     cta: ['Concluir meu pagamento', 'Garantir meu acesso', 'Quero meu desconto'],
     pix: 'Ou copie o código Pix abaixo e cole no app do seu banco:',
     bar: 'Ou pague o boleto com esta linha digitável:',
-    sA: (p: string) => `Seu acesso a ${p} chegou`,
-    bA: (p: string) => `Obrigado pela compra! Seu acesso a <b>${p}</b> já está liberado. Guarde este e-mail para entrar sempre que quiser:`,
-    ctaA: 'Acessar agora',
     ignore: 'Se você já pagou, pode ignorar esta mensagem.',
     out: 'Não quer mais receber estes avisos?', outLink: 'Clique aqui',
     by: { pix: ' via Pix', boleto: ' via boleto' } as Record<string, string>,
@@ -177,9 +173,6 @@ const T = {
     cta: ['Completar mi pago', 'Obtener mi acceso', 'Quiero mi descuento'],
     pix: 'O copia el código Pix y pégalo en la app de tu banco:',
     bar: 'O paga con este código de barras:',
-    sA: (p: string) => `Tu acceso a ${p} ya está listo`,
-    bA: (p: string) => `¡Gracias por tu compra! Tu acceso a <b>${p}</b> ya está liberado. Guarda este correo para entrar cuando quieras:`,
-    ctaA: 'Acceder ahora',
     ignore: 'Si ya pagaste, puedes ignorar este mensaje.',
     out: '¿No quieres recibir más estos avisos?', outLink: 'Haz clic aquí',
     by: { boleto: ' con boleto', ticket: ' en efectivo' } as Record<string, string>,
@@ -192,24 +185,23 @@ export function buildEmail(i: EmailInput): { subject: string; html: string; text
   const p = esc(i.product)
   const d = esc(i.discountLabel || '')
   let subject: string, body: string, cta: string
-  if (i.step === 'access') { subject = t.sA(i.product); body = t.bA(p); cta = t.ctaA }
-  else if (i.step === 1) { subject = t.s1(i.product); body = t.b1(p, t.by[String(i.method)] ?? ''); cta = t.cta[0] }
+  if (i.step === 1) { subject = t.s1(i.product); body = t.b1(p, t.by[String(i.method)] ?? ''); cta = t.cta[0] }
   else if (i.step === 2) { subject = t.s2(i.product); body = t.b2(p); cta = t.cta[1] }
   else { subject = t.s3(i.product, i.discountLabel || ''); body = t.b3(p, d, i.discountHours ?? 24); cta = t.cta[2] }
 
   const extra = i.step === 1 && i.pixCode
     ? `<p style="margin:20px 0 6px">${t.pix}</p><p style="font-family:monospace;font-size:12px;word-break:break-all;background:#f4f4f5;padding:10px;border-radius:8px">${esc(i.pixCode)}</p>`
-    : i.step !== 'access' && i.step !== 3 && i.barcode
+    : i.step !== 3 && i.barcode
       ? `<p style="margin:20px 0 6px">${t.bar}</p><p style="font-family:monospace;font-size:13px;background:#f4f4f5;padding:10px;border-radius:8px">${esc(i.barcode)}</p>`
       : ''
-  const footer = i.step === 'access' ? '' : `<p style="color:#71717a;font-size:13px;margin-top:24px">${t.ignore}</p>`
+  const footer = `<p style="color:#71717a;font-size:13px;margin-top:24px">${t.ignore}</p>`
   const html = `<!doctype html><html><body style="margin:0;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#18181b">
 <div style="max-width:520px;margin:0 auto;padding:24px 16px"><div style="background:#fff;border-radius:12px;padding:28px 24px;line-height:1.55;font-size:15px">
 <p style="margin:0 0 14px;font-size:17px"><b>${t.hi(first)}</b></p><p style="margin:0">${body}</p>
 <p style="margin:24px 0;text-align:center"><a href="${esc(i.link)}" style="display:inline-block;background:#16a34a;color:#fff;text-decoration:none;font-weight:bold;padding:14px 26px;border-radius:8px">${cta}</a></p>
 ${extra}${footer}<p style="margin-top:20px">${esc(i.sender)}</p></div>
 <p style="color:#a1a1aa;font-size:12px;text-align:center;margin-top:16px">${t.out} <a href="${esc(i.optoutUrl)}" style="color:#a1a1aa">${t.outLink}</a></p></div></body></html>`
-  const plain = [t.hi(first), body.replace(/<[^>]+>/g, ''), `${cta}: ${i.link}`, i.step === 1 && i.pixCode ? `Pix: ${i.pixCode}` : '', i.step === 'access' ? '' : t.ignore, i.sender, `${t.out} ${i.optoutUrl}`]
+  const plain = [t.hi(first), body.replace(/<[^>]+>/g, ''), `${cta}: ${i.link}`, i.step === 1 && i.pixCode ? `Pix: ${i.pixCode}` : '', t.ignore, i.sender, `${t.out} ${i.optoutUrl}`]
     .filter(Boolean).join('\n\n')
   return { subject, html, text: plain }
 }
