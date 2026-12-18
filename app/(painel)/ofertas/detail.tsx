@@ -7,7 +7,7 @@ import Icon from '../../components/icons'
 import { Card, CardGroup, CopyBox, Field, Loading, Modal, Table, money, num, ratio, usePanel, useQuery } from '../../components/ui'
 import LinkCampaigns from '../anuncios/links'
 import AnalyzeOffer from './analyze'
-import { PageLink } from './list'
+import PageLink from '../../components/page-link'
 import { OfferForm, STEPS, doneCount, sendOffer, stepDone, type OfferRow, type OffersData, type StepId } from './shared'
 
 const URL_TEMPLATE =

@@ -8,6 +8,7 @@ import LinkLoose from '../../components/link-loose'
 import { isPrivate } from '../../components/private-mode'
 import LinkSale, { type Sale } from '../../components/link-sale'
 import LinkOffer from '../../components/link-offer'
+import PageLink from '../../components/page-link'
 import LinkCampaigns from './links'
 import Summary from './summary'
 import MetaTable from './table'
@@ -77,13 +78,25 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
   const [open, setOpen] = useState(true)
   const [linking, setLinking] = useState(false)
   const loose = !!selected && offers.some((o) => o.name === selected && !o.id)
+  // Pagina de vendas de cada oferta cadastrada, para abrir ou copiar o link daqui.
+  const { dashboardId } = usePanel()
+  const [pages, setPages] = useState<Record<string, string>>({})
+  useEffect(() => {
+    if (!dashboardId) return
+    let active = true
+    cachedJson(`/api/offers?dashboardId=${dashboardId}`, (j: any) => { if (active) setPages(Object.fromEntries((j.offers ?? []).map((o: any) => [o.name, o.pageUrl || '']))) }).catch(() => {})
+    return () => { active = false }
+  }, [dashboardId])
   const rows = offers
     .filter((o) => o.name.toLowerCase().includes(search.trim().toLowerCase()) && (only === 'all' || (only === 'spend' ? o.spend > 0 : o.sales > 0)))
     .sort((a, b) => b[sort] - a[sort])
   return (
     <section className="card">
       <div className="flex items-center gap-3 p-4 md:px-5">
-        <h2 className="min-w-0 truncate font-semibold">{selected || 'Ofertas em movimento'}</h2>
+        <div className="min-w-0">
+          <h2 className="truncate font-semibold">{selected || 'Ofertas em movimento'}</h2>
+          {selected && selected in pages && <PageLink url={pages[selected]} />}
+        </div>
         {loose && <button onClick={() => setLinking(true)} className="btn btn-primary shrink-0">Vincular</button>}
         {selected && <button onClick={() => onSelect('')} className="btn shrink-0">Ver todas</button>}
         {linking && (selected === 'Sem oferta identificada' ? <LinkLoose onClose={() => setLinking(false)} /> : <LinkOffer product={selected} onClose={() => setLinking(false)} onDone={() => onSelect('')} />)}
