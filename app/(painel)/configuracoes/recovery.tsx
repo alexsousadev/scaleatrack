@@ -25,11 +25,14 @@ export default function Recovery() {
   const [saved, setSaved] = useState('')
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState('')
+  // Ultimo estado salvo: o resumo do remetente mostra so o que ja vale de verdade.
+  const [persisted, setPersisted] = useState<RecoverySettings | null>(null)
+  const [senderOpen, setSenderOpen] = useState(false)
 
   useEffect(() => {
     if (!dashboardId) return
     fetch(`/api/recovery/settings?dashboardId=${dashboardId}`).then((r) => r.json())
-      .then((j) => { if (!j.settings) throw new Error(); setS(j.settings); setInfo(j) })
+      .then((j) => { if (!j.settings) throw new Error(); setS(j.settings); setPersisted(j.settings); setInfo(j) })
       .catch(() => setError('Não foi possível carregar a recuperação. Recarregue a página.'))
     fetch(`/api/offers?dashboardId=${dashboardId}`).then((r) => r.json()).then((j) => setOffers(j.offers ?? [])).catch(() => {})
   }, [dashboardId])
@@ -42,7 +45,9 @@ export default function Recovery() {
     const j = res?.ok ? await res.json().catch(() => null) : null
     setBusy(false)
     if (!j?.settings) { setError('Não foi salvo. Tente de novo.'); return }
-    setError(''); setS(j.settings); setSaved(where || 'geral')
+    if (where === 'remetente' && !j.settings.fromEmail) { setError('E-mail de envio inválido. Confira o endereço.'); return }
+    setError(''); setS(j.settings); setPersisted(j.settings); setSaved(where || 'geral')
+    if (where === 'remetente') setSenderOpen(false)
     setTimeout(() => setSaved(''), 2500)
   }
   const offerCfg = (id: string) => s.offers[id] ?? EMPTY
@@ -84,12 +89,27 @@ export default function Recovery() {
           <h2 className="font-semibold">Remetente</h2>
           <p className="text-sm text-muted">Quem aparece como remetente dos e-mails. O domínio do e-mail precisa estar verificado na Resend.</p>
         </div>
+        {persisted?.fromEmail && !senderOpen ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-good/30 bg-good/5 px-3 py-3">
+            <Icon name="check" className="h-5 w-5 shrink-0 text-good" />
+            <div className="min-w-0 flex-1">
+              <div className="break-all font-medium">{persisted.fromName ? `${persisted.fromName} <${persisted.fromEmail}>` : persisted.fromEmail}</div>
+              <div className="break-all text-xs text-muted">{persisted.replyTo ? `Respostas vão para ${persisted.replyTo}` : 'Respostas voltam para o próprio e-mail de envio'}</div>
+            </div>
+            {saved === 'remetente' && <span role="status" className="text-sm text-good">Salvo</span>}
+            <button type="button" onClick={() => setSenderOpen(true)} className="btn"><Icon name="edit" /> Editar</button>
+          </div>
+        ) : (<>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="text-sm">Nome que o cliente vê<input className="field mt-1 w-full" value={s.fromName} onChange={(e) => setS({ ...s, fromName: e.target.value })} placeholder="Ex.: Ateliê Criativo" /></label>
           <label className="text-sm">E-mail de envio<input className="field mt-1 w-full" type="email" value={s.fromEmail} onChange={(e) => setS({ ...s, fromEmail: e.target.value })} placeholder="contato@seudominio.com" /></label>
           <label className="text-sm">Respostas vão para (opcional)<input className="field mt-1 w-full" type="email" value={s.replyTo} onChange={(e) => setS({ ...s, replyTo: e.target.value })} placeholder="seuemail@gmail.com" /></label>
         </div>
-        <SaveButton where="remetente" label="Salvar remetente" />
+        <div className="flex items-center justify-end gap-3">
+          {persisted?.fromEmail && <button type="button" onClick={() => { setS({ ...s, fromName: persisted.fromName, fromEmail: persisted.fromEmail, replyTo: persisted.replyTo }); setSenderOpen(false) }} className="btn">Cancelar</button>}
+          <button type="button" onClick={() => void save(s, 'remetente')} disabled={busy} className="btn btn-primary">{busy ? 'Salvando...' : 'Salvar remetente'}</button>
+        </div>
+        </>)}
       </section>
 
       <section className="card p-4 md:p-5">
