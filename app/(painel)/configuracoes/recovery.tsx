@@ -24,6 +24,7 @@ export default function Recovery() {
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
   const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState('')
 
   useEffect(() => {
     if (!dashboardId) return
@@ -35,20 +36,27 @@ export default function Recovery() {
 
   if (!s) return error ? <p role="alert" className="text-sm text-bad">{error}</p> : <Loading rows={3} />
 
-  const save = async (next: RecoverySettings) => {
+  const save = async (next: RecoverySettings, where = '') => {
     setBusy(true)
     const res = await fetch('/api/recovery/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) }).catch(() => null)
     const j = res?.ok ? await res.json().catch(() => null) : null
     setBusy(false)
     if (!j?.settings) { setError('Não foi salvo. Tente de novo.'); return }
-    setError(''); setS(j.settings); setSaved('Salvo')
-    setTimeout(() => setSaved(''), 2000)
+    setError(''); setS(j.settings); setSaved(where || 'geral')
+    setTimeout(() => setSaved(''), 2500)
   }
   const offerCfg = (id: string) => s.offers[id] ?? EMPTY
   const setOffer = (id: string, patch: Partial<OfferRecovery>) => setS({ ...s, offers: { ...s.offers, [id]: { ...offerCfg(id), ...patch } } })
   const setDelay = (i: number, v: number) => { const d = [...s.delays] as [number, number, number]; d[i] = v; setS({ ...s, delays: d }) }
   const recovered = info?.stats?.steps.reduce((a, x) => a + x.recovered, 0) ?? 0
   const amount = info?.stats?.steps.reduce((a, x) => a + x.amountCents, 0) ?? 0
+
+  const SaveButton = ({ where, label = 'Salvar' }: { where: string; label?: string }) => (
+    <div className="flex items-center justify-end gap-3">
+      {saved === where && <span role="status" className="text-sm text-good"><Icon name="check" className="inline h-4 w-4" /> Salvo</span>}
+      <button type="button" onClick={() => void save(s, where)} disabled={busy} className="btn btn-primary">{busy ? 'Salvando...' : label}</button>
+    </div>
+  )
 
   return (
     <div className="space-y-5">
@@ -58,22 +66,116 @@ export default function Recovery() {
         <div className="flex items-center gap-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-brand"><Icon name="money" className="h-5 w-5" /></span>
           <div className="min-w-0 flex-1">
-            <h2 className="font-semibold">Recuperação de vendas</h2>
-            <p className="text-sm text-muted">E-mails para quem gerou Pix ou boleto e não pagou</p>
+            <h2 className="font-semibold">Envio automático</h2>
+            <p className="text-sm text-muted">Liga os lembretes automáticos nas ofertas marcadas como Automático. O envio manual em Pedidos funciona com ele ligado ou desligado.</p>
           </div>
-          <Switch checked={s.enabled} onChange={(enabled) => void save({ ...s, enabled })} label="Ativar recuperação de vendas" />
+          <Switch checked={s.enabled} onChange={(enabled) => void save({ ...s, enabled }, 'geral')} label="Ligar envio automático" />
         </div>
         <p className="mt-4 text-sm text-muted">
           {s.startedAt
-            ? <>Só entram pedidos feitos a partir de <b className="text-fg">{new Date(s.startedAt).toLocaleString('pt-BR')}</b>. Pedidos anteriores nunca recebem e-mail.</>
-            : 'Ao ligar, só os pedidos feitos dali em diante recebem e-mail. Os antigos ficam de fora.'}
+            ? <>O automático só considera pedidos feitos a partir de <b className="text-fg">{new Date(s.startedAt).toLocaleString('pt-BR')}</b>. Pedidos anteriores nunca recebem e-mail sozinhos.</>
+            : 'Ao ligar, só os pedidos feitos dali em diante recebem e-mail automático. Os antigos ficam de fora.'}
         </p>
         {!info?.hasApiKey && <p className="mt-3 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm">Falta a variável <code>RESEND_API_KEY</code> no servidor. Sem ela nenhum e-mail sai.</p>}
       </section>
 
+      <section className="card space-y-4 p-4 md:p-5">
+        <div>
+          <h2 className="font-semibold">Remetente</h2>
+          <p className="text-sm text-muted">Quem aparece como remetente dos e-mails. O domínio do e-mail precisa estar verificado na Resend.</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="text-sm">Nome que o cliente vê<input className="field mt-1 w-full" value={s.fromName} onChange={(e) => setS({ ...s, fromName: e.target.value })} placeholder="Ex.: Ateliê Criativo" /></label>
+          <label className="text-sm">E-mail de envio<input className="field mt-1 w-full" type="email" value={s.fromEmail} onChange={(e) => setS({ ...s, fromEmail: e.target.value })} placeholder="contato@seudominio.com" /></label>
+          <label className="text-sm">Respostas vão para (opcional)<input className="field mt-1 w-full" type="email" value={s.replyTo} onChange={(e) => setS({ ...s, replyTo: e.target.value })} placeholder="seuemail@gmail.com" /></label>
+        </div>
+        <SaveButton where="remetente" label="Salvar remetente" />
+      </section>
+
+      <section className="card p-4 md:p-5">
+        <h2 className="font-semibold">Ofertas</h2>
+        <p className="text-sm text-muted">Comece no <b className="text-fg">Manual</b>: o e-mail só sai quando você clicar em <i>Enviar lembrete agora</i> no pedido, então dá para testar sem afetar clientes. Passe para <b className="text-fg">Automático</b> quando estiver tudo certo.</p>
+        <div className="mt-3 divide-y divide-line/60">
+          {offers.filter((o) => o.status !== 'paused').map((o) => {
+            const c = offerCfg(o.id)
+            const open = editing === o.id
+            return (
+              <div key={o.id} className="py-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="min-w-[12rem] flex-1">
+                    <div className="font-medium">{o.name}</div>
+                    <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
+                      <span className={c.accessUrl ? 'text-good' : ''}>{c.accessUrl ? '✓' : '○'} Link de acesso</span>
+                      <span className={c.discountUrl ? 'text-good' : ''}>{c.discountUrl ? '✓' : '○'} Desconto do 3º e-mail</span>
+                    </div>
+                  </div>
+                  <div className="segmented" role="radiogroup" aria-label={`Envio em ${o.name}`}>
+                    {MODES.map((m) => (
+                      <button key={m.id} type="button" role="radio" aria-checked={c.mode === m.id} title={m.hint} disabled={busy}
+                        onClick={() => void save({ ...s, offers: { ...s.offers, [o.id]: { ...c, mode: m.id } } }, o.id)}
+                        className={`segment ${c.mode === m.id ? 'bg-accent font-medium text-white hover:text-white' : ''}`}>{m.label}</button>
+                    ))}
+                  </div>
+                  <button type="button" onClick={() => setEditing(open ? '' : o.id)} aria-expanded={open} className="btn"><Icon name="edit" /> Links</button>
+                </div>
+                {saved === o.id && !open && <p role="status" className="mt-1 text-xs text-good">Salvo: {MODES.find((m) => m.id === c.mode)?.hint}</p>}
+                {open && (
+                  <div className="mt-3 space-y-3 rounded-lg border border-line bg-panel-2/40 p-3">
+                    <label className="block text-sm">
+                      <span className="font-medium">Link de acesso ao produto</span>
+                      <span className="block text-xs text-muted">Onde o cliente acessa o que comprou (área de membros, Drive, página de download). Vai no e-mail enviado logo depois da compra aprovada.</span>
+                      <input className="field mt-1 w-full" value={c.accessUrl} onChange={(e) => setOffer(o.id, { accessUrl: e.target.value })} placeholder="https://..." />
+                    </label>
+                    <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
+                      <label className="block text-sm">
+                        <span className="font-medium">Checkout com desconto (3º e-mail)</span>
+                        <span className="block text-xs text-muted">Crie na plataforma (Cakto, Kirvano...) um checkout ou cupom com desconto e cole o link aqui. Sem ele, o 3º e-mail não sai.</span>
+                        <input className="field mt-1 w-full" value={c.discountUrl} onChange={(e) => setOffer(o.id, { discountUrl: e.target.value })} placeholder="https://..." />
+                      </label>
+                      <label className="block text-sm">
+                        <span className="font-medium">Texto do desconto</span>
+                        <span className="block text-xs text-muted">Aparece no assunto.</span>
+                        <input className="field mt-1 w-full" value={c.discountLabel} onChange={(e) => setOffer(o.id, { discountLabel: e.target.value })} placeholder="Ex.: 50% OFF" />
+                      </label>
+                    </div>
+                    <SaveButton where={o.id} label="Salvar links" />
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          {!offers.length && <p className="py-4 text-sm text-muted">Nenhuma oferta cadastrada nesta operação.</p>}
+        </div>
+      </section>
+
+      <details className="card group p-4 md:p-5">
+        <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden">
+          Horários e e-mail de acesso<Icon name="chevron" className="ml-auto h-4 w-4 text-muted transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-4 space-y-4">
+          <div>
+            <div className="text-sm font-medium">Quando mandar no automático (horas depois do pedido)</div>
+            <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+              {STEP_NAMES.map((name, i) => (
+                <label key={name} className="flex items-center gap-2">{name}
+                  <input type="number" min={0.25} max={168} step={0.25} className="field w-20" value={s.delays[i]} onChange={(e) => setDelay(i, Number(e.target.value))} />h
+                </label>
+              ))}
+              <label className="flex items-center gap-2">Desconto vale por<input type="number" min={1} max={168} className="field w-20" value={s.discountHours} onChange={(e) => setS({ ...s, discountHours: Number(e.target.value) })} />h</label>
+            </div>
+            <p className="mt-2 text-xs text-muted">Só sai das 8h às 21h no horário de quem comprou. O prazo do desconto é o que o e-mail promete: desative o cupom na plataforma depois dele.</p>
+          </div>
+          <label className="flex items-center justify-between gap-3 border-t border-line/60 pt-4 text-sm">
+            <span><span className="block font-medium">E-mail de acesso depois da compra</span><span className="text-muted">Nas ofertas no Automático com link de acesso, manda o link assim que a venda é aprovada</span></span>
+            <Switch checked={s.accessEmail} onChange={(accessEmail) => setS({ ...s, accessEmail })} label="E-mail de acesso depois da compra" />
+          </label>
+          <SaveButton where="horarios" />
+        </div>
+      </details>
+
       {info?.stats && (
         <section className="card p-4 md:p-5">
-          <h2 className="font-semibold">Últimos {info.stats.days} dias</h2>
+          <h2 className="font-semibold">Resultados dos últimos {info.stats.days} dias</h2>
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {STEP_NAMES.map((name, i) => {
               const x = info.stats!.steps.find((v) => v.step === i + 1)
@@ -83,64 +185,6 @@ export default function Recovery() {
           </div>
         </section>
       )}
-
-      <section className="card space-y-4 p-4 md:p-5">
-        <h2 className="font-semibold">Envio</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="text-sm">Nome do remetente<input className="field mt-1 w-full" value={s.fromName} onChange={(e) => setS({ ...s, fromName: e.target.value })} placeholder="Equipe Fechou" /></label>
-          <label className="text-sm">E-mail de envio<input className="field mt-1 w-full" type="email" value={s.fromEmail} onChange={(e) => setS({ ...s, fromEmail: e.target.value })} placeholder="contato@seudominio.com" /></label>
-          <label className="text-sm">Responder para (opcional)<input className="field mt-1 w-full" type="email" value={s.replyTo} onChange={(e) => setS({ ...s, replyTo: e.target.value })} placeholder="suporte@seudominio.com" /></label>
-        </div>
-        <p className="text-xs text-muted">O domínio do e-mail de envio precisa estar verificado na Resend.</p>
-        <div>
-          <div className="text-sm font-medium">Quando mandar (horas depois do pedido)</div>
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
-            {STEP_NAMES.map((name, i) => (
-              <label key={name} className="flex items-center gap-2">{name}
-                <input type="number" min={0.25} max={168} step={0.25} className="field w-20" value={s.delays[i]} onChange={(e) => setDelay(i, Number(e.target.value))} />h
-              </label>
-            ))}
-            <label className="flex items-center gap-2">Desconto vale por<input type="number" min={1} max={168} className="field w-20" value={s.discountHours} onChange={(e) => setS({ ...s, discountHours: Number(e.target.value) })} />h</label>
-          </div>
-          <p className="mt-2 text-xs text-muted">Os e-mails só saem das 8h às 21h no horário de quem comprou. O 3º só sai nas ofertas com link de desconto.</p>
-        </div>
-        <label className="flex items-center justify-between gap-3 border-t border-line/60 pt-4 text-sm">
-          <span><span className="block font-medium">E-mail de acesso depois da compra</span><span className="text-muted">Manda o link do produto assim que a venda é aprovada</span></span>
-          <Switch checked={s.accessEmail} onChange={(accessEmail) => setS({ ...s, accessEmail })} label="E-mail de acesso depois da compra" />
-        </label>
-      </section>
-
-      <section className="card p-4 md:p-5">
-        <h2 className="font-semibold">Ofertas</h2>
-        <p className="text-sm text-muted">Comece no Manual para testar pelo botão em Pedidos sem afetar os clientes. Passe para o Automático quando estiver tudo certo. Sem link de desconto, só saem os 2 primeiros lembretes; sem link de acesso, não sai o e-mail de acesso.</p>
-        <div className="mt-3 divide-y divide-line/60">
-          {offers.filter((o) => o.status !== 'paused').map((o) => {
-            const c = offerCfg(o.id)
-            return (
-              <div key={o.id} className="space-y-2 py-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="font-medium">{o.name}</span>
-                  <div className="segmented" role="radiogroup" aria-label={`Envio em ${o.name}`}>
-                    {MODES.map((m) => <button key={m.id} type="button" role="radio" aria-checked={c.mode === m.id} title={m.hint} onClick={() => setOffer(o.id, { mode: m.id })} className={`segment ${c.mode === m.id ? 'bg-accent font-medium text-white hover:text-white' : ''}`}>{m.label}</button>)}
-                  </div>
-                </div>
-                <p className="text-xs text-muted">{MODES.find((m) => m.id === c.mode)?.hint}</p>
-                <fieldset disabled={c.mode === 'off'} className={`grid gap-2 sm:grid-cols-[1fr_1fr_8rem] ${c.mode === 'off' ? 'opacity-50' : ''}`}>
-                  <input aria-label="Link de acesso ao produto" className="field" value={c.accessUrl} onChange={(e) => setOffer(o.id, { accessUrl: e.target.value })} placeholder="Link de acesso ao produto" />
-                  <input aria-label="Link do checkout com desconto" className="field" value={c.discountUrl} onChange={(e) => setOffer(o.id, { discountUrl: e.target.value })} placeholder="Link do checkout com desconto" />
-                  <input aria-label="Texto do desconto" className="field" value={c.discountLabel} onChange={(e) => setOffer(o.id, { discountLabel: e.target.value })} placeholder="50% OFF" />
-                </fieldset>
-              </div>
-            )
-          })}
-          {!offers.length && <p className="py-4 text-sm text-muted">Nenhuma oferta cadastrada nesta operação.</p>}
-        </div>
-      </section>
-
-      <div className="flex items-center justify-end gap-3">
-        {saved && <span className="text-sm text-good"><Icon name="check" /> {saved}</span>}
-        <button onClick={() => void save(s)} disabled={busy} className="btn btn-primary">{busy ? 'Salvando...' : 'Salvar'}</button>
-      </div>
     </div>
   )
 }
