@@ -22,6 +22,7 @@ const NAV: { href: string; label: string; hint: string; short?: string; icon: Ic
   { href: '/utms', label: 'UTMs', hint: 'Resultado agrupado pelos parâmetros do anúncio.', icon: 'utms' },
   { href: '/rastreamento', label: 'Rastreamento', short: 'Rastreio', hint: 'Vendas identificadas, jornada e envios para a Meta.', icon: 'tracking' },
   { href: '/integracoes', label: 'Integrações', short: 'Conexões', hint: 'Contas de anúncio, pixel e webhooks.', icon: 'integrations' },
+  { href: '/conectar-ia', label: 'Conectar IA', short: 'IA', hint: 'Use o Claude, o ChatGPT ou outra IA para consultar o painel.', icon: 'code' },
 ]
 
 const SETTINGS = { href: '/configuracoes', label: 'Configurações', hint: 'Avisos de venda, resumo do dia e operações.' }
@@ -90,7 +91,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 flex-1 p-4 pb-24 md:px-8 md:py-6">
           <div className="mx-auto max-w-[1600px]">
             <div className="mb-3 md:hidden"><OperationSwitcher /></div>
-            <Header title={current?.label ?? ''} hint={current?.hint} comPeriodo={pathname !== '/integracoes' && pathname !== '/subir' && pathname !== '/regras' && pathname !== SETTINGS.href} comMeta={pathname !== SETTINGS.href && pathname !== '/subir'} />
+            <Header title={current?.label ?? ''} hint={current?.hint} comPeriodo={pathname !== '/integracoes' && pathname !== '/conectar-ia' && pathname !== '/subir' && pathname !== '/regras' && pathname !== SETTINGS.href} comMeta={pathname !== SETTINGS.href && pathname !== '/subir' && pathname !== '/conectar-ia'} />
             <div id="panel-notices" />
             {children}
           </div>

@@ -258,6 +258,44 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS idx_events_dash ON events (dashboard_id, type, created_at)`,
 
   /* ---------- Integracoes ---------- */
+  /* MCP: clientes OAuth (Claude, ChatGPT...), codigos de autorizacao, conexoes e chamadas. */
+  `CREATE TABLE IF NOT EXISTS mcp_clients (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    redirect_uris TEXT NOT NULL,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS mcp_codes (
+    code         TEXT PRIMARY KEY,
+    client_id    TEXT NOT NULL,
+    dashboard_id TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    challenge    TEXT NOT NULL,
+    expires_at   TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS mcp_tokens (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    client_id    TEXT NOT NULL,
+    client_name  TEXT NOT NULL,
+    access_hash  TEXT NOT NULL UNIQUE,
+    refresh_hash TEXT NOT NULL UNIQUE,
+    expires_at   TEXT NOT NULL,
+    last_used_at TEXT,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS mcp_calls (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    token_id     TEXT,
+    client_name  TEXT NOT NULL,
+    tool         TEXT NOT NULL,
+    ok           INTEGER NOT NULL,
+    ms           INTEGER,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mcp_calls ON mcp_calls (dashboard_id, created_at)`,
+
   `CREATE TABLE IF NOT EXISTS webhooks (
     id           TEXT PRIMARY KEY,
     dashboard_id TEXT NOT NULL,

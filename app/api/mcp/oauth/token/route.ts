@@ -1,0 +1,29 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { OAuthError, exchangeCode, refreshToken } from '@/lib/mcp-oauth'
+
+export const runtime = 'nodejs'
+
+async function params(req: NextRequest): Promise<Record<string, string>> {
+  const type = req.headers.get('content-type') || ''
+  if (type.includes('application/json')) return Object.fromEntries(Object.entries(await req.json().catch(() => ({}))).map(([k, v]) => [k, String(v)]))
+  return Object.fromEntries(new URLSearchParams(await req.text()))
+}
+
+export async function POST(req: NextRequest) {
+  const p = await params(req)
+  const headers = { 'Cache-Control': 'no-store' }
+  try {
+    if (p.grant_type === 'authorization_code') {
+      if (!p.code || !p.code_verifier || !p.client_id || !p.redirect_uri) throw new OAuthError('invalid_request', 'Faltam code, code_verifier, client_id ou redirect_uri.')
+      return NextResponse.json(await exchangeCode({ code: p.code, clientId: p.client_id, redirectUri: p.redirect_uri, verifier: p.code_verifier }), { headers })
+    }
+    if (p.grant_type === 'refresh_token') {
+      if (!p.refresh_token) throw new OAuthError('invalid_request', 'Falta refresh_token.')
+      return NextResponse.json(await refreshToken(p.refresh_token, p.client_id || ''), { headers })
+    }
+    throw new OAuthError('unsupported_grant_type', 'Use authorization_code ou refresh_token.')
+  } catch (e: any) {
+    const code = e instanceof OAuthError ? e.code : 'server_error'
+    return NextResponse.json({ error: code, error_description: e?.message }, { status: code === 'server_error' ? 500 : 400, headers })
+  }
+}

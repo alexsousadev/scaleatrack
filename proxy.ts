@@ -9,6 +9,8 @@ function isPublicPath(pathname: string) {
   if (pathname.startsWith('/api/pixel-config')) return true
   if (pathname.startsWith('/api/webhooks/')) return true
   if (pathname.startsWith('/api/cron/')) return true
+  // MCP e o OAuth dele: autenticam pelo token Bearer (lib/mcp-oauth.ts), nao pela sessao do painel.
+  if (pathname === '/api/mcp' || pathname.startsWith('/api/mcp/')) return true
   if (pathname === '/api/recovery/unsubscribe') return true
   if (pathname.startsWith('/pagar/')) return true
   return false

@@ -1,0 +1,239 @@
+/**
+ * Servidor MCP do ScaleTrack (somente leitura), no transporte Streamable HTTP sem sessao:
+ * cada POST traz uma mensagem JSON-RPC e recebe a resposta em JSON. Autenticacao: OAuth (lib/mcp-oauth.ts).
+ */
+import { db, newId } from './db'
+import type { McpAuth } from './mcp-oauth'
+import { buildRange, getAdObjects, getSummary, type Range } from './metrics'
+import { listOffers, nameKey, type Offer } from './offer-config'
+import { offerDetail } from './offer-detail'
+import { getOffers, offerScope } from './offers'
+
+const PROTOCOL = '2025-06-18'
+type Ctx = McpAuth
+type Args = Record<string, any>
+
+/** Dinheiro sai em unidades (o banco guarda centavos). */
+const money = (cents: unknown) => (cents == null ? null : Math.round(Number(cents)) / 100)
+const ratio = (v: unknown) => (v == null ? null : Math.round(Number(v) * 100) / 100)
+
+/* ---------------- periodo e oferta ---------------- */
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+const localDay = (tz: number, back = 0) => new Date(Date.now() + tz * 3600e3 - back * 864e5).toISOString().slice(0, 10)
+
+function period(ctx: Ctx, a: Args): { range: Range; from: string; to: string } {
+  const to = DATE.test(a.ate ?? '') ? a.ate : localDay(ctx.tzOffset)
+  const from = DATE.test(a.de ?? '') ? a.de : localDay(ctx.tzOffset, 2)
+  if (from > to) throw new Error('"de" precisa ser antes de "ate".')
+  return { range: buildRange(from, to, ctx.tzOffset), from, to }
+}
+
+function days(from: string, to: string) {
+  const out: string[] = []
+  for (let d = new Date(`${from}T00:00:00Z`); d <= new Date(`${to}T00:00:00Z`) && out.length < 31; d = new Date(d.getTime() + 864e5)) out.push(d.toISOString().slice(0, 10))
+  return out
+}
+
+async function findOffer(ctx: Ctx, ref: unknown): Promise<Offer> {
+  const key = String(ref ?? '').trim()
+  if (!key) throw new Error('Informe a oferta (id ou nome). Use listar_ofertas para ver as opções.')
+  const offers = await listOffers(ctx.dashboardId)
+  const hit = offers.find((o) => o.id === key) ?? offers.find((o) => nameKey(o.name) === nameKey(key))
+    ?? offers.find((o) => nameKey(o.name).includes(nameKey(key)))
+  if (!hit) throw new Error(`Oferta "${key}" não encontrada. Ofertas: ${offers.map((o) => o.name).join(', ') || 'nenhuma'}.`)
+  return hit
+}
+
+const offerRow = (r: any) => ({
+  receita: money(r.revenue ?? 0), gasto: money(r.spend ?? 0), lucro: money(r.profit ?? 0), vendas: r.sales ?? 0, roas: ratio(r.roas), campanhas: r.campaigns ?? 0,
+})
+
+/* ---------------- ferramentas ---------------- */
+
+const PERIOD_PROPS = {
+  de: { type: 'string', description: 'Data inicial AAAA-MM-DD no fuso do painel. Padrão: 2 dias atrás (3 dias com hoje).' },
+  ate: { type: 'string', description: 'Data final AAAA-MM-DD. Padrão: hoje.' },
+}
+const OFFER_PROP = { oferta: { type: 'string', description: 'Id ou nome da oferta (veja listar_ofertas).' } }
+
+type Tool = { name: string; description: string; inputSchema: any; run: (ctx: Ctx, a: Args) => Promise<unknown> }
+
+const TOOLS: Tool[] = [
+  {
+    name: 'listar_ofertas',
+    description: 'Lista as ofertas cadastradas (id, nome, status, URL da página de vendas, checkout) com receita, gasto, lucro, vendas e ROAS no período.',
+    inputSchema: { type: 'object', properties: PERIOD_PROPS },
+    async run(ctx, a) {
+      const { range, from, to } = period(ctx, a)
+      const [offers, results] = await Promise.all([listOffers(ctx.dashboardId), getOffers(ctx.dashboardId, range)])
+      const byId = new Map([...results.positive, ...results.negative].filter((r) => r.id).map((r) => [r.id, r]))
+      const unassigned = [...results.positive, ...results.negative].filter((r) => !r.id)
+      return {
+        periodo: { de: from, ate: to }, moeda: ctx.currency,
+        ofertas: offers.map((o) => ({ id: o.id, nome: o.name, status: o.status === 'active' ? 'ativa' : 'pausada', pagina: o.pageUrl || null, checkout: o.checkoutPlatform || null, ...offerRow(byId.get(o.id) ?? {}) })),
+        sem_cadastro: unassigned.map((r) => ({ nome: r.name, ...offerRow(r) })),
+      }
+    },
+  },
+  {
+    name: 'resultado_oferta',
+    description: 'Funil de uma oferta: visitantes, checkouts iniciados, vendas, taxas de conversão, gasto, receita, lucro e ROAS, no total e dia a dia. Inclui os eventos enviados à Meta (CAPI) e os erros de envio.',
+    inputSchema: { type: 'object', properties: { ...OFFER_PROP, ...PERIOD_PROPS }, required: ['oferta'] },
+    async run(ctx, a) {
+      const offer = await findOffer(ctx, a.oferta)
+      const { range, from, to } = period(ctx, a)
+      const list = days(from, to)
+      const [total, ...perDay] = await Promise.all([
+        offerDetail(ctx.dashboardId, offer, range),
+        ...list.map((d) => offerDetail(ctx.dashboardId, offer, buildRange(d, d, ctx.tzOffset))),
+      ])
+      const funnel = (d: Awaited<ReturnType<typeof offerDetail>>) => {
+        const sales = Number(d.result.sales || 0)
+        return {
+          visitantes: d.visitors, checkouts: d.checkouts, ...offerRow(d.result),
+          visita_checkout: d.visitors ? ratio(d.checkouts / d.visitors) : null,
+          visita_venda: d.visitors ? ratio(sales / d.visitors) : null,
+          checkout_venda: d.checkouts ? ratio(sales / d.checkouts) : null,
+        }
+      }
+      return {
+        oferta: { id: offer.id, nome: offer.name, pagina: offer.pageUrl || null, checkout: offer.checkoutPlatform || null },
+        periodo: { de: from, ate: to }, moeda: ctx.currency,
+        total: funnel(total),
+        por_dia: list.map((d, i) => ({ dia: d, ...funnel(perDay[i]) })),
+        eventos_meta: total.events.map((e: any) => ({ evento: e.event_name, enviados: Number(e.sent), na_fila: Number(e.pending), falharam: Number(e.failed), ultimo: e.last })),
+        erros_meta: total.errors,
+      }
+    },
+  },
+  {
+    name: 'resumo',
+    description: 'Resumo financeiro do período (geral ou de uma oferta): receita, gasto, lucro, ROAS, margem, custos, pendente, reembolsado, ticket médio, CPA, aprovação por meio de pagamento, produtos e funil da Meta.',
+    inputSchema: { type: 'object', properties: { ...OFFER_PROP, ...PERIOD_PROPS } },
+    async run(ctx, a) {
+      const { range, from, to } = period(ctx, a)
+      const offer = a.oferta ? await findOffer(ctx, a.oferta) : null
+      const scope = offer ? await offerScope(ctx.dashboardId, range, offer.name) : {}
+      const s = await getSummary(ctx.dashboardId, range, scope)
+      return {
+        periodo: { de: from, ate: to }, moeda: ctx.currency, oferta: offer?.name ?? 'todas',
+        receita: money(s.revenue), gasto: money(s.spend), lucro: money(s.profit), roas: ratio(s.roas), margem: ratio(s.margin),
+        custos: money(s.cost + s.tax + s.otherExpenses), pendente: money(s.pendingRevenue), reembolsado: money(s.refundedRevenue),
+        ticket_medio: money(s.averageTicket), cpa: money(s.cpa), pedidos: s.ordersCount,
+        funil_meta: s.metaFunnel,
+        produtos: (s.byProduct as any[]).map((p) => ({ ...p, revenue: money(p.revenue) })),
+        aprovacao_por_meio: (s.approvalByMethod as any[]).map((m) => ({ ...m, revenue: money(m.revenue) })),
+      }
+    },
+  },
+  {
+    name: 'campanhas',
+    description: 'Desempenho por campanha, conjunto ou anúncio da Meta no período (gasto, vendas, receita, lucro, ROAS, CPA, CTR, CPM), opcionalmente só de uma oferta. Ordenado por lucro.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nivel: { type: 'string', enum: ['campaign', 'adset', 'ad'], description: 'campaign (padrão), adset ou ad.' },
+        limite: { type: 'number', description: 'Máximo de linhas (padrão 30, máx. 100).' },
+        ...OFFER_PROP, ...PERIOD_PROPS,
+      },
+    },
+    async run(ctx, a) {
+      const { range, from, to } = period(ctx, a)
+      const level = ['campaign', 'adset', 'ad'].includes(a.nivel) ? a.nivel : 'campaign'
+      const offer = a.oferta ? await findOffer(ctx, a.oferta) : null
+      const scope = offer ? await offerScope(ctx.dashboardId, range, offer.name) : {}
+      const rows = await getAdObjects(ctx.dashboardId, level, range, scope)
+      const limit = Math.min(Math.max(Number(a.limite) || 30, 1), 100)
+      return {
+        periodo: { de: from, ate: to }, moeda: ctx.currency, nivel: level, oferta: offer?.name ?? 'todas', total_linhas: rows.length,
+        linhas: rows.slice(0, limit).map((r: any) => ({
+          id: r.id, nome: r.name, status: r.status, gasto: money(r.spend), vendas: r.approvedOrders, receita: money(r.revenue), lucro: money(r.profit),
+          roas: ratio(r.roas), cpa: money(r.cpa), ctr: r.ctr ?? null, cpm: money(r.cpm), impressoes: r.impressions ?? null, cliques: r.clicks ?? null,
+        })),
+      }
+    },
+  },
+  {
+    name: 'pedidos',
+    description: 'Lista pedidos do período (sem dados pessoais do comprador): status, valor, produto, meio de pagamento, plataforma, país e se veio de anúncio.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: ['paid', 'waiting_payment', 'refunded', 'all'], description: 'Padrão: all.' },
+        limite: { type: 'number', description: 'Máximo de pedidos (padrão 50, máx. 200).' },
+        ...OFFER_PROP, ...PERIOD_PROPS,
+      },
+    },
+    async run(ctx, a) {
+      const { range, from, to } = period(ctx, a)
+      const offer = a.oferta ? await findOffer(ctx, a.oferta) : null
+      const scope = offer ? await offerScope(ctx.dashboardId, range, offer.name) : {}
+      const args: any[] = [ctx.dashboardId, range.fromUtc, range.toUtc]
+      let where = `o.dashboard_id = ? AND o.created_at BETWEEN ? AND ?`
+      if (['paid', 'waiting_payment', 'refunded'].includes(a.status)) { where += ` AND o.status = ?`; args.push(a.status) }
+      if (scope.orderIds) { where += ` AND o.id IN (SELECT value FROM json_each(?))`; args.push(JSON.stringify(scope.orderIds)) }
+      args.push(Math.min(Math.max(Number(a.limite) || 50, 1), 200))
+      const r = await db.execute({
+        sql: `SELECT o.created_at, o.status, o.net_cents, o.payment_method, o.platform, UPPER(COALESCE(o.customer_country, '')) AS country,
+                     o.parent_id IS NOT NULL AS bump, o.ad_id IS NOT NULL AS from_ad,
+                     (SELECT product_name FROM order_items i WHERE i.order_id = o.id ORDER BY i.is_bump, i.price_cents DESC LIMIT 1) AS product
+              FROM orders o WHERE ${where} ORDER BY o.created_at DESC LIMIT ?`,
+        args,
+      })
+      return {
+        periodo: { de: from, ate: to }, moeda: ctx.currency, oferta: offer?.name ?? 'todas',
+        pedidos: (r.rows as any[]).map((o) => ({
+          data: o.created_at, status: o.status, valor: money(o.net_cents), produto: o.product, meio: o.payment_method, plataforma: o.platform,
+          pais: o.country || null, order_bump: !!o.bump, veio_de_anuncio: !!o.from_ad,
+        })),
+      }
+    },
+  },
+]
+
+/* ---------------- JSON-RPC ---------------- */
+
+type RpcMessage = { jsonrpc: '2.0'; id?: string | number | null; method?: string; params?: any }
+
+const ok = (id: RpcMessage['id'], result: unknown) => ({ jsonrpc: '2.0', id, result })
+const fail = (id: RpcMessage['id'], code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } })
+
+/** Responde uma mensagem. Notificacoes (sem id) devolvem null: a rota responde 202. */
+export async function handleRpc(ctx: Ctx, msg: RpcMessage) {
+  if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(msg?.id, -32600, 'Requisição inválida')
+  if (msg.id === undefined) return null
+  switch (msg.method) {
+    case 'initialize':
+      return ok(msg.id, {
+        protocolVersion: typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : PROTOCOL,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'scaletrack', title: 'ScaleTrack', version: '1.0.0' },
+        instructions: 'Dados de vendas e tráfego pago do ScaleTrack (somente leitura). Datas no fuso do painel; padrão: últimos 3 dias. Dinheiro em unidades da moeda informada. Comece por listar_ofertas.',
+      })
+    case 'ping':
+      return ok(msg.id, {})
+    case 'tools/list':
+      return ok(msg.id, { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema, annotations: { readOnlyHint: true, openWorldHint: false } })) })
+    case 'tools/call': {
+      const tool = TOOLS.find((t) => t.name === msg.params?.name)
+      if (!tool) return fail(msg.id, -32602, `Ferramenta desconhecida: ${msg.params?.name}`)
+      const started = Date.now()
+      // Atividade: so quando, quem, qual ferramenta e se deu certo. Nunca os argumentos nem a resposta.
+      const log = (success: boolean) => db.execute({
+        sql: `INSERT INTO mcp_calls (id, dashboard_id, token_id, client_name, tool, ok, ms) VALUES (?,?,?,?,?,?,?)`,
+        args: [newId(), ctx.dashboardId, ctx.tokenId, ctx.clientName, tool.name, success ? 1 : 0, Date.now() - started],
+      }).catch(() => {})
+      try {
+        const data = await tool.run(ctx, msg.params?.arguments ?? {})
+        await log(true)
+        return ok(msg.id, { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data })
+      } catch (e: any) {
+        await log(false)
+        return ok(msg.id, { content: [{ type: 'text', text: e?.message || 'Erro ao consultar o ScaleTrack.' }], isError: true })
+      }
+    }
+    default:
+      return fail(msg.id, -32601, `Método não suportado: ${msg.method}`)
+  }
+}
