@@ -9,9 +9,14 @@ self.addEventListener('push', (event) => {
   let data = {}
   try { data = event.data.json() } catch {}
   const summary = String(data.tag || '').startsWith('summary-')
-  event.waitUntil(isPrivate().then((hide) => self.registration.showNotification(data.title || 'ScaleTrack', {
-    body: hide && !summary ? '' : data.body || '', tag: data.tag, icon: '/icon-192.png', data: { url: data.url || '/dashboard' },
-  })))
+  event.waitUntil(isPrivate().then((hide) => {
+    const title = data.title || 'ScaleTrack'
+    // No modo privado esconde o nome da oferta, mas mantem o valor.
+    const body = hide && !summary ? data.amount || '' : data.body || ''
+    return self.registration.showNotification(title, {
+      body, tag: data.tag, icon: '/icon-192-v2.png', badge: '/badge-96.png', data: { url: data.url || '/dashboard' },
+    })
+  }))
 })
 
 self.addEventListener('notificationclick', (event) => {

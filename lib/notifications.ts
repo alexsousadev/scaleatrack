@@ -34,7 +34,7 @@ async function vapidKeys(): Promise<{ publicKey: string; privateKey: string }> {
 
 export const pushPublicKey = async () => (await vapidKeys()).publicKey
 
-type Message = { title: string; body: string; url?: string; tag?: string }
+type Message = { title: string; body: string; url?: string; tag?: string; amount?: string }
 
 /** Manda para todos os aparelhos e descarta os que cancelaram a permissao. */
 export async function sendPush(message: Message, endpoint?: string) {
@@ -64,7 +64,7 @@ export async function sendPush(message: Message, endpoint?: string) {
 }
 
 const KINDS: Partial<Record<NormalizedOrder['status'], { kind: string; title: string }>> = {
-  paid: { kind: 'sale', title: 'Venda realizada!' },
+  paid: { kind: 'sale', title: '💰 Venda' },
   waiting_payment: { kind: 'pending', title: 'Pagamento gerado' },
   refunded: { kind: 'refund', title: 'Reembolso' },
   chargedback: { kind: 'refund', title: 'Chargeback' },
@@ -106,9 +106,12 @@ export async function notifyOrder(dashboardId: string, platform: string, order: 
   const main = order.items.find((i) => !i.isBump) || order.items[0]
   const campaign = order.utms?.utm_campaign?.split('|')[0]
   const detail = settings.detail === 'product' ? main?.productName : settings.detail === 'campaign' ? campaign || 'Sem campanha' : ''
+  const amount = formatMoney(order.netCents, order.currency || 'BRL')
   const message: Message = {
-    title: `${type.kind === 'sale' && main?.isBump ? 'Order bump vendido!' : type.title} ${formatMoney(order.netCents, order.currency || 'BRL')}`,
-    body: [detail, op.label].filter(Boolean).join(' · '),
+    title: type.kind === 'sale' && main?.isBump ? '💰 Order bump' : type.title,
+    // Igual a Cashflow: titulo curto e o valor no corpo, que aparece mesmo com a notificacao fechada.
+    body: [[detail, op.label].filter(Boolean).join(' · '), amount].filter(Boolean).join(' — '),
+    amount,
     url: '/pedidos',
   }
   const quiet = isQuiet(settings, op.hour)

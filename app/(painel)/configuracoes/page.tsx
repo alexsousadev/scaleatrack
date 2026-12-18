@@ -144,7 +144,7 @@ function Notifications() {
           </div>
           <div className="border-t border-line pt-4">
             <div className="mb-2 text-xs text-muted">Prévia</div>
-            <NoticeCard notice={{ kind: 'sale', title: 'Venda realizada! R$ 15,31', body: [detail, operation].filter(Boolean).join(' · ') }} />
+            <NoticeCard notice={{ kind: 'sale', title: '💰 Venda', body: [[detail, operation].filter(Boolean).join(' · '), 'R$ 15,31'].filter(Boolean).join(' — ') }} />
           </div>
         </fieldset>
       </Section>
