@@ -16,14 +16,16 @@ const day = (offset: number) => {
   d.setDate(d.getDate() - offset)
   return d.toLocaleDateString('en-CA') // AAAA-MM-DD no fuso do navegador
 }
-const fmt = (n: unknown, digits = 2) => (n == null || Number.isNaN(Number(n)) ? '—' : Number(n).toFixed(digits))
+const fmt = (n: unknown, digits = 2) => (n == null || Number.isNaN(Number(n)) ? '—' : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits }))
+/** A API devolve dinheiro em centavos: o prompt precisa do valor em reais. */
+const cash = (cents: unknown) => (cents == null || Number.isNaN(Number(cents)) ? '—' : fmt(Number(cents) / 100))
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : '—')
 
 type Detail = { currency: string; result: any; visitors: number; checkouts: number; events: any[]; errors: any[] }
 
 function line(label: string, d: Detail) {
   const r = d.result
-  return `| ${label} | ${d.visitors} | ${d.checkouts} | ${r.sales ?? 0} | ${pct(d.checkouts, d.visitors)} | ${pct(r.sales ?? 0, d.visitors)} | ${fmt(r.spend)} | ${fmt(r.revenue)} | ${fmt(r.profit)} | ${r.roas == null ? '—' : fmt(r.roas)} |`
+  return `| ${label} | ${d.visitors} | ${d.checkouts} | ${r.sales ?? 0} | ${pct(d.checkouts, d.visitors)} | ${pct(r.sales ?? 0, d.visitors)} | ${cash(r.spend)} | ${cash(r.revenue)} | ${cash(r.profit)} | ${r.roas == null ? '—' : fmt(r.roas)} |`
 }
 
 function buildPrompt(offer: OfferRow, total: Detail, days: [string, Detail][]) {
@@ -36,7 +38,7 @@ function buildPrompt(offer: OfferRow, total: Detail, days: [string, Detail][]) {
 - Nome: ${offer.name}
 - Página de vendas: ${offer.pageUrl || 'não cadastrada'}
 - Checkout: ${offer.checkoutPlatform || '—'}
-- Período: ${from} a ${to} (últimos ${DAYS} dias), moeda ${total.currency}
+- Período: ${from} a ${to} (últimos ${DAYS} dias; o último dia ainda em andamento). Valores em ${total.currency} (unidades da moeda, não centavos)
 
 ## Funil (dados do ScaleTrack)
 | Período | Visitantes | Checkouts | Vendas | Visita→Checkout | Visita→Venda | Gasto | Receita | Lucro | ROAS |
@@ -114,10 +116,10 @@ export default function AnalyzeOffer({ offer }: { offer: OfferRow }) {
 
 function buildDayPrompt(rows: [OfferRow, Detail, Detail][], today: string, yesterday: string, currency: string) {
   const table = rows.map(([o, t, y]) => `${line(`${o.name} (hoje)`, t)}\n${line(`${o.name} (ontem)`, y)}`).join('\n')
-  const sum = (k: 'spend' | 'revenue' | 'profit', i: 1 | 2) => rows.reduce((a, r) => a + Number(r[i].result[k] || 0), 0).toFixed(2)
+  const sum = (k: 'spend' | 'revenue' | 'profit', i: 1 | 2) => cash(rows.reduce((a, r) => a + Number(r[i].result[k] || 0), 0))
   return `Você é um analista de performance de ofertas low ticket (infoproduto, tráfego pago na Meta). Analise o dia de hoje de todas as minhas ofertas e me diga o que fazer.
 
-Hoje: ${today} (dia ainda em andamento). Comparação: ontem, ${yesterday} (dia fechado). Moeda ${currency}.
+Hoje: ${today}, parcial até ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} (dia em andamento). Comparação: ontem, ${yesterday}, dia inteiro: para comparar, proporcione ontem pelo horário de agora. Valores em ${currency} (unidades da moeda, não centavos).
 Total hoje: gasto ${sum('spend', 1)}, receita ${sum('revenue', 1)}, lucro ${sum('profit', 1)}. Ontem: gasto ${sum('spend', 2)}, receita ${sum('revenue', 2)}, lucro ${sum('profit', 2)}.
 
 ## Ofertas (dados do ScaleTrack)
