@@ -5,7 +5,7 @@ import { Empty, Loading, Switch, money, num, pct, ratio, usePanel } from '../../
 
 type Creative = {
   name: string; active: boolean; adIds: string[]; adsets: number; adsetsWithSale: number; spend: number; revenue: number; sales: number; roas: number | null
-  ctr: number | null; cpv: number | null; cpvShare: number | null; costPerCheckout: number | null; checkoutShare: number | null; checkouts: number
+  ctr: number | null; cpc: number | null; cpv: number | null; cpvShare: number | null; costPerCheckout: number | null; checkoutShare: number | null; checkouts: number
   verdict: 'maturando' | 'pausar' | 'observar' | 'promissor' | 'escalar'; reason: string
 }
 type Campaign = { id: string; name: string; status: string; offer: string | null; start: string; days: number; ticket: number | null; creatives: Creative[] }
@@ -121,12 +121,12 @@ export default function TestsPage() {
             </span>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] text-sm">
+            <table className="w-full min-w-[1000px] text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted [&>th]:px-3 [&>th]:py-2 [&>th]:font-medium">
                   <th className="!pl-4 md:!pl-5">Criativo</th><th>Veredito</th>
                   <th className="text-right">Gasto</th><th className="text-right">Vendas</th><th className="text-right">ROAS</th>
-                  <th className="text-right">CPV</th><th className="text-right">Custo checkout</th><th className="text-right">Conjuntos c/ venda</th><th className="text-right">CTR</th>
+                  <th className="text-right">CPV</th><th className="text-right">IC</th><th className="text-right">Custo checkout</th><th className="text-right">Conjuntos c/ venda</th><th className="text-right">CTR</th><th className="text-right">CPC</th>
                 </tr>
               </thead>
               <tbody>
@@ -141,9 +141,11 @@ export default function TestsPage() {
                     <td className="text-right tabular-nums">{num(x.sales)}</td>
                     <td className="text-right tabular-nums font-medium">{ratio(x.roas)}</td>
                     <td className="text-right tabular-nums">{x.cpv == null ? '—' : money(x.cpv, data.currency)}<div className={`text-xs ${x.cpvShare != null && x.cpvShare > 0.05 ? 'text-bad' : 'text-muted'}`}>{pct(x.cpvShare)} do ticket</div></td>
+                    <td className="text-right tabular-nums">{num(x.checkouts)}</td>
                     <td className="text-right tabular-nums">{x.costPerCheckout == null ? '—' : money(x.costPerCheckout, data.currency)}<div className={`text-xs ${x.checkoutShare != null && x.checkoutShare > 0.25 ? 'text-bad' : 'text-muted'}`}>{pct(x.checkoutShare)} do ticket</div></td>
                     <td className="text-right tabular-nums">{x.adsetsWithSale} de {x.adsets}</td>
                     <td className="text-right tabular-nums">{pct(x.ctr, 2)}</td>
+                    <td className="text-right tabular-nums">{x.cpc == null ? '—' : money(x.cpc, data.currency)}</td>
                   </tr>
                 ))}
               </tbody>

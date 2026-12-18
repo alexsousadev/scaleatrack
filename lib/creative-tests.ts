@@ -101,7 +101,7 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
         return {
           name: g.name, active: g.active, adIds: g.ads.map((a) => String(a.id)), adsets: g.adsets.size, adsetsWithSale: g.adsetsWithSale.size,
           spend: g.spend, revenue: g.revenue, sales: g.sales, roas, impressions: g.impressions,
-          ctr: g.impressions ? g.clicks / g.impressions : null, cpv, cpvShare, costPerCheckout: cpc, checkoutShare, checkouts: g.checkouts,
+          ctr: g.impressions ? g.clicks / g.impressions : null, cpc: g.clicks ? g.spend / g.clicks : null, cpv, cpvShare, costPerCheckout: cpc, checkoutShare, checkouts: g.checkouts,
           verdict, reason,
         }
       }).sort((a, b) => (b.roas ?? -1) - (a.roas ?? -1) || b.spend - a.spend)
