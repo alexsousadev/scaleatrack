@@ -6,7 +6,7 @@ import { Modal } from '../../components/ui'
 
 const STEP_LABEL: Record<number, string> = { 1: '1º lembrete', 2: '2º lembrete', 3: '3º com desconto' }
 
-type Plan = { step: number | null; to: string; subject: string; link: string; reason: string }
+type Plan = { step: number | null; to: string; subject: string; link: string; reason: string; lang?: string; langWhy?: string }
 
 export const parseSent = (v?: string | null) =>
   String(v || '').split(',').filter(Boolean).map((x) => { const [step, at] = x.split('|'); return { step: Number(step), at } }).sort((a, b) => a.step - b.step)
@@ -70,6 +70,7 @@ export function RecoveryPanel({ row, onSent }: { row: any; onSent: (sent: string
           footer={<><button type="button" onClick={() => setPlan(null)} className="btn">Cancelar</button><button type="button" onClick={send} disabled={busy} className="btn btn-primary">{busy ? 'Enviando...' : 'Enviar agora'}</button></>}>
           <dl className="space-y-2 text-sm">
             <div><dt className="text-muted">Para</dt><dd className="break-all">{plan.to}</dd></div>
+            {plan.lang && <div><dt className="text-muted">Idioma</dt><dd>{plan.lang === 'es' ? 'Espanhol' : 'Português'}{plan.langWhy ? ` (${plan.langWhy})` : ''}</dd></div>}
             <div><dt className="text-muted">Assunto</dt><dd>{plan.subject}</dd></div>
             <div><dt className="text-muted">Botão leva para</dt><dd className="break-all text-xs">{plan.link}</dd></div>
           </dl>

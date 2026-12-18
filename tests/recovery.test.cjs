@@ -6,7 +6,7 @@ const ts = require('typescript')
 const source = fs.readFileSync(path.join(__dirname, '../lib/recovery-plan.ts'), 'utf8')
 const mod = { exports: {} }
 new Function('module', 'exports', 'require', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(mod, mod.exports, require)
-const { cleanRecovery, dueStep, canSendNow, langOf, paymentInfo, optoutToken, validOptout, buildEmail } = mod.exports
+const { cleanRecovery, dueStep, canSendNow, detectLang, paymentInfo, optoutToken, validOptout, buildEmail } = mod.exports
 
 const delays = [1, 24, 48]
 const created = '2026-12-17T12:00:00.000Z'
@@ -31,11 +31,14 @@ assert.equal(canSendNow('BR', new Date('2026-12-17T12:00:00Z')), true)
 assert.equal(canSendNow('MX', new Date('2026-12-17T12:00:00Z')), false)
 assert.equal(canSendNow(null, new Date('2026-12-18T02:00:00Z')), false)
 
-assert.equal(langOf('BR'), 'pt')
-assert.equal(langOf('PT'), 'pt')
-assert.equal(langOf('MX'), 'es')
-assert.equal(langOf(null, 'MXN'), 'es')
-assert.equal(langOf(null, 'BRL'), 'pt')
+// Idioma: moeda paga vale mais que o pais (Hotmart manda BR para checkout no Mexico)
+const hotmartMx = { data: { buyer: { address: { country_iso: 'BR' } }, purchase: { price: { currency_value: 'MXN', value: 209 }, original_offer_price: { currency_value: 'USD' } } } }
+assert.equal(detectLang({ country: 'BR', currency: 'BRL', raw: JSON.stringify(hotmartMx) }).lang, 'es')
+assert.equal(detectLang({ country: 'BR', currency: 'BRL', raw: { purchase: { price: { currency_value: 'BRL' } } } }).lang, 'pt')
+assert.equal(detectLang({ country: 'CO', currency: 'BRL' }).lang, 'es')
+assert.equal(detectLang({ country: 'PT', currency: 'EUR' }).lang, 'pt')
+assert.equal(detectLang({ country: null, currency: 'BRL' }).lang, 'pt')
+assert.equal(detectLang({ country: 'BR', currency: 'BRL' }, 'es').lang, 'es')
 
 // Inicio marcado uma vez so: desligar e ligar nao alcanca pedidos antigos
 const first = cleanRecovery({ enabled: true })
@@ -73,4 +76,11 @@ assert.ok(mail.subject.includes('50% OFF'))
 assert.ok(mail.html.includes('https://c.com/d'))
 assert.ok(mail.html.includes('&lt;b&gt;Ana'))
 assert.ok(mail.text.includes('24 horas'))
+// Texto editado, variaveis e nome ausente
+const tpl = cleanRecovery({ templates: { es: { 1: { subject: 'Hola {nome}, {produto}', body: '¡Hola, {nome}!\n\nCompra {produto}', cta: '' } } } }).templates
+assert.equal(tpl.es['1'].cta, 'Completar mi pago')
+const es = buildEmail({ step: 1, lang: 'es', templates: tpl, name: null, product: 'Guía', method: 'cashpayment', link: 'https://c.com', optoutUrl: 'https://s/u', sender: 'Taller' })
+assert.equal(es.subject, 'Hola, Guía')
+assert.ok(es.html.includes('¡Hola!'))
+assert.ok(es.html.includes('Si ya pagaste'))
 console.log('recovery ok')

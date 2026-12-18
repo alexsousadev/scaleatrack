@@ -1,7 +1,7 @@
 import { db, initDb } from './db'
 import { listOffers, offerOfProduct, type Offer } from './offer-config'
 import {
-  buildEmail, canSendNow, cleanRecovery, dueStep, langOf, MAX_AGE_HOURS, optoutToken, paymentInfo, validOptout,
+  buildEmail, canSendNow, cleanRecovery, detectLang, dueStep, MAX_AGE_HOURS, optoutToken, paymentInfo, validOptout,
   type RecoverySettings,
 } from './recovery-plan'
 
@@ -113,14 +113,14 @@ function reminderFor(o: any, step: number, s: RecoverySettings, offer: Offer | u
   if (!link) return null
   const unsubscribe = optoutUrl(origin, o.email)
   const mail = buildEmail({
-    step: step as 1 | 2 | 3, lang: langOf(o.customer_country, o.currency), name: o.customer_name, product: o.product || offer?.name || 'seu produto',
+    step: step as 1 | 2 | 3, lang: detectLang({ country: o.customer_country, currency: o.currency, raw: o.raw }, cfg?.lang).lang, templates: s.templates, name: o.customer_name, product: o.product || offer?.name || 'seu produto',
     method: o.payment_method, link, pixCode: pay.pixCode, barcode: o.payment_method === 'boleto' ? pay.barcode : null,
     discountLabel: cfg?.discountLabel, discountHours: s.discountHours, optoutUrl: unsubscribe, sender: s.fromName,
   })
   return { mail, unsubscribe, link }
 }
 
-export type ManualPlan = { step: number | null; to: string; subject: string; link: string; reason: string }
+export type ManualPlan = { step: number | null; to: string; subject: string; link: string; reason: string; lang?: string; langWhy?: string }
 
 /**
  * Envio manual pelo painel: o proximo lembrete do pedido, agora, sem esperar o horario nem a data de inicio.
@@ -149,7 +149,8 @@ export async function manualPlan(orderId: string, origin: string): Promise<Manua
   if (!plan) return none('Sem link para pagar: a plataforma não mandou o link do Pix/boleto e a oferta não tem checkout cadastrado.', o.email)
   const other = await supersededBy(o)
   const reason = other === 'paid' ? 'Atenção: este e-mail já tem uma compra paga depois deste pedido.' : other ? 'Atenção: este cliente tem um pedido pendente mais novo.' : ''
-  return { step, to: o.email, subject: plan.mail.subject, link: plan.link, reason, order: o, s }
+  const l = detectLang({ country: o.customer_country, currency: o.currency, raw: o.raw }, cfg?.lang)
+  return { step, to: o.email, subject: plan.mail.subject, link: plan.link, reason, lang: l.lang, langWhy: l.why, order: o, s }
 }
 
 export async function sendManual(orderId: string, origin: string, expectedStep: number) {

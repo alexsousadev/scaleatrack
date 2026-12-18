@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Icon from '../../components/icons'
 import { Loading, Switch, money, usePanel } from '../../components/ui'
-import type { OfferRecovery, RecoveryMode, RecoverySettings } from '@/lib/recovery-plan'
+import type { Lang, OfferLang, OfferRecovery, RecoveryMode, RecoverySettings, Template } from '@/lib/recovery-plan'
 
 type Stats = { days: number; steps: { step: number; sent: number; recovered: number; amountCents: number }[] }
 type OfferRow = { id: string; name: string; status: string }
@@ -13,7 +13,7 @@ const MODES: { id: RecoveryMode; label: string; hint: string }[] = [
   { id: 'manual', label: 'Manual', hint: 'Só pelo botão em Pedidos' },
   { id: 'off', label: 'Desligado', hint: 'Nenhum e-mail' },
 ]
-const EMPTY: OfferRecovery = { mode: 'manual', discountUrl: '', discountLabel: '' }
+const EMPTY: OfferRecovery = { mode: 'manual', lang: 'auto', discountUrl: '', discountLabel: '' }
 const STEP_NAMES = ['1º lembrete', '2º lembrete', '3º com desconto']
 
 export default function Recovery() {
@@ -135,7 +135,7 @@ export default function Recovery() {
                         className={`segment ${c.mode === m.id ? 'bg-accent font-medium text-white hover:text-white' : ''}`}>{m.label}</button>
                     ))}
                   </div>
-                  <button type="button" onClick={() => setEditing(open ? '' : o.id)} aria-expanded={open} className="btn"><Icon name="edit" /> Desconto</button>
+                  <button type="button" onClick={() => setEditing(open ? '' : o.id)} aria-expanded={open} className="btn"><Icon name="edit" /> Opções</button>
                 </div>
                 {saved === o.id && !open && <p role="status" className="mt-1 text-xs text-good">Salvo: {MODES.find((m) => m.id === c.mode)?.hint}</p>}
                 {open && (
@@ -152,7 +152,14 @@ export default function Recovery() {
                         <input className="field mt-1 w-full" value={c.discountLabel} onChange={(e) => setOffer(o.id, { discountLabel: e.target.value })} placeholder="Ex.: 50% OFF" />
                       </label>
                     </div>
-                    <SaveButton where={o.id} label="Salvar desconto" />
+                    <label className="block text-sm">
+                      <span className="font-medium">Idioma dos e-mails</span>
+                      <span className="block text-xs text-muted">Automático decide por moeda e país de quem comprou. Fixe um idioma se a oferta é só de um público.</span>
+                      <select className="field mt-1" value={c.lang} onChange={(e) => setOffer(o.id, { lang: e.target.value as OfferLang })}>
+                        <option value="auto">Automático</option><option value="pt">Sempre português</option><option value="es">Sempre espanhol</option>
+                      </select>
+                    </label>
+                    <SaveButton where={o.id} label="Salvar opções" />
                   </div>
                 )}
               </div>
@@ -161,6 +168,8 @@ export default function Recovery() {
           {!offers.length && <p className="py-4 text-sm text-muted">Nenhuma oferta cadastrada nesta operação.</p>}
         </div>
       </section>
+
+      <Messages s={s} setS={setS} save={save} busy={busy} saved={saved} />
 
       <details className="card group p-4 md:p-5">
         <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden">
@@ -196,5 +205,58 @@ export default function Recovery() {
         </section>
       )}
     </div>
+  )
+}
+
+const LANGS: [Lang, string][] = [['pt', 'Português'], ['es', 'Español']]
+const STEPS = ['1', '2', '3'] as const
+
+/** Texto dos 3 lembretes em cada idioma, com previa. */
+function Messages({ s, setS, save, busy, saved }: {
+  s: RecoverySettings; setS: (s: RecoverySettings) => void; save: (s: RecoverySettings, where?: string) => Promise<void>; busy: boolean; saved: string
+}) {
+  const [lang, setLang] = useState<Lang>('pt')
+  const [step, setStep] = useState<(typeof STEPS)[number]>('1')
+  const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null)
+  const t = s.templates[lang][step]
+  const set = (patch: Partial<Template>) => setS({ ...s, templates: { ...s.templates, [lang]: { ...s.templates[lang], [step]: { ...t, ...patch } } } })
+
+  async function showPreview() {
+    const j = await fetch('/api/recovery/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ templates: s.templates, lang, step }) }).then((r) => r.json()).catch(() => null)
+    if (j?.html) setPreview(j)
+  }
+
+  return (
+    <section className="card space-y-4 p-4 md:p-5">
+      <div>
+        <h2 className="font-semibold">Mensagens</h2>
+        <p className="text-sm text-muted">O idioma é escolhido sozinho: <b className="text-fg">espanhol</b> quando o cliente paga em moeda latina (MXN, COP, CLP, ARS, PEN...) ou é de país hispânico; <b className="text-fg">português</b> no resto. Dá para fixar o idioma em cada oferta, em Opções.</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <div className="segmented" role="tablist" aria-label="Idioma">
+          {LANGS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={lang === id} onClick={() => { setLang(id); setPreview(null) }} className="segment">{label}</button>)}
+        </div>
+        <div className="segmented" role="tablist" aria-label="Lembrete">
+          {STEPS.map((id) => <button key={id} type="button" role="tab" aria-selected={step === id} onClick={() => { setStep(id); setPreview(null) }} className="segment">{id === '3' ? '3º com desconto' : `${id}º lembrete`}</button>)}
+        </div>
+      </div>
+      <label className="block text-sm">Assunto<input className="field mt-1 w-full" value={t.subject} onChange={(e) => set({ subject: e.target.value })} /></label>
+      <label className="block text-sm">Texto<textarea className="field mt-1 min-h-40 w-full py-2" value={t.body} onChange={(e) => set({ body: e.target.value })} /></label>
+      <label className="block text-sm">Texto do botão<input className="field mt-1 w-full sm:w-72" value={t.cta} onChange={(e) => set({ cta: e.target.value })} /></label>
+      <p className="text-xs text-muted">Variáveis: <code>{'{nome}'}</code> primeiro nome · <code>{'{produto}'}</code> · <code>{'{desconto}'}</code> ex.: 50% OFF · <code>{'{horas}'}</code> prazo do desconto. Linha em branco separa parágrafos. Código Pix/boleto, aviso &quot;se já pagou&quot; e descadastro entram sozinhos.</p>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button type="button" onClick={() => { set({ subject: '', body: '', cta: '' }); setPreview(null) }} className="btn mr-auto">Restaurar padrão</button>
+        <button type="button" onClick={showPreview} className="btn"><Icon name="eye" /> Ver prévia</button>
+        {saved === 'mensagens' && <span role="status" className="text-sm text-good"><Icon name="check" className="inline h-4 w-4" /> Salvo</span>}
+        <button type="button" onClick={() => void save(s, 'mensagens')} disabled={busy} className="btn btn-primary">{busy ? 'Salvando...' : 'Salvar mensagens'}</button>
+      </div>
+      <p className="text-xs text-muted">Restaurar padrão limpa os campos; ao salvar, voltam os textos originais.</p>
+      {preview && (
+        <div className="overflow-hidden rounded-lg border border-line">
+          <div className="border-b border-line bg-panel-2/40 px-3 py-2 text-sm"><span className="text-muted">Assunto:</span> {preview.subject}</div>
+          <iframe title="Prévia do e-mail" srcDoc={preview.html} sandbox="" className="h-[28rem] w-full bg-white" />
+        </div>
+      )}
+    </section>
   )
 }

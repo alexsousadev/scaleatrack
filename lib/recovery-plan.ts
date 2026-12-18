@@ -4,7 +4,46 @@ import { createHmac, timingSafeEqual } from 'crypto'
 
 /** auto = o agendador manda sozinho; manual = so pelo botao na tela de pedidos; off = nada sai. */
 export type RecoveryMode = 'auto' | 'manual' | 'off'
-export type OfferRecovery = { mode: RecoveryMode; discountUrl: string; discountLabel: string }
+/** Idioma dos e-mails da oferta: auto = pela moeda/pais de quem comprou. */
+export type OfferLang = 'auto' | 'pt' | 'es'
+export type OfferRecovery = { mode: RecoveryMode; lang: OfferLang; discountUrl: string; discountLabel: string }
+
+export type Lang = 'pt' | 'es'
+export type Template = { subject: string; body: string; cta: string }
+export type Templates = Record<Lang, Record<'1' | '2' | '3', Template>>
+
+/* Textos padrao. Variaveis: {nome} {produto} {desconto} {horas}. */
+export const DEFAULT_TEMPLATES: Templates = {
+  pt: {
+    1: { subject: 'Seu pedido de {produto} está esperando o pagamento', cta: 'Concluir meu pagamento',
+      body: 'Olá, {nome}!\n\nVimos que você começou a compra de {produto}, mas o pagamento ainda não foi confirmado. Se foi só um esquecimento, é rapidinho terminar:' },
+    2: { subject: 'Ainda dá tempo de garantir {produto}', cta: 'Garantir meu acesso',
+      body: 'Olá, {nome}!\n\nSeu pedido de {produto} continua em aberto. Muita gente deixa para depois e acaba esquecendo. Não deixe isso acontecer com você.' },
+    3: { subject: '{desconto} em {produto}, só por pouco tempo', cta: 'Quero meu desconto',
+      body: 'Olá, {nome}!\n\nPara você não ficar de fora, liberamos uma condição especial: {desconto} em {produto}. Ela vale só pelas próximas {horas} horas.' },
+  },
+  es: {
+    1: { subject: 'Tu pedido de {produto} está esperando el pago', cta: 'Completar mi pago',
+      body: '¡Hola, {nome}!\n\nVimos que empezaste la compra de {produto}, pero el pago aún no se confirmó. Si fue solo un olvido, terminarla es muy rápido:' },
+    2: { subject: 'Todavía estás a tiempo de obtener {produto}', cta: 'Obtener mi acceso',
+      body: '¡Hola, {nome}!\n\nTu pedido de {produto} sigue abierto. Mucha gente lo deja para después y se olvida. Que no te pase a ti.' },
+    3: { subject: '{desconto} en {produto}, solo por poco tiempo', cta: 'Quiero mi descuento',
+      body: '¡Hola, {nome}!\n\nPara que no te quedes afuera, liberamos una condición especial: {desconto} en {produto}. Vale solo por las próximas {horas} horas.' },
+  },
+}
+
+function cleanTemplates(input: any): Templates {
+  const out = {} as Templates
+  for (const lang of ['pt', 'es'] as Lang[]) {
+    out[lang] = {} as Templates[Lang]
+    for (const step of ['1', '2', '3'] as const) {
+      const d = DEFAULT_TEMPLATES[lang][step], t = input?.[lang]?.[step] ?? {}
+      // Campo vazio volta ao padrao: nunca sai e-mail sem assunto ou sem botao.
+      out[lang][step] = { subject: text(t.subject, 200) || d.subject, body: text(t.body, 3000) || d.body, cta: text(t.cta, 60) || d.cta }
+    }
+  }
+  return out
+}
 
 export type RecoverySettings = {
   enabled: boolean
@@ -18,11 +57,12 @@ export type RecoverySettings = {
   /** Horas que o desconto do 3o e-mail fica valendo, dito no texto. */
   discountHours: number
   offers: Record<string, OfferRecovery>
+  templates: Templates
 }
 
 export const DEFAULT_RECOVERY: RecoverySettings = {
   enabled: false, startedAt: null, fromName: '', fromEmail: '', replyTo: '',
-  delays: [1, 24, 48], discountHours: 24, offers: {},
+  delays: [1, 24, 48], discountHours: 24, offers: {}, templates: DEFAULT_TEMPLATES,
 }
 
 const text = (v: unknown, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -40,7 +80,7 @@ export function cleanRecovery(input: any, previous?: RecoverySettings | null): R
     if (!id || !o || typeof o !== 'object') continue
     // Sem escolha feita, a oferta fica no manual: nada sai sozinho para produto real sem voce decidir.
     const mode: RecoveryMode = ['auto', 'manual', 'off'].includes(o.mode) ? o.mode : o.enabled === false ? 'off' : 'manual'
-    offers[id.slice(0, 64)] = { mode, discountUrl: url(o.discountUrl), discountLabel: text(o.discountLabel, 40) }
+    offers[id.slice(0, 64)] = { mode, lang: ['pt', 'es'].includes(o.lang) ? o.lang : 'auto', discountUrl: url(o.discountUrl), discountLabel: text(o.discountLabel, 40) }
   }
   const enabled = i.enabled === true
   // A data de inicio so e marcada uma vez e nunca volta: desligar e ligar de novo nao alcanca pedidos antigos.
@@ -49,7 +89,7 @@ export function cleanRecovery(input: any, previous?: RecoverySettings | null): R
     enabled,
     startedAt: startedAt ?? (enabled ? new Date().toISOString() : null),
     fromName: text(i.fromName, 80), fromEmail: email(i.fromEmail), replyTo: email(i.replyTo),
-    delays, discountHours: Math.round(hours(i.discountHours, 24)), offers,
+    delays, discountHours: Math.round(hours(i.discountHours, 24)), offers, templates: cleanTemplates(i.templates),
   }
 }
 
@@ -71,12 +111,36 @@ export function localHour(country: string | null | undefined, now: Date) {
 /** Nada de e-mail de madrugada: so das 8h as 21h no horario de quem comprou. */
 export const canSendNow = (country: string | null | undefined, now: Date) => { const h = localHour(country, now); return h >= 8 && h < 21 }
 
-export type Lang = 'pt' | 'es'
-export const langOf = (country: string | null | undefined, currency?: string | null): Lang => {
-  const c = String(country || '').toUpperCase()
-  if (['BR', 'PT', 'AO', 'MZ', 'CV'].includes(c)) return 'pt'
-  if (c) return 'es'
-  return !currency || currency === 'BRL' ? 'pt' : 'es'
+const PT_COUNTRIES = ['BR', 'PT', 'AO', 'MZ', 'CV']
+/** Moedas de paises de lingua espanhola: quem paga nelas le espanhol. */
+const ES_CURRENCIES = ['MXN', 'COP', 'CLP', 'ARS', 'PEN', 'UYU', 'PYG', 'BOB', 'GTQ', 'CRC', 'DOP', 'HNL', 'NIO', 'PAB', 'VES']
+
+/** Moedas citadas no pedido da plataforma (ex.: a Hotmart guarda o preco pago em MXN e o da oferta em USD). */
+export function rawCurrencies(raw: unknown): string[] {
+  const found: string[] = []
+  const walk = (v: any, key: string, depth: number) => {
+    if (depth > 6 || v == null) return
+    if (typeof v === 'string') { if (/currency/i.test(key) && /^[A-Z]{3}$/.test(v.trim())) found.push(v.trim()); return }
+    if (typeof v === 'object') for (const [k, c] of Object.entries(v)) walk(c, k, depth + 1)
+  }
+  let data = raw
+  if (typeof raw === 'string') { try { data = JSON.parse(raw) } catch { data = null } }
+  walk(data, '', 0)
+  return [...new Set(found)]
+}
+
+/**
+ * Idioma do e-mail. A moeda em que a pessoa pagou vale mais que o pais: a Hotmart, por exemplo,
+ * manda o pais da conta (BR) mesmo quando o checkout foi feito no Mexico em pesos.
+ */
+export function detectLang(o: { country?: string | null; currency?: string | null; raw?: unknown }, offerLang: OfferLang = 'auto'): { lang: Lang; why: string } {
+  if (offerLang === 'pt' || offerLang === 'es') return { lang: offerLang, why: 'definido na oferta' }
+  const paid = rawCurrencies(o.raw).find((c) => ES_CURRENCIES.includes(c))
+  if (paid) return { lang: 'es', why: `pago em ${paid}` }
+  const c = String(o.country || '').toUpperCase()
+  if (c && !PT_COUNTRIES.includes(c) && c !== 'US') return { lang: 'es', why: `país ${c}` }
+  if (o.currency && ES_CURRENCIES.includes(o.currency)) return { lang: 'es', why: `moeda ${o.currency}` }
+  return { lang: 'pt', why: c ? `país ${c}` : 'padrão' }
 }
 
 /** Pedido velho demais para lembrar. */
@@ -144,64 +208,43 @@ export type EmailInput = {
   discountHours?: number
   optoutUrl: string
   sender: string
+  templates?: Templates
 }
 
-const T = {
-  pt: {
-    hi: (n: string) => (n ? `Olá, ${n}!` : 'Olá!'),
-    s1: (p: string) => `Seu pedido de ${p} está esperando o pagamento`,
-    b1: (p: string, m: string) => `Vimos que você começou a compra de <b>${p}</b>${m}, mas o pagamento ainda não foi confirmado. Se foi só um esquecimento, é rapidinho terminar:`,
-    s2: (p: string) => `Ainda dá tempo de garantir ${p}`,
-    b2: (p: string) => `Seu pedido de <b>${p}</b> continua em aberto. Muita gente deixa para depois e acaba esquecendo — não deixe isso acontecer com você.`,
-    s3: (p: string, d: string) => `${d || 'Desconto especial'} em ${p} — só por pouco tempo`,
-    b3: (p: string, d: string, h: number) => `Para você não ficar de fora, liberamos uma condição especial: <b>${d || 'um desconto'}</b> em <b>${p}</b>. Ela vale só pelas próximas <b>${h} horas</b>.`,
-    cta: ['Concluir meu pagamento', 'Garantir meu acesso', 'Quero meu desconto'],
-    pix: 'Ou copie o código Pix abaixo e cole no app do seu banco:',
-    bar: 'Ou pague o boleto com esta linha digitável:',
-    ignore: 'Se você já pagou, pode ignorar esta mensagem.',
-    out: 'Não quer mais receber estes avisos?', outLink: 'Clique aqui',
-    by: { pix: ' via Pix', boleto: ' via boleto' } as Record<string, string>,
-  },
-  es: {
-    hi: (n: string) => (n ? `¡Hola, ${n}!` : '¡Hola!'),
-    s1: (p: string) => `Tu pedido de ${p} está esperando el pago`,
-    b1: (p: string, m: string) => `Vimos que empezaste la compra de <b>${p}</b>${m}, pero el pago aún no se confirmó. Si fue solo un olvido, terminarla es muy rápido:`,
-    s2: (p: string) => `Todavía estás a tiempo de obtener ${p}`,
-    b2: (p: string) => `Tu pedido de <b>${p}</b> sigue abierto. Mucha gente lo deja para después y se olvida — que no te pase a ti.`,
-    s3: (p: string, d: string) => `${d || 'Descuento especial'} en ${p} — solo por poco tiempo`,
-    b3: (p: string, d: string, h: number) => `Para que no te quedes afuera, liberamos una condición especial: <b>${d || 'un descuento'}</b> en <b>${p}</b>. Vale solo por las próximas <b>${h} horas</b>.`,
-    cta: ['Completar mi pago', 'Obtener mi acceso', 'Quiero mi descuento'],
-    pix: 'O copia el código Pix y pégalo en la app de tu banco:',
-    bar: 'O paga con este código de barras:',
-    ignore: 'Si ya pagaste, puedes ignorar este mensaje.',
-    out: '¿No quieres recibir más estos avisos?', outLink: 'Haz clic aquí',
-    by: { boleto: ' con boleto', ticket: ' en efectivo' } as Record<string, string>,
-  },
+/* Partes fixas, fora do texto editavel. */
+const FIXED = {
+  pt: { pix: 'Ou copie o código Pix abaixo e cole no app do seu banco:', bar: 'Ou pague com este código:', ignore: 'Se você já pagou, pode ignorar esta mensagem.', out: 'Não quer mais receber estes avisos?', outLink: 'Clique aqui' },
+  es: { pix: 'O copia el código Pix y pégalo en la app de tu banco:', bar: 'O paga con esta referencia:', ignore: 'Si ya pagaste, puedes ignorar este mensaje.', out: '¿No quieres recibir más estos avisos?', outLink: 'Haz clic aquí' },
+}
+
+/** Troca as variaveis. Sem nome, "Ola, {nome}!" vira "Ola!". */
+export function fillTemplate(tpl: string, v: { nome: string; produto: string; desconto: string; horas: string }) {
+  let out = tpl
+  if (!v.nome) out = out.replace(/,?\s*\{nome\}/g, '')
+  return out.replace(/\{(nome|produto|desconto|horas)\}/g, (_, k: keyof typeof v) => v[k])
 }
 
 export function buildEmail(i: EmailInput): { subject: string; html: string; text: string } {
-  const t = T[i.lang]
-  const first = esc((i.name || '').trim().split(/\s+/)[0] || '')
-  const p = esc(i.product)
-  const d = esc(i.discountLabel || '')
-  let subject: string, body: string, cta: string
-  if (i.step === 1) { subject = t.s1(i.product); body = t.b1(p, t.by[String(i.method)] ?? ''); cta = t.cta[0] }
-  else if (i.step === 2) { subject = t.s2(i.product); body = t.b2(p); cta = t.cta[1] }
-  else { subject = t.s3(i.product, i.discountLabel || ''); body = t.b3(p, d, i.discountHours ?? 24); cta = t.cta[2] }
+  const t = FIXED[i.lang]
+  const tpl = (i.templates ?? DEFAULT_TEMPLATES)[i.lang][String(i.step) as '1' | '2' | '3']
+  const vars = { nome: (i.name || '').trim().split(/\s+/)[0] || '', produto: i.product, desconto: i.discountLabel || (i.lang === 'es' ? 'Descuento especial' : 'Desconto especial'), horas: String(i.discountHours ?? 24) }
+  const subject = fillTemplate(tpl.subject, vars).replace(/\s+/g, ' ').trim()
+  const bodyText = fillTemplate(tpl.body, vars).trim()
+  const cta = fillTemplate(tpl.cta, vars)
+  const paragraphs = bodyText.split(/\n\s*\n/).map((para) => `<p style="margin:0 0 14px">${esc(para).replace(/\n/g, '<br>')}</p>`).join('')
 
   const extra = i.step === 1 && i.pixCode
     ? `<p style="margin:20px 0 6px">${t.pix}</p><p style="font-family:monospace;font-size:12px;word-break:break-all;background:#f4f4f5;padding:10px;border-radius:8px">${esc(i.pixCode)}</p>`
     : i.step !== 3 && i.barcode
       ? `<p style="margin:20px 0 6px">${t.bar}</p><p style="font-family:monospace;font-size:13px;background:#f4f4f5;padding:10px;border-radius:8px">${esc(i.barcode)}</p>`
       : ''
-  const footer = `<p style="color:#71717a;font-size:13px;margin-top:24px">${t.ignore}</p>`
   const html = `<!doctype html><html><body style="margin:0;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#18181b">
 <div style="max-width:520px;margin:0 auto;padding:24px 16px"><div style="background:#fff;border-radius:12px;padding:28px 24px;line-height:1.55;font-size:15px">
-<p style="margin:0 0 14px;font-size:17px"><b>${t.hi(first)}</b></p><p style="margin:0">${body}</p>
-<p style="margin:24px 0;text-align:center"><a href="${esc(i.link)}" style="display:inline-block;background:#16a34a;color:#fff;text-decoration:none;font-weight:bold;padding:14px 26px;border-radius:8px">${cta}</a></p>
-${extra}${footer}<p style="margin-top:20px">${esc(i.sender)}</p></div>
+${paragraphs}
+<p style="margin:24px 0;text-align:center"><a href="${esc(i.link)}" style="display:inline-block;background:#16a34a;color:#fff;text-decoration:none;font-weight:bold;padding:14px 26px;border-radius:8px">${esc(cta)}</a></p>
+${extra}<p style="color:#71717a;font-size:13px;margin-top:24px">${t.ignore}</p><p style="margin-top:20px">${esc(i.sender)}</p></div>
 <p style="color:#a1a1aa;font-size:12px;text-align:center;margin-top:16px">${t.out} <a href="${esc(i.optoutUrl)}" style="color:#a1a1aa">${t.outLink}</a></p></div></body></html>`
-  const plain = [t.hi(first), body.replace(/<[^>]+>/g, ''), `${cta}: ${i.link}`, i.step === 1 && i.pixCode ? `Pix: ${i.pixCode}` : '', t.ignore, i.sender, `${t.out} ${i.optoutUrl}`]
+  const plain = [bodyText, `${cta}: ${i.link}`, i.step === 1 && i.pixCode ? `Pix: ${i.pixCode}` : '', i.step !== 3 && i.barcode ? i.barcode : '', t.ignore, i.sender, `${t.out} ${i.optoutUrl}`]
     .filter(Boolean).join('\n\n')
   return { subject, html, text: plain }
 }
