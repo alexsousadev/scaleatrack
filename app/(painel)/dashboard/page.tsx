@@ -169,13 +169,13 @@ export default function DashboardPage() {
           {data.offers?.latest?.length ? (
             <ul className="-my-3 divide-y divide-line/60">
               {data.offers.latest.map((sale: any) => (
-                <li key={sale.id} className="flex items-center gap-3 py-3 text-sm">
+                <li key={sale.id} className="flex items-start gap-3 py-3 text-sm">
                   <Badge icon={sale.pending ? 'clock' : 'money'} tone={sale.pending ? 'warn' : 'good'} />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2"><span className="truncate font-medium" title={sale.product}>{sale.product || 'Produto sem nome'}</span>{sale.pending && <span className="tag shrink-0 bg-warn/15 text-warn">Pendente</span>}</div>
-                    <div className="truncate text-xs text-muted">{new Date(sale.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}{sale.bump ? ` · Order bump de ${sale.offer}` : sale.offer !== sale.product ? ` · ${sale.offer}` : ''}</div>
+                    <div className="break-words font-medium leading-snug">{sale.product || 'Produto sem nome'}{sale.pending && <span className="tag ml-2 inline-flex bg-warn/15 align-middle text-warn">Pendente</span>}</div>
+                    <div className="mt-0.5 break-words text-xs text-muted">{new Date(sale.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}{sale.bump ? ` · Order bump de ${sale.offer}` : sale.offer !== sale.product ? ` · ${sale.offer}` : ''}</div>
                   </div>
-                  <span className={`font-semibold tabular-nums ${sale.pending ? 'text-warn' : 'text-good'}`}>{money(sale.revenue, currency)}</span>
+                  <span className={`shrink-0 font-semibold tabular-nums ${sale.pending ? 'text-warn' : 'text-good'}`}>{money(sale.revenue, currency)}</span>
                 </li>
               ))}
             </ul>
