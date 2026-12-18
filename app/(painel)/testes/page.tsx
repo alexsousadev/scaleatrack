@@ -28,6 +28,7 @@ export default function TestsPage() {
   const [window, setWindow] = useState(7)
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState('')
+  const [onlyActive, setOnlyActive] = useState(true)
 
   useEffect(() => {
     if (!dashboardId) return
@@ -41,6 +42,16 @@ export default function TestsPage() {
     return () => { active = false }
   }, [dashboardId, window])
 
+  const campaigns = (data?.campaigns ?? [])
+    .filter((c) => !onlyActive || c.status === 'ACTIVE')
+    .map((c) => (onlyActive ? { ...c, creatives: c.creatives.filter((x) => x.active) } : c))
+    .filter((c) => !onlyActive || c.creatives.length)
+  const groups = Object.entries(campaigns.reduce<Record<string, Campaign[]>>((acc, c) => {
+    const k = c.offer || 'Sem oferta'
+    ;(acc[k] ||= []).push(c)
+    return acc
+  }, {})).sort(([a], [b]) => (a === 'Sem oferta' ? 1 : b === 'Sem oferta' ? -1 : a.localeCompare(b, 'pt-BR')))
+
   const all = data?.campaigns.flatMap((c) => c.creatives.filter((x) => x.active)) ?? []
   const count = (v: Creative['verdict']) => all.filter((x) => x.verdict === v).length
 
@@ -49,6 +60,10 @@ export default function TestsPage() {
       <div className="flex flex-wrap items-center gap-3">
         <div className="segmented" role="tablist" aria-label="Campanhas que subiram">
           {WINDOWS.map((d) => <button key={d} role="tab" aria-selected={window === d} onClick={() => setWindow(d)} className="segment">Subiram nos últimos {d} dias</button>)}
+        </div>
+        <div className="segmented" role="tablist" aria-label="Filtro de status">
+          <button role="tab" aria-selected={onlyActive} onClick={() => setOnlyActive(true)} className="segment">Só ativas</button>
+          <button role="tab" aria-selected={!onlyActive} onClick={() => setOnlyActive(false)} className="segment">Todas</button>
         </div>
         {data && (
           <div className="ml-auto flex flex-wrap gap-2 text-sm">
@@ -66,16 +81,24 @@ export default function TestsPage() {
       {!data && !error && <Loading rows={3} />}
       {data && !data.campaigns.length && <Empty>Nenhuma campanha subiu nos últimos {data.days} dias.</Empty>}
 
-      {data?.campaigns.map((c) => (
-        <section key={c.id} className="card overflow-hidden">
-          <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line px-4 py-3 md:px-5">
-            <h2 className="min-w-0 truncate font-semibold" title={c.name}>{c.name}</h2>
+      {data && data.campaigns.length > 0 && !groups.length && <Empty>Nenhuma campanha ativa. Use “Todas” para ver as pausadas.</Empty>}
+
+      {data && groups.map(([offer, list]) => (
+      <section key={offer} className="card overflow-hidden">
+        <header className="flex flex-wrap items-baseline gap-x-3 border-b border-line bg-white/[0.02] px-4 py-3 md:px-5">
+          <h2 className="text-lg font-semibold">{offer}</h2>
+          <span className="text-sm text-muted">{list.length} campanha{list.length > 1 ? 's' : ''}{list[0].ticket ? ` · ticket ${money(list[0].ticket, data.currency)}` : ''}</span>
+        </header>
+        <div className="divide-y divide-line">
+      {list.map((c) => (
+        <div key={c.id}>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5 md:px-5">
+            <h3 className="min-w-0 truncate font-medium" title={c.name}>{c.name}</h3>
             <span className="text-sm text-muted">
               Subiu {dateBr(c.start)} · {c.days === 0 ? 'hoje' : `${c.days} dia${c.days > 1 ? 's' : ''} no ar`}
-              {c.offer ? ` · ${c.offer}` : ''}{c.ticket ? ` · ticket ${money(c.ticket, data.currency)}` : ''}
               {c.status !== 'ACTIVE' ? ' · campanha pausada' : ''}
             </span>
-          </header>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] text-sm">
               <thead>
@@ -105,7 +128,10 @@ export default function TestsPage() {
               </tbody>
             </table>
           </div>
-        </section>
+        </div>
+      ))}
+        </div>
+      </section>
       ))}
     </div>
   )
