@@ -54,6 +54,15 @@ export default function PedidosPage() {
   const [rows, setRows] = useState<any[]>([])
   const [options, setOptions] = useState<any>({ products: [], platforms: [], campaigns: [], origins: [] })
   const [loading, setLoading] = useState(true)
+  // Vindo de "Ultimas vendas": abre os detalhes daquela venda assim que a lista chega.
+  const [target, setTarget] = useState<string | null>(null)
+  useEffect(() => { setTarget(new URLSearchParams(window.location.search).get('pedido')) }, [])
+  useEffect(() => {
+    if (!target || loading || !rows.some((r) => r.id === target)) return
+    setExpanded(target)
+    setTarget(null)
+    requestAnimationFrame(() => document.getElementById(`pedido-${target}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }, [target, loading, rows])
 
   useEffect(() => {
     if (!query) return
@@ -178,7 +187,7 @@ export default function PedidosPage() {
           {rows.map((r) => {
             const isOpen = expanded === r.id
             return (
-              <div key={r.id} className="row-lazy border-b border-line/60 last:border-0">
+              <div key={r.id} id={`pedido-${r.id}`} className="scroll-mt-20 row-lazy border-b border-line/60 last:border-0">
                 <button
                   onClick={() => setExpanded(isOpen ? null : r.id)}
                   aria-expanded={isOpen}

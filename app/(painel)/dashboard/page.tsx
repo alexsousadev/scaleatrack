@@ -172,7 +172,7 @@ export default function DashboardPage() {
                 <li key={sale.id} className="flex items-start gap-3 py-3 text-sm">
                   <Badge icon={sale.pending ? 'clock' : 'money'} tone={sale.pending ? 'warn' : 'good'} />
                   <div className="min-w-0 flex-1">
-                    <div className="break-words font-medium leading-snug">{sale.product || 'Produto sem nome'}{sale.pending && <span className="tag ml-2 inline-flex bg-warn/15 align-middle text-warn">Pendente</span>}</div>
+                    <div className="break-words font-medium leading-snug"><Link href={`/pedidos?pedido=${encodeURIComponent(sale.id)}`} className="hover:text-brand hover:underline">{sale.product || 'Produto sem nome'}</Link>{sale.pending && <span className="tag ml-2 inline-flex bg-warn/15 align-middle text-warn">Pendente</span>}</div>
                     <div className="mt-0.5 break-words text-xs text-muted">{new Date(sale.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}{sale.bump ? ` · Order bump de ${sale.offer}` : sale.offer !== sale.product ? ` · ${sale.offer}` : ''}</div>
                   </div>
                   <span className={`shrink-0 font-semibold tabular-nums ${sale.pending ? 'text-warn' : 'text-good'}`}>{money(sale.revenue, currency)}</span>
