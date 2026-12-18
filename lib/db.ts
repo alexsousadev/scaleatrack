@@ -463,6 +463,12 @@ const SCHEMA = [
     PRIMARY KEY (order_id, step)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_recovery_dash ON recovery_emails (dashboard_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS recovery_clicks (
+    order_id   TEXT NOT NULL,
+    step       INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_recovery_clicks ON recovery_clicks (order_id, created_at)`,
   `CREATE TABLE IF NOT EXISTS email_optouts (
     email      TEXT PRIMARY KEY,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))

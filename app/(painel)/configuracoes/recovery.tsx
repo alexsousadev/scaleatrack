@@ -5,6 +5,43 @@ import Icon from '../../components/icons'
 import { Loading, Switch, money, usePanel } from '../../components/ui'
 import type { Lang, OfferLang, OfferRecovery, RecoveryMode, RecoverySettings, Template } from '@/lib/recovery-plan'
 
+type MethodSeen = { platform: string; method: string; kind: string; label: string; orders: number; voucherLink: number; pixCode: number; pixPage: number; barcode: number; countries: string[] }
+
+/** O que o botao do lembrete faz com cada meio de pagamento, e se esta tudo certo. */
+function methodAction(m: MethodSeen): [ok: boolean, text: string] {
+  if (m.kind === 'pix') return m.pixCode ? [true, `Mostra o QR Code do Pix gerado (${m.pixCode} de ${m.orders} com código). Se venceu, leva ao checkout.`] : [false, 'A plataforma não manda o código Pix: o botão leva ao checkout.']
+  if (m.kind === 'voucher') return m.voucherLink ? [true, `Leva ao comprovante já gerado (${m.voucherLink} de ${m.orders} com link).`] : [false, 'A plataforma não manda o link do comprovante: o botão leva ao checkout.']
+  if (m.kind === 'online') return [true, 'Débito online vence na hora: o botão leva ao checkout.']
+  if (m.kind === 'card') return [true, 'Cartão: o botão leva ao checkout.']
+  return [false, 'Meio não reconhecido: o botão leva ao checkout.']
+}
+
+function Methods({ methods }: { methods: MethodSeen[] }) {
+  return (
+    <section className="card p-4 md:p-5">
+      <h2 className="font-semibold">Meios de pagamento vistos</h2>
+      <p className="text-sm text-muted">Pedidos dos últimos 90 dias. Mostra, para cada meio que chegou, para onde o botão do lembrete leva.</p>
+      {methods.length ? (
+        <ul className="mt-3 divide-y divide-line/60">
+          {methods.map((m) => {
+            const [ok, text] = methodAction(m)
+            return (
+              <li key={`${m.platform}|${m.method}`} className="flex gap-3 py-3 text-sm">
+                <span className={`mt-0.5 shrink-0 ${ok ? 'text-good' : 'text-warn'}`}>{ok ? '✓' : '!'}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium">{m.platform} · {m.method} <span className="font-normal text-muted">({m.label})</span></div>
+                  <div className="text-muted">{text}</div>
+                  <div className="text-xs text-muted">{m.orders} {m.orders === 1 ? 'pedido' : 'pedidos'}{m.countries.length ? ` · ${m.countries.join(', ')}` : ''}</div>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      ) : <p className="mt-3 text-sm text-muted">Nenhum pedido com meio de pagamento informado ainda.</p>}
+    </section>
+  )
+}
+
 type Stats = { days: number; steps: { step: number; sent: number; recovered: number; amountCents: number }[] }
 type OfferRow = { id: string; name: string; status: string }
 
@@ -19,7 +56,7 @@ const STEP_NAMES = ['1º lembrete', '2º lembrete', '3º com desconto']
 export default function Recovery() {
   const { dashboardId, currency } = usePanel()
   const [s, setS] = useState<RecoverySettings | null>(null)
-  const [info, setInfo] = useState<{ hasApiKey: boolean; ready: boolean; stats: Stats | null } | null>(null)
+  const [info, setInfo] = useState<{ hasApiKey: boolean; ready: boolean; stats: Stats | null; clicks?: Record<number, number>; methods?: MethodSeen[] } | null>(null)
   const [offers, setOffers] = useState<OfferRow[]>([])
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
@@ -192,13 +229,15 @@ export default function Recovery() {
         </div>
       </details>
 
+      {info?.methods && <Methods methods={info.methods} />}
+
       {info?.stats && (
         <section className="card p-4 md:p-5">
           <h2 className="font-semibold">Resultados dos últimos {info.stats.days} dias</h2>
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {STEP_NAMES.map((name, i) => {
               const x = info.stats!.steps.find((v) => v.step === i + 1)
-              return <div key={name} className="rounded-lg border border-line p-3"><div className="text-xs text-muted">{name}</div><div className="text-lg font-semibold">{x?.sent ?? 0} enviados</div><div className="text-xs text-muted">{x?.recovered ?? 0} pagos depois</div></div>
+              return <div key={name} className="rounded-lg border border-line p-3"><div className="text-xs text-muted">{name}</div><div className="text-lg font-semibold">{x?.sent ?? 0} enviados</div><div className="text-xs text-muted">{info.clicks?.[i + 1] ?? 0} clicaram · {x?.recovered ?? 0} pagos depois</div></div>
             })}
             <div className="rounded-lg border border-brand/40 bg-brand/10 p-3"><div className="text-xs text-muted">Recuperado</div><div className="text-lg font-semibold">{money(amount, currency)}</div><div className="text-xs text-muted">{recovered} {recovered === 1 ? 'venda recuperada' : 'vendas recuperadas'}</div></div>
           </div>

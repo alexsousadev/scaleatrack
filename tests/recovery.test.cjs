@@ -6,7 +6,7 @@ const ts = require('typescript')
 const source = fs.readFileSync(path.join(__dirname, '../lib/recovery-plan.ts'), 'utf8')
 const mod = { exports: {} }
 new Function('module', 'exports', 'require', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(mod, mod.exports, require)
-const { reminderLink, cleanRecovery, dueStep, canSendNow, detectLang, paymentInfo, optoutToken, validOptout, buildEmail } = mod.exports
+const { reminderLink, methodKind, clickTarget, pixLocation, pixStateFromJws, cleanRecovery, dueStep, canSendNow, detectLang, paymentInfo, optoutToken, validOptout, buildEmail } = mod.exports
 
 const delays = [1, 24, 48]
 const created = '2026-12-17T12:00:00.000Z'
@@ -59,7 +59,7 @@ assert.equal(cleanRecovery({ offers: { c: { mode: 'x' } } }).offers.c.mode, 'man
 // Pagamento pelo nome dos campos
 const pix = '00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-4266554400005204000053039865802BR5913Fulano'
 assert.deepEqual(paymentInfo(JSON.stringify({ data: { payment: { boleto_url: 'https://b.com/1', barcode: '23793.38128 60000.000003 00000.000400 1 84340000010000' } } })),
-  { paymentUrl: 'https://b.com/1', pixCode: null, barcode: '23793.38128 60000.000003 00000.000400 1 84340000010000' })
+  { paymentUrl: 'https://b.com/1', pixUrl: null, pixCode: null, barcode: '23793.38128 60000.000003 00000.000400 1 84340000010000' })
 assert.equal(paymentInfo({ pix: { qrcode: pix } }).pixCode, pix)
 assert.equal(paymentInfo({ product: { url: 'https://x.com' } }).paymentUrl, null)
 assert.equal(paymentInfo('nao e json').paymentUrl, null)
@@ -70,9 +70,37 @@ assert.equal(reminderLink(1, 'cashpayment', ox, 'https://chk', 'https://desc'), 
 assert.equal(reminderLink(2, 'cashpayment', ox, 'https://chk', 'https://desc'), ox)
 assert.equal(reminderLink(2, 'boleto', ox, 'https://chk', ''), ox)
 assert.equal(reminderLink(3, 'boleto', ox, 'https://chk', 'https://desc'), 'https://desc')
-assert.equal(reminderLink(1, 'pix', 'https://pix', 'https://chk', ''), 'https://pix')
+assert.equal(reminderLink(1, 'pix', null, 'https://chk', '', 'https://pix'), 'https://pix')
 assert.equal(reminderLink(2, 'pix', 'https://pix', 'https://chk', ''), 'https://chk')
 assert.equal(paymentInfo({ payment: { billet_url: ox, billet_barcode: '2900000000028262982026122100242447' } }).barcode, '2900000000028262982026122100242447')
+
+// Tipos de pagamento
+assert.deepEqual(['pix', 'boleto', 'cashpayment', 'oxxo', 'spei', 'efecty', 'pse', 'webpay', 'credit_card', 'xyz'].map(methodKind),
+  ['pix', 'voucher', 'voucher', 'voucher', 'voucher', 'voucher', 'online', 'online', 'card', 'other'])
+// PSE nunca vai para comprovante: vence na hora
+assert.equal(reminderLink(2, 'pse', 'https://banco', 'https://chk', ''), 'https://chk')
+
+// Hotmart Pix: pagina do Pix em pix_qrcode, codigo em pix_code
+const hp = paymentInfo({ data: { purchase: { payment: { pix_qrcode: 'https://ebanx.com/pix/checkout?hash=1', pix_code: '00020101021226740014br.gov.bcb.pix2552pix.ebanx.com/qr/v2/ABC123456789012345678901234567895204000053039865802BR' } } } })
+assert.equal(hp.pixUrl, 'https://ebanx.com/pix/checkout?hash=1')
+assert.equal(hp.paymentUrl, null)
+assert.equal(pixLocation(hp.pixCode), 'pix.ebanx.com/qr/v2/ABC12345678901234567890123456789')
+
+// Clique: Pix valido mostra a pagina do Pix; vencido vai ao checkout; pago nao passa por aqui
+const base = { kind: 'pix', paymentUrl: null, pixUrl: 'https://pg', pixCode: '000201x', checkout: 'https://chk', discountUrl: 'https://desc' }
+assert.deepEqual(clickTarget({ ...base, step: 2, pixState: 'valid' }), { type: 'pix' })
+assert.deepEqual(clickTarget({ ...base, step: 2, pixState: 'unknown' }), { type: 'pix' })
+assert.deepEqual(clickTarget({ ...base, step: 2, pixState: 'expired' }), { type: 'redirect', url: 'https://chk' })
+assert.deepEqual(clickTarget({ ...base, step: 3, pixState: 'valid' }), { type: 'redirect', url: 'https://desc' })
+assert.deepEqual(clickTarget({ ...base, kind: 'voucher', paymentUrl: 'https://oxxo', step: 2, pixState: 'unknown' }), { type: 'redirect', url: 'https://oxxo' })
+
+// Validade lida do JWS do banco
+const jws = (p) => `x.${Buffer.from(JSON.stringify(p)).toString('base64url')}.y`
+const now = new Date('2026-12-18T12:00:00Z')
+assert.equal(pixStateFromJws(jws({ calendario: { criacao: '2026-12-18T11:30:00Z', expiracao: 3600 } }), now), 'valid')
+assert.equal(pixStateFromJws(jws({ calendario: { criacao: '2026-12-18T10:00:00Z', expiracao: 3600 } }), now), 'expired')
+assert.equal(pixStateFromJws(jws({ status: 'CONCLUIDA', calendario: { criacao: '2026-12-18T11:59:00Z', expiracao: 3600 } }), now), 'expired')
+assert.equal(pixStateFromJws('lixo', now), 'unknown')
 
 // Descadastro assinado
 const tok = optoutToken('Ana@X.com', 's3')

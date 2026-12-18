@@ -1,8 +1,9 @@
+import { createHmac } from 'crypto'
 import { db, initDb } from './db'
 import { listOffers, offerOfProduct, type Offer } from './offer-config'
 import {
-  buildEmail, canSendNow, cleanRecovery, detectLang, dueStep, isVoucher, MAX_AGE_HOURS, reminderLink, optoutToken, paymentInfo, validOptout,
-  type RecoverySettings,
+  buildEmail, canSendNow, cleanRecovery, clickTarget, detectLang, dueStep, isVoucher, MAX_AGE_HOURS, methodKind, pixLocation, pixStateFromJws, reminderLink, KIND_LABEL, optoutToken, paymentInfo, validOptout,
+  type PixState, type RecoverySettings,
 } from './recovery-plan'
 
 /* Recuperacao de vendas pendentes por e-mail (Resend). So lembra quem nao pagou; nao entrega produto. */
@@ -26,6 +27,16 @@ export async function saveRecovery(input: unknown) {
 
 const secret = () => process.env.RECOVERY_SECRET || process.env.CRON_SECRET || process.env.PANEL_PASSWORD || ''
 const baseUrl = (origin: string) => (process.env.APP_URL || origin).replace(/\/$/, '')
+/* Link inteligente: o botao do e-mail passa pela ScaleTrack, que decide o destino na hora do clique. */
+const linkSig = (orderId: string) => createHmac('sha256', secret()).update(`pagar:${orderId}`).digest('base64url').slice(0, 16)
+export const smartUrl = (origin: string, orderId: string, step: number) => `${baseUrl(origin)}/pagar/${orderId}-${linkSig(orderId)}?p=${step}`
+function openToken(token: string) {
+  const t = String(token), cut = t.indexOf('-')
+  const id = t.slice(0, cut), sig = t.slice(cut + 1)
+  if (cut < 1 || !sig || !secret() || sig !== linkSig(id)) return null
+  return id
+}
+
 export const optoutUrl = (origin: string, address: string) =>
   `${baseUrl(origin)}/api/recovery/unsubscribe?e=${encodeURIComponent(address)}&t=${optoutToken(address, secret())}`
 
@@ -117,15 +128,17 @@ function reminderFor(o: any, step: number, s: RecoverySettings, offer: Offer | u
   const cfg = offer ? s.offers[offer.id] : undefined
   const pay = paymentInfo(o.raw)
   const checkout = offer?.checkoutLinks.find((l) => /^https?:\/\//i.test(l)) || ''
-  const link = reminderLink(step, o.payment_method, pay.paymentUrl, checkout, cfg?.discountUrl || '')
-  if (!link) return null
+  const target = reminderLink(step, o.payment_method, pay.paymentUrl, checkout, cfg?.discountUrl || '', pay.pixUrl)
+  // Sem destino possivel nem Pix para mostrar, nao ha o que mandar.
+  if (!target && !(methodKind(o.payment_method) === 'pix' && pay.pixCode && step < 3)) return null
+  const link = smartUrl(origin, o.id, step)
   const unsubscribe = optoutUrl(origin, o.email)
   const mail = buildEmail({
     step: step as 1 | 2 | 3, lang: detectLang({ country: o.customer_country, currency: o.currency, raw: o.raw }, cfg?.lang).lang, templates: s.templates, name: o.customer_name, product: o.product || offer?.name || 'seu produto',
     method: o.payment_method, link, pixCode: pay.pixCode, barcode: isVoucher(o.payment_method) ? pay.barcode : null,
     discountLabel: cfg?.discountLabel, discountHours: s.discountHours, optoutUrl: unsubscribe, sender: s.fromName,
   })
-  return { mail, unsubscribe, link }
+  return { mail, unsubscribe, link, target }
 }
 
 export type ManualPlan = { step: number | null; resend?: boolean; to: string; subject: string; link: string; reason: string; lang?: string; langWhy?: string }
@@ -160,7 +173,7 @@ export async function manualPlan(orderId: string, origin: string, wanted?: numbe
   const other = await supersededBy(o)
   const reason = other === 'paid' ? 'Atenção: este e-mail já tem uma compra paga depois deste pedido.' : other ? 'Atenção: este cliente tem um pedido pendente mais novo.' : ''
   const l = detectLang({ country: o.customer_country, currency: o.currency, raw: o.raw }, cfg?.lang)
-  return { step, resend: sent.includes(step), to: o.email, subject: plan.mail.subject, link: plan.link, reason, lang: l.lang, langWhy: l.why, order: o, s }
+  return { step, resend: sent.includes(step), to: o.email, subject: plan.mail.subject, link: plan.target || 'Página do Pix gerado (QR Code e copia-e-cola)', reason, lang: l.lang, langWhy: l.why, order: o, s }
 }
 
 export async function sendManual(orderId: string, origin: string, expectedStep: number, again = false) {
@@ -250,4 +263,98 @@ export async function recoveryStats(dashboardId: string, days = 30) {
     days,
     steps: (r.rows as any[]).map((x) => ({ step: Number(x.step), sent: Number(x.sent), recovered: Number(x.recovered || 0), amountCents: Number(x.amount_cents || 0) })),
   }
+}
+
+/* ---------- clique no botao do e-mail ---------- */
+
+const pixCache = new Map<string, { state: PixState; at: number }>()
+/** Pergunta ao banco, pelo endereco gravado no proprio codigo, se o Pix ainda vale. */
+export async function pixState(code: string, now = new Date()): Promise<PixState> {
+  const hit = pixCache.get(code)
+  if (hit && now.getTime() - hit.at < 5 * 60e3) return hit.state
+  let state: PixState = 'unknown'
+  const loc = pixLocation(code)
+  // So endereco de banco com nome (nunca IP ou rede interna): o codigo veio de fora.
+  if (loc && /^[a-z0-9.-]+\.[a-z]{2,}\//i.test(loc) && !/^(localhost|[\d.]+)(\/|:)/i.test(loc)) {
+    try {
+      const res = await fetch(`https://${loc}`, { signal: AbortSignal.timeout(3500), redirect: 'error', headers: { Accept: 'application/jose, text/plain' } })
+      if (res.ok) state = pixStateFromJws((await res.text()).slice(0, 20000), now)
+      else if (res.status === 404 || res.status === 410) state = 'expired'
+    } catch { /* banco fora do ar: deixa a pessoa tentar o Pix */ }
+  }
+  if (pixCache.size > 500) pixCache.clear()
+  pixCache.set(code, { state, at: now.getTime() })
+  return state
+}
+
+export type ClickResult =
+  | { type: 'redirect'; url: string }
+  | { type: 'pix'; code: string; product: string; lang: 'pt' | 'es'; checkout: string; amountCents: number; currency: string }
+  | { type: 'paid'; lang: 'pt' | 'es' }
+  | { type: 'invalid' }
+
+export async function resolveClick(token: string, step: number): Promise<ClickResult> {
+  const orderId = openToken(token)
+  if (!orderId) return { type: 'invalid' }
+  await initDb()
+  const r = await db.execute({ sql: `SELECT ${ORDER_FIELDS}, o.status, o.gross_cents, o.original_currency FROM orders o WHERE o.id = ?`, args: [orderId] })
+  const o = r.rows[0] as any
+  if (!o) return { type: 'invalid' }
+  if (![1, 2, 3].includes(step)) step = 1
+  await db.execute({ sql: `INSERT INTO recovery_clicks (order_id, step) VALUES (?, ?)`, args: [orderId, step] }).catch(() => {})
+  const s = await getRecovery()
+  const offer = offerOfProduct(await listOffers(o.dashboard_id), o.product)
+  const cfg = offer ? s.offers[offer.id] : undefined
+  const lang = detectLang({ country: o.customer_country, currency: o.currency, raw: o.raw }, cfg?.lang).lang
+  if (o.status === 'paid') return { type: 'paid', lang }
+  const pay = paymentInfo(o.raw)
+  const kind = methodKind(o.payment_method)
+  const checkout = offer?.checkoutLinks.find((l) => /^https?:\/\//i.test(l)) || ''
+  const state = kind === 'pix' && pay.pixCode && step < 3 ? await pixState(pay.pixCode) : 'unknown'
+  const t = clickTarget({ step, kind, paymentUrl: pay.paymentUrl, pixUrl: pay.pixUrl, pixCode: pay.pixCode, pixState: state, checkout, discountUrl: cfg?.discountUrl || '' })
+  if (t.type === 'redirect') return t
+  if (t.type === 'pix' && pay.pixCode) {
+    return { type: 'pix', code: pay.pixCode, product: o.product || offer?.name || '', lang, checkout: checkout || pay.pixUrl || '', amountCents: Number(o.gross_cents || 0), currency: o.currency || 'BRL' }
+  }
+  return { type: 'invalid' }
+}
+
+/* ---------- meios de pagamento vistos ---------- */
+
+/** Cada meio de pagamento que ja chegou e o que a recuperacao consegue fazer com ele. */
+export async function methodsSeen(dashboardId: string) {
+  await initDb()
+  const r = await db.execute({
+    sql: `SELECT COALESCE(NULLIF(integration_name, ''), platform) AS platform, payment_method, raw, customer_country FROM orders
+          WHERE dashboard_id = ? AND payment_method IS NOT NULL AND created_at >= ? ORDER BY created_at DESC LIMIT 600`,
+    args: [dashboardId, new Date(Date.now() - 90 * 86400e3).toISOString()],
+  })
+  const groups = new Map<string, { platform: string; method: string; kind: string; label: string; orders: number; voucherLink: number; pixCode: number; pixPage: number; barcode: number; countries: Set<string> }>()
+  for (const o of r.rows as any[]) {
+    const key = `${o.platform}|${o.payment_method}`
+    let g = groups.get(key)
+    if (!g) {
+      const kind = methodKind(o.payment_method)
+      g = { platform: String(o.platform), method: String(o.payment_method), kind, label: KIND_LABEL[kind], orders: 0, voucherLink: 0, pixCode: 0, pixPage: 0, barcode: 0, countries: new Set() }
+      groups.set(key, g)
+    }
+    g.orders++
+    if (o.customer_country) g.countries.add(String(o.customer_country))
+    const pay = paymentInfo(o.raw)
+    if (pay.paymentUrl) g.voucherLink++
+    if (pay.pixCode) g.pixCode++
+    if (pay.pixUrl) g.pixPage++
+    if (pay.barcode) g.barcode++
+  }
+  return [...groups.values()].map((g) => ({ ...g, countries: [...g.countries].slice(0, 6) })).sort((a, b) => b.orders - a.orders)
+}
+
+/** Cliques nos lembretes, por passo, para os resultados. */
+export async function recoveryClicks(dashboardId: string, days = 30) {
+  const r = await db.execute({
+    sql: `SELECT c.step, COUNT(DISTINCT c.order_id) AS n FROM recovery_clicks c JOIN orders o ON o.id = c.order_id
+          WHERE o.dashboard_id = ? AND c.created_at >= ? GROUP BY c.step`,
+    args: [dashboardId, new Date(Date.now() - days * 86400e3).toISOString()],
+  })
+  return Object.fromEntries((r.rows as any[]).map((x) => [Number(x.step), Number(x.n)]))
 }

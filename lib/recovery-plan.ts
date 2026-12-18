@@ -161,17 +161,24 @@ export function dueStep(createdAt: string, now: Date, sent: number[], delays: [n
 }
 
 /** Link do boleto/Pix e codigo copia-e-cola, procurando pelo nome dos campos que cada plataforma usa. */
-export function paymentInfo(raw: unknown): { paymentUrl: string | null; pixCode: string | null; barcode: string | null } {
-  let paymentUrl: string | null = null, pixCode: string | null = null, barcode: string | null = null
+export type PaymentInfo = { paymentUrl: string | null; pixUrl: string | null; pixCode: string | null; barcode: string | null }
+
+/** Comprovante (boleto/OXXO), pagina do Pix, codigo Pix e codigo de barras, pelo nome dos campos que cada plataforma usa. */
+export function paymentInfo(raw: unknown): PaymentInfo {
+  const out: PaymentInfo = { paymentUrl: null, pixUrl: null, pixCode: null, barcode: null }
   const seen = new Set<unknown>()
   const walk = (v: any, key: string, depth: number) => {
     if (depth > 8 || v == null) return
     if (typeof v === 'string') {
       const k = key.toLowerCase()
       const s = v.trim()
-      if (!paymentUrl && /^https?:\/\//i.test(s) && /(boleto|billet|bank_?slip|ticket|payment_?(url|link)|pix_?(url|link)|checkout_?url|invoice_?url|voucher)/.test(k)) paymentUrl = s
-      else if (!pixCode && /^000201/.test(s) && s.length > 50) pixCode = s
-      else if (!barcode && /(barcode|digitable|linha|line|codigo_?barras)/.test(k) && /^[\d .]{14,}$/.test(s)) barcode = s
+      if (/^https?:\/\//i.test(s)) {
+        // Hotmart: pix_qrcode e a pagina do Pix; billet_url e o comprovante (boleto ou OXXO).
+        if (!out.pixUrl && /(pix|qr_?code)/.test(k)) out.pixUrl = s
+        else if (!out.paymentUrl && /(boleto|billet|bank_?slip|ticket|payment_?(url|link)|checkout_?url|invoice_?url|voucher|print)/.test(k)) out.paymentUrl = s
+      }
+      else if (!out.pixCode && /^000201/.test(s) && s.length > 50) out.pixCode = s
+      else if (!out.barcode && /(barcode|digitable|linha|line|codigo_?barras|reference|referencia)/.test(k) && /^[\d .]{14,}$/.test(s)) out.barcode = s
       return
     }
     if (typeof v !== 'object' || seen.has(v)) return
@@ -181,23 +188,87 @@ export function paymentInfo(raw: unknown): { paymentUrl: string | null; pixCode:
   let data = raw
   if (typeof raw === 'string') { try { data = JSON.parse(raw) } catch { data = null } }
   walk(data, '', 0)
-  return { paymentUrl, pixCode, barcode }
+  return out
 }
 
-/** Boleto, OXXO e parecidos: o comprovante gerado vale por dias, entao vale mandar o mesmo link. */
-export const isVoucher = (method: string | null | undefined) =>
-  /boleto|billet|slip|cash|oxxo|ticket|efecty|baloto|pagoefectivo|spei|voucher|transfer/i.test(String(method || ''))
+/**
+ * Tipo do meio de pagamento, pelo nome que a plataforma manda.
+ * voucher = boleto/OXXO/dinheiro: o comprovante gerado vale dias. online = debito no banco (PSE, Webpay): vence na hora.
+ */
+export type MethodKind = 'pix' | 'voucher' | 'online' | 'card' | 'other'
+export function methodKind(method: string | null | undefined): MethodKind {
+  const m = String(method || '').toLowerCase()
+  if (!m) return 'other'
+  if (/pix/.test(m)) return 'pix'
+  if (/boleto|billet|slip|cash|oxxo|ticket|efecty|baloto|pago_?efectivo|pagoefectivo|spei|voucher|rapipago|pago_?facil|abitab|redpagos|servipag|sencillito|multicaja|seven_?eleven/.test(m)) return 'voucher'
+  if (/credit|card|cartao|tarjeta/.test(m)) return 'card'
+  if (/pse|webpay|khipu|online|bank_?debit|debit|debito|nequi|yape|plin|wallet|mercado_?pago|paypal|picpay|transfer|bank/.test(m)) return 'online'
+  return 'other'
+}
+export const isVoucher = (method: string | null | undefined) => methodKind(method) === 'voucher'
+
+export const KIND_LABEL: Record<MethodKind, string> = { pix: 'Pix', voucher: 'Comprovante (boleto/dinheiro)', online: 'Débito online', card: 'Cartão', other: 'Outro' }
+
+/** Situacao do Pix gerado, lida do proprio codigo (padrao do Banco Central). */
+export type PixState = 'valid' | 'expired' | 'unknown'
 
 /**
- * Para onde o botao do lembrete leva. Boleto/OXXO: o mesmo comprovante, que a pessoa ja gerou.
- * Pix expira rapido: so o 1o lembrete usa o Pix gerado; depois vai ao checkout para gerar outro.
- * 3o lembrete: sempre o checkout com desconto.
+ * Para onde o clique no botao do lembrete leva, decidido na hora do clique.
+ * pix = mostrar a pagina com QR Code e copia-e-cola do Pix ja gerado.
  */
-export function reminderLink(step: number, method: string | null | undefined, paymentUrl: string | null, checkout: string, discountUrl: string) {
-  if (step === 3) return discountUrl
-  if (isVoucher(method)) return paymentUrl || checkout
-  if (step === 1) return paymentUrl || checkout
-  return checkout || paymentUrl || ''
+export function clickTarget(i: { step: number; kind: MethodKind; paymentUrl: string | null; pixUrl: string | null; pixCode: string | null; pixState: PixState; checkout: string; discountUrl: string }):
+  { type: 'redirect'; url: string } | { type: 'pix' } | { type: 'none' } {
+  const go = (url: string | null | undefined) => (url ? { type: 'redirect' as const, url } : { type: 'none' as const })
+  if (i.step === 3) return go(i.discountUrl || i.checkout)
+  if (i.kind === 'voucher') return go(i.paymentUrl || i.checkout)
+  if (i.kind === 'pix') {
+    if (i.pixState === 'expired') return go(i.checkout || i.pixUrl)
+    if (i.pixCode) return { type: 'pix' }
+    return go(i.pixUrl || i.checkout)
+  }
+  // Debito online e cartao vencem na hora: so o checkout resolve.
+  return go(i.checkout || (i.kind === 'other' ? i.paymentUrl : null))
+}
+
+/** Destino quando nao da para usar o link inteligente (previa e fallback). */
+export function reminderLink(step: number, method: string | null | undefined, paymentUrl: string | null, checkout: string, discountUrl: string, pixUrl: string | null = null) {
+  const t = clickTarget({ step, kind: methodKind(method), paymentUrl, pixUrl, pixCode: null, pixState: step === 1 ? 'unknown' : 'expired', checkout, discountUrl })
+  return t.type === 'redirect' ? t.url : ''
+}
+
+/* Pix dinamico: o codigo traz o endereco (tag 26, subcampo 25) onde o banco publica criacao e validade. */
+function tlv(s: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  let i = 0
+  while (i + 4 <= s.length) {
+    const id = s.slice(i, i + 2), len = Number(s.slice(i + 2, i + 4))
+    if (!Number.isFinite(len)) break
+    out[id] = s.slice(i + 4, i + 4 + len)
+    i += 4 + len
+  }
+  return out
+}
+export function pixLocation(code: string): string | null {
+  for (const id of ['26', '27', '28', '29', '30']) {
+    const sub = tlv(tlv(code)[id] || '')
+    if (/br\.gov\.bcb\.pix/i.test(sub['00'] || '') && sub['25']) return sub['25']
+  }
+  return null
+}
+/** Le o JWS que o banco devolve no endereco do Pix e diz se ainda vale. */
+export function pixStateFromJws(jws: string, now = new Date()): PixState {
+  try {
+    const part = jws.trim().split('.')[1]
+    const p = JSON.parse(Buffer.from(part, 'base64url').toString('utf8'))
+    if (/CONCLUIDA|REMOVIDA/i.test(String(p.status || ''))) return 'expired'
+    const c = p.calendario || {}
+    if (c.criacao && c.expiracao) return Date.parse(c.criacao) + Number(c.expiracao) * 1000 > now.getTime() ? 'valid' : 'expired'
+    if (c.dataDeVencimento) {
+      const end = Date.parse(`${c.dataDeVencimento}T23:59:59-03:00`) + Number(c.validadeAposVencimento || 0) * 86400e3
+      return end > now.getTime() ? 'valid' : 'expired'
+    }
+    return 'unknown'
+  } catch { return 'unknown' }
 }
 
 /* Descadastro: o link leva o e-mail assinado, sem precisar guardar token. */
