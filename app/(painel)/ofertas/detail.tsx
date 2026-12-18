@@ -7,6 +7,7 @@ import Icon from '../../components/icons'
 import { Card, CardGroup, CopyBox, Field, Loading, Modal, Table, money, num, ratio, usePanel, useQuery } from '../../components/ui'
 import LinkCampaigns from '../anuncios/links'
 import AnalyzeOffer from './analyze'
+import { PageLink } from './list'
 import { OfferForm, STEPS, doneCount, sendOffer, stepDone, type OfferRow, type OffersData, type StepId } from './shared'
 
 const URL_TEMPLATE =
@@ -32,7 +33,8 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
       <section className="card flex flex-wrap items-center gap-3 p-4 md:px-5">
         <div className="mr-auto min-w-0 basis-64">
           <h2 className="truncate text-lg font-semibold" title={offer.name}>{offer.name}</h2>
-          <p className="truncate text-sm text-muted">{offer.products.length ? 'Recebendo vendas' : 'Ainda sem vendas com este nome'}{offer.pageUrl ? ` · ${offer.pageUrl.replace(/^https?:\/\//, '')}` : ''}</p>
+          <p className="truncate text-sm text-muted">{offer.products.length ? 'Recebendo vendas' : 'Ainda sem vendas com este nome'}</p>
+          <PageLink url={offer.pageUrl} />
         </div>
         <AnalyzeOffer offer={offer} />
         <Link href="/ofertas" className="btn">Trocar oferta</Link>
