@@ -2,7 +2,9 @@ import { createHmac, timingSafeEqual } from 'crypto'
 
 /* Regras da recuperacao de vendas, sem banco: o que mandar, quando e com que texto. */
 
-export type OfferRecovery = { enabled: boolean; accessUrl: string; discountUrl: string; discountLabel: string }
+/** auto = o agendador manda sozinho; manual = so pelo botao na tela de pedidos; off = nada sai. */
+export type RecoveryMode = 'auto' | 'manual' | 'off'
+export type OfferRecovery = { mode: RecoveryMode; accessUrl: string; discountUrl: string; discountLabel: string }
 
 export type RecoverySettings = {
   enabled: boolean
@@ -37,7 +39,9 @@ export function cleanRecovery(input: any, previous?: RecoverySettings | null): R
   const offers: Record<string, OfferRecovery> = {}
   for (const [id, o] of Object.entries<any>(i.offers && typeof i.offers === 'object' ? i.offers : {})) {
     if (!id || !o || typeof o !== 'object') continue
-    offers[id.slice(0, 64)] = { enabled: o.enabled !== false, accessUrl: url(o.accessUrl), discountUrl: url(o.discountUrl), discountLabel: text(o.discountLabel, 40) }
+    // Sem escolha feita, a oferta fica no manual: nada sai sozinho para produto real sem voce decidir.
+    const mode: RecoveryMode = ['auto', 'manual', 'off'].includes(o.mode) ? o.mode : o.enabled === false ? 'off' : 'manual'
+    offers[id.slice(0, 64)] = { mode, accessUrl: url(o.accessUrl), discountUrl: url(o.discountUrl), discountLabel: text(o.discountLabel, 40) }
   }
   const enabled = i.enabled === true
   // A data de inicio so e marcada uma vez e nunca volta: desligar e ligar de novo nao alcanca pedidos antigos.

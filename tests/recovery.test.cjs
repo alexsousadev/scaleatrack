@@ -48,6 +48,11 @@ assert.deepEqual(bad.delays, [1, 24, 48])
 assert.equal(bad.fromEmail, '')
 assert.equal(bad.offers.a.discountUrl, '')
 assert.equal(bad.offers.a.accessUrl, 'https://a.com/x')
+// Oferta sem modo escolhido nunca manda sozinha
+assert.equal(bad.offers.a.mode, 'manual')
+assert.equal(cleanRecovery({ offers: { a: { mode: 'auto' }, b: { enabled: false }, c: { mode: 'x' } } }).offers.b.mode, 'off')
+assert.equal(cleanRecovery({ offers: { a: { mode: 'auto' } } }).offers.a.mode, 'auto')
+assert.equal(cleanRecovery({ offers: { c: { mode: 'x' } } }).offers.c.mode, 'manual')
 
 // Pagamento pelo nome dos campos
 const pix = '00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-4266554400005204000053039865802BR5913Fulano'

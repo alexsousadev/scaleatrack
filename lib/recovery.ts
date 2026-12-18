@@ -141,6 +141,7 @@ export async function manualPlan(orderId: string, origin: string): Promise<Manua
   if (out.rows.length) return none('Este cliente pediu para não receber mais e-mails.', o.email)
   const offer = offerOfProduct(await listOffers(o.dashboard_id), o.product)
   const cfg = offer ? s.offers[offer.id] : undefined
+  if (cfg?.mode === 'off') return none('A recuperação está desligada nesta oferta.', o.email)
   const sent = String(o.sent || '').split(',').filter(Boolean).map(Number).filter((n) => n <= 3)
   const last = sent.length ? Math.max(...sent) : 0
   const step = last + 1
@@ -200,7 +201,7 @@ export async function runRecovery(origin: string, now = new Date()): Promise<Rec
     if (sends >= MAX_SENDS_PER_RUN) break
     const offer = offerOfProduct(await offersOf(o.dashboard_id), o.product)
     const cfg = offer ? s.offers[offer.id] : undefined
-    if (cfg && !cfg.enabled) { skip('oferta desligada'); continue }
+    if (cfg?.mode !== 'auto') { skip(cfg?.mode === 'off' ? 'oferta desligada' : 'oferta no modo manual'); continue }
     const sent = String(o.sent || '').split(',').filter(Boolean).map(Number)
     const step = dueStep(o.created_at, now, sent, s.delays, !!cfg?.discountUrl)
     if (!step) continue
@@ -244,7 +245,7 @@ export async function sendAccessEmails(origin: string, s?: RecoverySettings, now
   for (const o of paid.rows as any[]) {
     const offer = offerOfProduct(await offersOf(o.dashboard_id), o.product)
     const cfg = offer ? s.offers[offer.id] : undefined
-    if (!cfg?.enabled || !cfg.accessUrl) continue
+    if (cfg?.mode !== 'auto' || !cfg.accessUrl) continue
     const unsubscribe = optoutUrl(origin, o.email)
     const mail = buildEmail({
       step: 'access', lang: langOf(o.customer_country, o.currency), name: o.customer_name, product: o.product || offer!.name,

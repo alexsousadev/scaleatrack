@@ -3,12 +3,17 @@
 import { useEffect, useState } from 'react'
 import Icon from '../../components/icons'
 import { Loading, Switch, money, usePanel } from '../../components/ui'
-import type { OfferRecovery, RecoverySettings } from '@/lib/recovery-plan'
+import type { OfferRecovery, RecoveryMode, RecoverySettings } from '@/lib/recovery-plan'
 
 type Stats = { days: number; steps: { step: number; sent: number; recovered: number; amountCents: number }[]; access: number }
 type OfferRow = { id: string; name: string; status: string }
 
-const EMPTY: OfferRecovery = { enabled: true, accessUrl: '', discountUrl: '', discountLabel: '' }
+const MODES: { id: RecoveryMode; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Automático', hint: 'Lembretes e acesso saem sozinhos' },
+  { id: 'manual', label: 'Manual', hint: 'Só pelo botão em Pedidos' },
+  { id: 'off', label: 'Desligado', hint: 'Nenhum e-mail' },
+]
+const EMPTY: OfferRecovery = { mode: 'manual', accessUrl: '', discountUrl: '', discountLabel: '' }
 const STEP_NAMES = ['1º lembrete', '2º lembrete', '3º com desconto']
 
 export default function Recovery() {
@@ -107,14 +112,20 @@ export default function Recovery() {
 
       <section className="card p-4 md:p-5">
         <h2 className="font-semibold">Ofertas</h2>
-        <p className="text-sm text-muted">Sem link de desconto, a oferta recebe só os 2 primeiros lembretes. Sem link de acesso, não sai o e-mail de acesso.</p>
+        <p className="text-sm text-muted">Comece no Manual para testar pelo botão em Pedidos sem afetar os clientes. Passe para o Automático quando estiver tudo certo. Sem link de desconto, só saem os 2 primeiros lembretes; sem link de acesso, não sai o e-mail de acesso.</p>
         <div className="mt-3 divide-y divide-line/60">
           {offers.filter((o) => o.status !== 'paused').map((o) => {
             const c = offerCfg(o.id)
             return (
               <div key={o.id} className="space-y-2 py-4">
-                <div className="flex items-center justify-between gap-3"><span className="font-medium">{o.name}</span><Switch checked={c.enabled} onChange={(enabled) => setOffer(o.id, { enabled })} label={`Recuperação em ${o.name}`} /></div>
-                <fieldset disabled={!c.enabled} className={`grid gap-2 sm:grid-cols-[1fr_1fr_8rem] ${c.enabled ? '' : 'opacity-50'}`}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="font-medium">{o.name}</span>
+                  <div className="segmented" role="radiogroup" aria-label={`Envio em ${o.name}`}>
+                    {MODES.map((m) => <button key={m.id} type="button" role="radio" aria-checked={c.mode === m.id} title={m.hint} onClick={() => setOffer(o.id, { mode: m.id })} className={`segment ${c.mode === m.id ? 'bg-accent font-medium text-white hover:text-white' : ''}`}>{m.label}</button>)}
+                  </div>
+                </div>
+                <p className="text-xs text-muted">{MODES.find((m) => m.id === c.mode)?.hint}</p>
+                <fieldset disabled={c.mode === 'off'} className={`grid gap-2 sm:grid-cols-[1fr_1fr_8rem] ${c.mode === 'off' ? 'opacity-50' : ''}`}>
                   <input aria-label="Link de acesso ao produto" className="field" value={c.accessUrl} onChange={(e) => setOffer(o.id, { accessUrl: e.target.value })} placeholder="Link de acesso ao produto" />
                   <input aria-label="Link do checkout com desconto" className="field" value={c.discountUrl} onChange={(e) => setOffer(o.id, { discountUrl: e.target.value })} placeholder="Link do checkout com desconto" />
                   <input aria-label="Texto do desconto" className="field" value={c.discountLabel} onChange={(e) => setOffer(o.id, { discountLabel: e.target.value })} placeholder="50% OFF" />
