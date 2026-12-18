@@ -80,6 +80,17 @@ async function sendOnce(o: any, step: number, s: RecoverySettings, mail: { subje
   }
 }
 
+/** Reenvio pedido no painel: manda de novo um passo ja enviado e atualiza a data dele. */
+async function resend(o: any, step: number, s: RecoverySettings, mail: { subject: string; html: string; text: string }, unsubscribe: string) {
+  // Chave nova a cada reenvio: com a mesma, a Resend descartaria o e-mail como repetido.
+  const id = await sendEmail(s, o.email, `${o.id}-${step}-${Date.now()}`, mail, unsubscribe)
+  await db.execute({
+    sql: `INSERT INTO recovery_emails (order_id, step, dashboard_id, email, status, provider_id) VALUES (?, ?, ?, ?, 'sent', ?)
+          ON CONFLICT (order_id, step) DO UPDATE SET status = 'sent', provider_id = excluded.provider_id, created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    args: [o.id, step, o.dashboard_id, o.email, id],
+  })
+}
+
 const ORDER_FIELDS = `o.id, o.dashboard_id, o.payment_method, o.customer_name, lower(trim(o.customer_email)) AS email, o.customer_country,
   o.currency, o.created_at, o.raw,
   (SELECT group_concat(step) FROM recovery_emails r WHERE r.order_id = o.id) AS sent,
@@ -117,13 +128,13 @@ function reminderFor(o: any, step: number, s: RecoverySettings, offer: Offer | u
   return { mail, unsubscribe, link }
 }
 
-export type ManualPlan = { step: number | null; to: string; subject: string; link: string; reason: string; lang?: string; langWhy?: string }
+export type ManualPlan = { step: number | null; resend?: boolean; to: string; subject: string; link: string; reason: string; lang?: string; langWhy?: string }
 
 /**
  * Envio manual pelo painel: o proximo lembrete do pedido, agora, sem esperar o horario nem a data de inicio.
  * Continua respeitando quem pediu para sair e pedido ja pago.
  */
-export async function manualPlan(orderId: string, origin: string): Promise<ManualPlan & { order?: any; s?: RecoverySettings }> {
+export async function manualPlan(orderId: string, origin: string, wanted?: number): Promise<ManualPlan & { order?: any; s?: RecoverySettings }> {
   await initDb()
   const s = await getRecovery()
   const r = await db.execute({ sql: `SELECT ${ORDER_FIELDS}, o.status FROM orders o WHERE o.id = ?`, args: [orderId] })
@@ -140,24 +151,27 @@ export async function manualPlan(orderId: string, origin: string): Promise<Manua
   if (cfg?.mode === 'off') return none('A recuperação está desligada nesta oferta.', o.email)
   const sent = String(o.sent || '').split(',').filter(Boolean).map(Number).filter((n) => n <= 3)
   const last = sent.length ? Math.max(...sent) : 0
-  const step = last + 1
+  // Sem passo pedido: o proximo. Com passo pedido: um ja enviado (reenvio) ou o proximo.
+  const step = wanted && sent.includes(wanted) ? wanted : last + 1
+  if (wanted && wanted !== step) return none('Este lembrete ainda não pode ser enviado.', o.email)
   if (step > 3 || (step === 3 && !cfg?.discountUrl)) return none(step > 3 ? 'Os 3 lembretes já foram enviados.' : 'Os 2 lembretes já foram enviados. Cadastre o link de desconto da oferta para liberar o 3º.', o.email)
   const plan = reminderFor(o, step, s, offer, origin)
   if (!plan) return none('Sem link para pagar: a plataforma não mandou o link do Pix/boleto e a oferta não tem checkout cadastrado.', o.email)
   const other = await supersededBy(o)
   const reason = other === 'paid' ? 'Atenção: este e-mail já tem uma compra paga depois deste pedido.' : other ? 'Atenção: este cliente tem um pedido pendente mais novo.' : ''
   const l = detectLang({ country: o.customer_country, currency: o.currency, raw: o.raw }, cfg?.lang)
-  return { step, to: o.email, subject: plan.mail.subject, link: plan.link, reason, lang: l.lang, langWhy: l.why, order: o, s }
+  return { step, resend: sent.includes(step), to: o.email, subject: plan.mail.subject, link: plan.link, reason, lang: l.lang, langWhy: l.why, order: o, s }
 }
 
-export async function sendManual(orderId: string, origin: string, expectedStep: number) {
-  const plan = await manualPlan(orderId, origin)
+export async function sendManual(orderId: string, origin: string, expectedStep: number, again = false) {
+  const plan = await manualPlan(orderId, origin, again ? expectedStep : undefined)
   if (!plan.step || !plan.order || !plan.s) throw new Error(plan.reason)
   // A tela confirmou um passo: se outro envio passou na frente, nao manda o seguinte sem perguntar de novo.
   if (plan.step !== expectedStep) throw new Error('Este lembrete acabou de ser enviado. Atualize a página.')
   const offer = offerOfProduct(await listOffers(plan.order.dashboard_id), plan.order.product)
   const r = reminderFor(plan.order, plan.step, plan.s, offer, origin)!
-  if (!(await sendOnce(plan.order, plan.step, plan.s, r.mail, r.unsubscribe))) throw new Error('Este lembrete já foi enviado.')
+  if (plan.resend) await resend(plan.order, plan.step, plan.s, r.mail, r.unsubscribe)
+  else if (!(await sendOnce(plan.order, plan.step, plan.s, r.mail, r.unsubscribe))) throw new Error('Este lembrete já foi enviado.')
   return { step: plan.step, to: plan.to }
 }
 

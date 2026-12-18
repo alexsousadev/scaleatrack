@@ -6,7 +6,7 @@ import { Modal } from '../../components/ui'
 
 const STEP_LABEL: Record<number, string> = { 1: '1º lembrete', 2: '2º lembrete', 3: '3º com desconto' }
 
-type Plan = { step: number | null; to: string; subject: string; link: string; reason: string; lang?: string; langWhy?: string }
+type Plan = { step: number | null; resend?: boolean; to: string; subject: string; link: string; reason: string; lang?: string; langWhy?: string }
 
 export const parseSent = (v?: string | null) =>
   String(v || '').split(',').filter(Boolean).map((x) => { const [step, at] = x.split('|'); return { step: Number(step), at } }).sort((a, b) => a.step - b.step)
@@ -29,9 +29,9 @@ export function RecoveryPanel({ row, onSent }: { row: any; onSent: (sent: string
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
 
-  async function open() {
+  async function open(step?: number) {
     setBusy(true); setError(''); setDone('')
-    const j = await fetch(`/api/recovery/send?orderId=${encodeURIComponent(row.id)}`).then((r) => r.json()).catch(() => null)
+    const j = await fetch(`/api/recovery/send?orderId=${encodeURIComponent(row.id)}${step ? `&step=${step}` : ''}`).then((r) => r.json()).catch(() => null)
     setBusy(false)
     if (!j) { setError('Não foi possível consultar. Tente de novo.'); return }
     if (!j.step) { setError(j.reason || 'Nada para enviar.'); return }
@@ -41,12 +41,13 @@ export function RecoveryPanel({ row, onSent }: { row: any; onSent: (sent: string
   async function send() {
     if (!plan?.step) return
     setBusy(true)
-    const res = await fetch('/api/recovery/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: row.id, step: plan.step }) }).catch(() => null)
+    const res = await fetch('/api/recovery/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: row.id, step: plan.step, again: !!plan.resend }) }).catch(() => null)
     const j = await res?.json().catch(() => null)
     setBusy(false)
     if (!res?.ok) { setError(j?.error || 'O e-mail não saiu. Tente de novo.'); setPlan(null); return }
-    setDone(`${STEP_LABEL[plan.step]} enviado para ${plan.to}.`)
-    onSent([row.recovery_sent, `${plan.step}|${new Date().toISOString()}`].filter(Boolean).join(','))
+    setDone(`${STEP_LABEL[plan.step]} ${plan.resend ? 'reenviado' : 'enviado'} para ${plan.to}.`)
+    // Reenvio troca a data do passo; envio novo acrescenta.
+    onSent([...sent.filter((x) => x.step !== plan.step).map((x) => `${x.step}|${x.at}`), `${plan.step}|${new Date().toISOString()}`].join(','))
     setPlan(null)
   }
 
@@ -57,17 +58,22 @@ export function RecoveryPanel({ row, onSent }: { row: any; onSent: (sent: string
         <div className="mr-auto">
           <div className="font-medium">Recuperação por e-mail</div>
           {sent.length
-            ? <ul className="mt-1 space-y-0.5 text-muted">{sent.map((x) => <li key={x.step}><Icon name="check" className="inline h-3.5 w-3.5 text-good" /> {STEP_LABEL[x.step] ?? `Passo ${x.step}`} · {fmt(x.at)}</li>)}</ul>
+            ? <ul className="mt-1 space-y-0.5 text-muted">{sent.map((x) => (
+                <li key={x.step} className="flex flex-wrap items-center gap-x-2">
+                  <span><Icon name="check" className="inline h-3.5 w-3.5 text-good" /> {STEP_LABEL[x.step] ?? `Passo ${x.step}`} · {fmt(x.at)}</span>
+                  {pending && <button type="button" onClick={() => open(x.step)} disabled={busy} className="text-xs text-brand hover:underline disabled:opacity-50">Reenviar</button>}
+                </li>
+              ))}</ul>
             : <p className="text-muted">Nenhum e-mail enviado ainda.</p>}
         </div>
-        {pending && <button type="button" onClick={open} disabled={busy} className="btn">{busy && !plan ? 'Consultando...' : <><Icon name="bell" /> Enviar lembrete agora</>}</button>}
+        {pending && <button type="button" onClick={() => open()} disabled={busy} className="btn">{busy && !plan ? 'Consultando...' : <><Icon name="bell" /> Enviar próximo lembrete</>}</button>}
       </div>
       {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
       {done && <p role="status" className="mt-2 text-good">{done}</p>}
 
       {plan && (
-        <Modal title={`Enviar ${STEP_LABEL[plan.step!]}?`} description="O e-mail sai na hora, sem esperar o horário programado." onClose={() => setPlan(null)}
-          footer={<><button type="button" onClick={() => setPlan(null)} className="btn">Cancelar</button><button type="button" onClick={send} disabled={busy} className="btn btn-primary">{busy ? 'Enviando...' : 'Enviar agora'}</button></>}>
+        <Modal title={`${plan.resend ? 'Reenviar' : 'Enviar'} ${STEP_LABEL[plan.step!]}?`} description={plan.resend ? 'Este lembrete já foi enviado antes. Ele sai de novo agora, com o texto atual.' : 'O e-mail sai na hora, sem esperar o horário programado.'} onClose={() => setPlan(null)}
+          footer={<><button type="button" onClick={() => setPlan(null)} className="btn">Cancelar</button><button type="button" onClick={send} disabled={busy} className="btn btn-primary">{busy ? 'Enviando...' : plan.resend ? 'Reenviar agora' : 'Enviar agora'}</button></>}>
           <dl className="space-y-2 text-sm">
             <div><dt className="text-muted">Para</dt><dd className="break-all">{plan.to}</dd></div>
             {plan.lang && <div><dt className="text-muted">Idioma</dt><dd>{plan.lang === 'es' ? 'Espanhol' : 'Português'}{plan.langWhy ? ` (${plan.langWhy})` : ''}</dd></div>}
