@@ -1,8 +1,13 @@
 /* Regras puras de uma campanha montada no painel: valem na tela, no servidor e nos testes. */
 
+/** Um cartao do carrossel: imagem ou video, com titulo proprio opcional. */
+export type LaunchCard = { id: string; kind: 'image' | 'video'; hash?: string; videoId?: string; thumb?: string; headline?: string }
+
 export type LaunchAd = {
-  id: string; name: string; kind: 'image' | 'video'
+  id: string; name: string; kind: 'image' | 'video' | 'carousel'
   hash?: string; videoId?: string
+  /** So no carrossel: de 2 a 10 cartoes, na ordem em que aparecem. */
+  cards?: LaunchCard[]
   /** Miniatura em data URL, so para a tela. */
   thumb?: string
   /** Vazio = usa o texto geral. */
@@ -78,14 +83,25 @@ export function normalizeLaunch(raw: any): LaunchConfig {
     if (k === 'regional') base.regional = { categories: Array.isArray(v.categories) ? v.categories.map(String) : [], identities: v.identities && typeof v.identities === 'object' ? v.identities : {} }
     else if (Array.isArray(base[k]) ? Array.isArray(v) : typeof v === typeof base[k]) base[k] = v
   }
+  const thumbOf = (t: unknown) => (typeof t === 'string' && t.startsWith('data:image/') && t.length < 60000 ? t : undefined)
+  const media = (a: any) => ({
+    id: String(a.id), kind: a.kind === 'video' ? 'video' as const : 'image' as const,
+    hash: a.hash ? String(a.hash) : undefined, videoId: a.videoId ? String(a.videoId) : undefined, thumb: thumbOf(a.thumb),
+    headline: a.headline ? String(a.headline) : undefined,
+  })
   base.ads = base.ads.slice(0, 50).filter((a: any) => a && typeof a === 'object').map((a: any) => ({
-    id: String(a.id), name: String(a.name || '').slice(0, 100), kind: a.kind === 'video' ? 'video' : 'image',
-    hash: a.hash ? String(a.hash) : undefined, videoId: a.videoId ? String(a.videoId) : undefined,
-    thumb: typeof a.thumb === 'string' && a.thumb.startsWith('data:image/') && a.thumb.length < 60000 ? a.thumb : undefined,
-    message: a.message ? String(a.message) : undefined, headline: a.headline ? String(a.headline) : undefined,
+    ...media(a), name: String(a.name || '').slice(0, 100),
+    ...(a.kind === 'carousel' ? { kind: 'carousel', cards: (Array.isArray(a.cards) ? a.cards : []).slice(0, 10).filter((x: any) => x && typeof x === 'object').map(media) } : {}),
+    message: a.message ? String(a.message) : undefined,
   }))
   return base
 }
+
+const uploaded = (m: { kind: string; hash?: string; videoId?: string }) => (m.kind === 'video' ? !!m.videoId : !!m.hash)
+
+/** Videos que precisam de capa da Meta antes de virar anuncio: o proprio anuncio ou cartoes do carrossel. */
+export const videosOf = (ad: LaunchAd): { id: string; videoId: string }[] =>
+  ad.kind === 'carousel' ? ad.cards!.filter((x) => x.kind === 'video').map((x) => ({ id: x.id, videoId: x.videoId! })) : ad.kind === 'video' ? [{ id: ad.id, videoId: ad.videoId! }] : []
 
 const isUrl = (v: string) => { try { return new URL(v).protocol === 'https:' } catch { return false } }
 
@@ -114,7 +130,8 @@ export function launchIssues(c: LaunchConfig, minBudget = 0): { step: StepId; te
   step = 'anuncios'
   need(c.ads.length, 'Adicione pelo menos uma imagem ou vídeo.')
   need(c.ads.every((a) => a.name.trim()), 'Todo anúncio precisa de um nome.')
-  need(c.ads.every((a) => (a.kind === 'video' ? a.videoId : a.hash)), 'Há arquivo que não terminou de subir. Remova e adicione de novo.')
+  need(c.ads.every((a) => a.kind !== 'carousel' || (a.cards!.length >= 2 && a.cards!.length <= 10)), 'Todo carrossel precisa de 2 a 10 cartões.')
+  need(c.ads.every((a) => (a.kind === 'carousel' ? a.cards! : [a]).every(uploaded)), 'Há arquivo que não terminou de subir. Remova e adicione de novo.')
   need(new Set(c.ads.map((a) => a.name.trim())).size === c.ads.length, 'Há dois anúncios com o mesmo nome.')
   need(c.ads.length ? c.ads.every((a) => (a.message || c.message).trim()) : c.message.trim(), 'Escreva o texto principal.')
   return out
@@ -152,10 +169,12 @@ export type Plan = { key: string; name: string; adsets: { key: string; name: str
 /** Arvore do que sera criado. A chave identifica cada item ao continuar um envio interrompido. */
 export function launchPlan(c: LaunchConfig): Plan {
   const name = c.name.trim()
+  // ABO e para testar criativo: cada um no proprio conjunto, com o proprio orcamento.
+  const structure = c.budgetLevel === 'adset' && c.structure === 'single' ? 'adsets' : c.structure
   const full = (a: LaunchAd) => `${name}-${a.name.trim()}`
   const leaf = (a: LaunchAd) => ({ key: `ad:${a.id}`, name: full(a), ad: a })
-  if (c.structure === 'campaigns') return c.ads.map((a) => ({ key: `c:${a.id}`, name: full(a), adsets: [{ key: `s:${a.id}`, name: full(a), ads: [leaf(a)] }] }))
-  if (c.structure === 'adsets') return [{ key: 'c', name, adsets: c.ads.map((a) => ({ key: `s:${a.id}`, name: full(a), ads: [leaf(a)] })) }]
+  if (structure === 'campaigns') return c.ads.map((a) => ({ key: `c:${a.id}`, name: full(a), adsets: [{ key: `s:${a.id}`, name: full(a), ads: [leaf(a)] }] }))
+  if (structure === 'adsets') return [{ key: 'c', name, adsets: c.ads.map((a) => ({ key: `s:${a.id}`, name: full(a), ads: [leaf(a)] })) }]
   return [{ key: 'c', name, adsets: [{ key: 's', name, ads: c.ads.map(leaf) }] }]
 }
 
@@ -206,7 +225,8 @@ export const adsetBody = (c: LaunchConfig, name: string, campaignId: string, sta
   ...(c.regional && Object.keys(c.regional.identities).length ? { regional_regulation_identities: c.regional.identities } : {}),
 })
 
-export function creativeBody(c: LaunchConfig, ad: LaunchAd, videoThumb?: string) {
+/** `covers`: capa de cada video, pelo id do anuncio ou do cartao. */
+export function creativeBody(c: LaunchConfig, ad: LaunchAd, covers: Record<string, string> = {}) {
   const message = (ad.message || c.message).trim()
   const headline = (ad.headline || c.headline).trim()
   const description = c.description.trim()
@@ -216,8 +236,18 @@ export function creativeBody(c: LaunchConfig, ad: LaunchAd, videoThumb?: string)
     object_story_spec: {
       page_id: c.pageId,
       ...(c.instagramId ? { instagram_user_id: c.instagramId } : {}),
-      ...(ad.kind === 'video'
-        ? { video_data: { video_id: ad.videoId, image_url: videoThumb, message, ...(headline ? { title: headline } : {}), ...(description ? { link_description: description } : {}), call_to_action } }
+      ...(ad.kind === 'carousel'
+        ? { link_data: {
+            link: c.link, message, ...(caption ? { caption } : {}), multi_share_optimized: false, multi_share_end_card: false,
+            child_attachments: ad.cards!.map((card) => ({
+              link: c.link, ...((card.headline || headline) ? { name: (card.headline || headline).trim() } : {}), ...(description ? { description } : {}),
+              ...(card.kind === 'video' ? { video_id: card.videoId, picture: covers[card.id] } : { image_hash: card.hash }),
+              call_to_action: { type: c.cta, value: { link: c.link } },
+            })),
+            call_to_action,
+          } }
+        : ad.kind === 'video'
+        ? { video_data: { video_id: ad.videoId, image_url: covers[ad.id], message, ...(headline ? { title: headline } : {}), ...(description ? { link_description: description } : {}), call_to_action } }
         : { link_data: { link: c.link, image_hash: ad.hash, message, ...(headline ? { name: headline } : {}), ...(description ? { description } : {}), ...(caption ? { caption } : {}), call_to_action } }),
     },
     ...(c.urlTags ? { url_tags: c.urlTags } : {}),
@@ -226,6 +256,18 @@ export function creativeBody(c: LaunchConfig, ad: LaunchAd, videoThumb?: string)
     },
     contextual_multi_ads: { enroll_status: c.multiAdvertiser ? 'OPT_IN' : 'OPT_OUT' },
   }
+}
+
+/** Horarios de virada de dia mais usados: hoje 23:59 e amanha de 00:00 a 04:59. Ja passados ficam de fora. */
+export function startChoices(now = new Date()): [value: string, label: string][] {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const day = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  // Depois da meia-noite, "amanha" ja e hoje: as opcoes seguem sendo a proxima madrugada.
+  const base = new Date(now); if (now.getHours() < 5) base.setDate(base.getDate() - 1)
+  const next = new Date(base); next.setDate(next.getDate() + 1)
+  const out: [string, string][] = [[`${day(base)}T23:59`, `${now.getHours() < 5 ? 'Ontem' : 'Hoje'} 23:59`]]
+  for (let h = 0; h <= 4; h++) for (const m of [0, 59]) out.push([`${day(next)}T${pad(h)}:${pad(m)}`, `${now.getHours() < 5 ? 'Hoje' : 'Amanhã'} ${pad(h)}:${pad(m)}`])
+  return out.filter(([v]) => new Date(v).getTime() > now.getTime())
 }
 
 /** "2026-12-17T00:05" no fuso da operacao -> ISO com deslocamento. */

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { CTAS, EVENTS, EXTRAS, PLACEMENTS, PRESETS, STEPS, dailyTotal, launchIssues, launchPlan, withPreset, type LaunchAd, type LaunchConfig, type StepId } from '@/lib/launch'
+import { CTAS, EVENTS, EXTRAS, PLACEMENTS, PRESETS, STEPS, dailyTotal, startChoices, launchIssues, launchPlan, withPreset, type LaunchAd, type LaunchCard, type LaunchConfig, type StepId } from '@/lib/launch'
 import Icon from '../../components/icons'
 import { Field, Modal, Switch, money, usePanel } from '../../components/ui'
 import { COUNTRIES, Choice, Group, LATAM, LOCALES, TagPicker, Toggle, Tree } from './fields'
@@ -35,6 +35,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   const [uploads, setUploads] = useState<Upload[]>([])
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState<Notice | null>(opened.launch?.result.error ? { tone: 'bad', text: opened.launch.result.error } : null)
+  const [copied, setCopied] = useState('')
   const [dialog, setDialog] = useState<'publish' | 'template' | 'pixel' | null>(null)
   const [base, setBase] = useState('')
   const [step, setStep] = useState<StepId>(opened.launch && opened.launch.status !== 'draft' ? 'revisao' : 'destino')
@@ -117,6 +118,36 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
     }
   }
 
+  /** Varios arquivos viram um anuncio so, em carrossel. */
+  async function addCarousel(files: File[]) {
+    if (files.length < 2 || files.length > 10) { setNotice({ tone: 'bad', text: 'O carrossel precisa de 2 a 10 arquivos, escolhidos de uma vez.' }); return }
+    const accountId = c.accountId
+    const up: Upload = { id: uid(), name: `Carrossel com ${files.length} arquivos`, progress: 0 }
+    setUploads((u) => [...u, up])
+    const patch = (p: Partial<Upload>) => setUploads((u) => u.map((x) => (x.id === up.id ? { ...x, ...p } : x)))
+    try {
+      const cards: LaunchCard[] = []
+      for (const [i, file] of files.entries()) {
+        const media = await uploadMedia(file, { dashboardId, accountId }, (r) => patch({ progress: (i + r) / files.length }))
+        cards.push({ id: uid(), ...media, kind: media.kind as LaunchCard['kind'] })
+        patch({ progress: (i + 1) / files.length })
+      }
+      if (account.current !== accountId) return
+      setUploads((u) => u.filter((x) => x.id !== up.id))
+      setDirty(true)
+      setC((old) => {
+        let n = old.ads.length + 1
+        while (old.ads.some((a) => a.name === `CT${n}`)) n++
+        return { ...old, ads: [...old.ads, { id: up.id, name: `CT${n}`, kind: 'carousel', thumb: cards[0].thumb, cards }] }
+      })
+      setShown(up.id)
+    } catch (e: any) {
+      patch({ error: e.message })
+    }
+  }
+  const editCard = (adId: string, cardId: string, patch: Partial<LaunchCard>) =>
+    editAd(adId, { cards: c.ads.find((a) => a.id === adId)?.cards?.map((x) => (x.id === cardId ? { ...x, ...patch } : x)) })
+
   async function save() {
     const j = await call('/api/launch', { dashboardId, id, config: c })
     setId(j.id)
@@ -157,6 +188,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
     }
   }
 
+  const starts = startChoices()
   const issues = launchIssues(c, options?.minBudget ?? 0)
   const problems = issues.map((i) => i.text)
   const at = STEPS.findIndex((s) => s.id === step)
@@ -291,6 +323,13 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                         </select>
                         <button type="button" disabled={!options} onClick={() => setDialog('pixel')} className="btn"><Icon name="plus" /> Criar</button>
                       </div>
+                      {/^\d+$/.test(c.pixelId) && (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                          <span>ID <span className="font-mono text-fg">{c.pixelId}</span></span>
+                          <button type="button" onClick={() => { void navigator.clipboard.writeText(c.pixelId); setCopied('pixel'); setTimeout(() => setCopied(''), 1400) }} className="inline-flex items-center gap-1 hover:text-fg"><Icon name={copied === 'pixel' ? 'check' : 'copy'} className="h-3.5 w-3.5" />{copied === 'pixel' ? 'Copiado' : 'Copiar ID'}</button>
+                          <a href={`https://business.facebook.com/events_manager2/list/dataset/${c.pixelId}/settings`} target="_blank" rel="noreferrer" className="underline hover:text-fg">Gerar token da API de Conversões</a>
+                        </div>
+                      )}
                     </div>
                     <Field label="Otimizar para">
                       <select value={c.event} onChange={(e) => set({ event: e.target.value })} className="field w-full">
@@ -315,7 +354,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                     const on = c.structure === v
                     return (
                       <label key={v} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-colors focus-within:border-brand sm:flex-col sm:text-center ${on ? 'border-brand bg-brand/10' : 'border-line hover:border-muted'}`}>
-                        <input type="radio" name="structure" className="sr-only" checked={on} onChange={() => set({ structure: v })} />
+                        <input type="radio" name="structure" className="sr-only" checked={on} onChange={() => set({ structure: v, ...(v === 'single' ? { budgetLevel: 'campaign' as const } : {}) })} />
                         <Tree shape={v} active={on} />
                         <span><span className="block text-sm font-medium">{title}</span><span className="mt-0.5 block text-xs text-muted">{text}</span></span>
                       </label>
@@ -323,7 +362,8 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                   })}
                 </div>
                 <Group title="Orçamento">
-                  <Choice label="Onde fica" value={c.budgetLevel} onChange={(budgetLevel) => set({ budgetLevel })} options={[['campaign', 'Na campanha (CBO)'], ['adset', 'No conjunto (ABO)']]} />
+                  <Choice label="Onde fica" value={c.budgetLevel} onChange={(budgetLevel) => set({ budgetLevel, ...(budgetLevel === 'adset' && c.structure === 'single' ? { structure: 'adsets' as const } : {}) })} options={[['campaign', 'Na campanha (CBO)'], ['adset', 'No conjunto (ABO)']]} />
+                  {c.budgetLevel === 'adset' && <p className="text-xs text-muted">ABO: cada criativo vai para o próprio conjunto, com o orçamento abaixo em cada um.</p>}
                   <div className="flex flex-wrap items-end gap-3">
                     <Money key={`b${c.accountId}${base}${quick}`} label={`Por dia, em cada ${c.budgetLevel === 'campaign' ? 'campanha' : 'conjunto'} (${currency})`} cents={c.budgetCents} onChange={(budgetCents) => set({ budgetCents })} />
                     <div className="flex flex-wrap gap-1.5">
@@ -334,8 +374,12 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                   <Choice label="Estratégia de lance" value={c.bid} onChange={(bid) => set({ bid })} options={[['volume', 'Maior volume'], ['cap', 'Custo máximo']]} />
                   {c.bid === 'cap' && <Money key={`c${c.accountId}${base}`} label={`Custo máximo por resultado (${currency})`} hint="A Meta tenta manter a média abaixo deste valor. Baixo demais, a campanha não entrega." cents={c.costCapCents} onChange={(costCapCents) => set({ costCapCents })} />}
                 </Group>
-                <Field label="Início (opcional)" hint="Em branco, começa quando a campanha for ativada.">
-                  <input type="datetime-local" value={c.startAt} onChange={(e) => set({ startAt: e.target.value })} className="field w-full sm:w-64" />
+                <Field label="Início" hint="Horário da operação. Sem horário, começa quando a campanha for ativada.">
+                  <select value={c.startAt} onChange={(e) => set({ startAt: e.target.value })} className="field w-full sm:w-64">
+                    <option value="">Assim que ativar</option>
+                    {c.startAt && !starts.some(([v]) => v === c.startAt) && <option value={c.startAt}>{new Date(c.startAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</option>}
+                    {starts.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                  </select>
                 </Field>
               </>
             )}
@@ -385,8 +429,11 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
             {step === 'anuncios' && (
               <>
                 <Title text="Criativos e texto" />
-                <Group title="Arquivos" hint="Cada arquivo vira um anúncio. Ele sobe na hora para a biblioteca de mídia da conta, sem criar anúncio.">
-                  <Drop disabled={!options || locked} onFiles={addFiles} />
+                <Group title="Arquivos" hint="Cada arquivo vira um anúncio. No carrossel, os arquivos escolhidos juntos viram um anúncio só. Tudo sobe na hora para a biblioteca de mídia da conta, sem criar anúncio.">
+                  <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+                    <Drop disabled={!options || locked} onFiles={addFiles} />
+                    <Drop disabled={!options || locked} onFiles={addCarousel} title="Novo carrossel" text="De 2 a 10 arquivos, na ordem dos cartões" />
+                  </div>
                   {uploads.length > 0 && (
                     <ul className="space-y-2">
                       {uploads.map((u) => (
@@ -408,6 +455,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                                 {a.thumb ? <img src={a.thumb} alt="" className="h-full w-full object-cover" /> : <span className="grid h-full place-items-center"><Icon name={a.kind === 'video' ? 'play' : 'creatives'} className="h-7 w-7" /></span>}
                               </button>
                               {a.kind === 'video' && <span className="tag pointer-events-none absolute bottom-1.5 left-1.5 bg-black/70 text-white"><Icon name="play" className="h-3 w-3" /> Vídeo</span>}
+                              {a.kind === 'carousel' && <span className="tag pointer-events-none absolute bottom-1.5 left-1.5 bg-black/70 text-white">Carrossel · {a.cards?.length}</span>}
                               <button type="button" onClick={() => set({ ads: c.ads.filter((x) => x.id !== a.id) })} aria-label={`Remover ${a.name}`} className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-md bg-black/70 text-white hover:text-bad"><Icon name="close" /></button>
                             </div>
                             <input aria-label="Nome do anúncio" value={a.name} maxLength={100} onFocus={() => setShown(a.id)} onChange={(e) => editAd(a.id, { name: e.target.value })} className="field w-full rounded-none border-0 bg-transparent" />
@@ -425,6 +473,19 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                     <Field label="Descrição (opcional)"><input value={c.description} onChange={(e) => set({ description: e.target.value })} className="field w-full" /></Field>
                     <Field label="Link de exibição (opcional)"><input value={c.displayLink} onChange={(e) => set({ displayLink: e.target.value })} placeholder="seusite.com" className="field w-full" /></Field>
                   </div>
+                  {current?.kind === 'carousel' && (
+                    <div className="space-y-2">
+                      <p className="text-sm font-medium">Cartões de {current.name}</p>
+                      <ul className="space-y-2">
+                        {current.cards!.map((card, i) => (
+                          <li key={card.id} className="flex items-center gap-3">
+                            <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-md bg-panel-2 text-muted">{card.thumb ? <img src={card.thumb} alt="" className="h-full w-full object-cover" /> : <Icon name={card.kind === 'video' ? 'play' : 'creatives'} />}</span>
+                            <input aria-label={`Título do cartão ${i + 1}`} value={card.headline ?? ''} onChange={(e) => editCard(current.id, card.id, { headline: e.target.value })} placeholder={`Cartão ${i + 1}: vazio usa o título geral`} className="field min-w-0 flex-1" />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   {current && c.ads.length > 1 && (
                     <details key={current.id} open={!!(current.message || current.headline)}>
                       <summary className="cursor-pointer text-sm text-muted hover:text-fg">Usar outro texto só em {current.name}</summary>
@@ -503,6 +564,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => setDialog('publish')} disabled={!canSend} className="btn btn-primary"><Icon name="launch" /> {busy === 'send' ? 'Enviando...' : 'Publicar na Meta'}</button>
+                    <button type="button" onClick={() => run('send', () => send(false, false))} disabled={!canSend} className="btn" title="Cria campanha, conjuntos e anúncios pausados. Não gasta nada.">{busy === 'send' ? 'Criando...' : 'Criar na Meta como rascunho (pausada)'}</button>
                     <button type="button" onClick={() => run('check', () => send(false, true))} disabled={!canSend} className="btn">{busy === 'check' ? 'Conferindo...' : 'Conferir sem criar'}</button>
                     <button type="button" onClick={() => setDialog('template')} disabled={!!busy} className="btn">Salvar como modelo</button>
                   </div>
@@ -537,7 +599,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                        setOptions((o) => o && { ...o, pixels: [{ id: p.id, name: p.name }, ...o.pixels] })
                        set({ pixelId: p.id })
                        setDialog(null)
-                       setNotice(p.warning ? { tone: 'bad', text: p.warning } : { tone: 'good', text: `Pixel "${p.name}" criado e escolhido nesta campanha.`, help: 'Falta colocar na página: em Ofertas, cadastre o ID dele com o token da API de Conversões. O token é gerado no Gerenciador de Eventos da Meta.' })
+                       setNotice(p.warning ? { tone: 'bad', text: p.warning } : { tone: 'good', text: `Pixel "${p.name}" criado e escolhido nesta campanha. ID: ${p.id}`, help: 'O ID aparece embaixo do campo Pixel, com botão de copiar. O token da API de Conversões só sai pelo Gerenciador de Eventos: use o link "Gerar token" ali e cadastre ID e token em Ofertas.' })
                      }} />
       )}
       {dialog === 'template' && <TemplateDialog onClose={() => setDialog(null)} onSave={async (name) => { await call('/api/launch', { dashboardId, template: true, name, config: c }); await reload(); setDialog(null); setNotice({ tone: 'good', text: `Modelo "${name}" salvo. Ele aparece no começo desta tela.` }) }} />}
@@ -587,15 +649,15 @@ function PixelDialog({ business, account, suggestion, onClose, onCreate }: { bus
   )
 }
 
-function Drop({ disabled, onFiles }: { disabled: boolean; onFiles: (files: File[]) => void }) {
+function Drop({ disabled, onFiles, title = 'Arraste imagens e vídeos ou clique para escolher', text = 'JPG, PNG, MP4 ou MOV' }: { disabled: boolean; onFiles: (files: File[]) => void; title?: string; text?: string }) {
   const [over, setOver] = useState(false)
   return (
     <label onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
            onDrop={(e) => { e.preventDefault(); setOver(false); if (!disabled) onFiles([...e.dataTransfer.files]) }}
            className={`flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-4 py-5 text-center text-sm transition-colors focus-within:border-brand ${over ? 'border-brand bg-brand/10' : 'border-line bg-ink hover:border-muted'} ${disabled ? 'pointer-events-none opacity-50' : ''}`}>
       <Icon name="launch" className="h-5 w-5 text-brand" />
-      <span className="font-medium">Arraste imagens e vídeos ou clique para escolher</span>
-      <span className="text-muted">JPG, PNG, MP4 ou MOV</span>
+      <span className="font-medium">{title}</span>
+      <span className="text-muted">{text}</span>
       <input type="file" multiple accept="image/*,video/*" disabled={disabled} className="sr-only" onChange={(e) => { onFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
     </label>
   )

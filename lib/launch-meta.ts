@@ -1,6 +1,6 @@
 import { db, initDb } from './db'
 import {
-  adsetBody, campaignBody, creativeBody, launchFromAdset, launchPlan, launchProblems, normalizeLaunch, startTimeOf, EXTRAS,
+  adsetBody, campaignBody, creativeBody, launchFromAdset, launchPlan, launchProblems, normalizeLaunch, startTimeOf, videosOf, EXTRAS,
   type LaunchConfig,
 } from './launch'
 import { GRAPH, graph, graphAll } from './meta'
@@ -117,7 +117,7 @@ export async function createPixel(dashboardId: string, accountId: string, rawNam
       warning = `O pixel foi criado na BM ${info.business.name}, mas não foi liberado para esta conta: ${e.message} Libere em Configurações do negócio > Fontes de dados.`
     })
   }
-  return { id, name, warning }
+  return { id, name, warning, eventsManager: `https://business.facebook.com/events_manager2/list/dataset/${id}/settings${business ? `?business_id=${business}` : ''}` }
 }
 
 /* ---------------- arquivos ---------------- */
@@ -162,12 +162,12 @@ const VALIDATE = { execution_options: ['validate_only'] }
 
 /** Confere tudo na Meta sem criar nada. Devolve false se algum video ainda esta processando. */
 async function preflight(c: LaunchConfig, accountId: string, token: string, startTime: string | undefined, warnings: string[]) {
-  const videos = c.ads.filter((a) => a.kind === 'video')
-  const covers = new Map<string, string>()
+  const videos = c.ads.flatMap(videosOf)
+  const covers: Record<string, string> = {}
   for (const v of videos) {
     const cover = await videoCover(v.videoId!, token)
     if (!cover) return null
-    covers.set(v.id, cover)
+    covers[v.id] = cover
   }
   const act = `act_${accountId}`
   await post(`${act}/campaigns`, token, { ...campaignBody(c, c.name.trim()), ...VALIDATE })
@@ -181,7 +181,7 @@ async function preflight(c: LaunchConfig, accountId: string, token: string, star
   if (adset) {
     const check = async (ad: LaunchConfig['ads'][number]) => {
       try {
-        await post(`${act}/ads`, token, { name: ad.name, adset_id: adset, status: 'PAUSED', creative: creativeBody(c, ad, covers.get(ad.id)), ...VALIDATE })
+        await post(`${act}/ads`, token, { name: ad.name, adset_id: adset, status: 'PAUSED', creative: creativeBody(c, ad, covers), ...VALIDATE })
       } catch (e: any) {
         if (e instanceof LaunchError && !e.help) throw new LaunchError(`Anúncio ${ad.name}: ${e.message}`)
         throw e
@@ -230,7 +230,7 @@ export async function publishLaunch(dashboardId: string, id: string, activate: b
   const until = Date.now() + 25000
 
   try {
-    let covers = new Map<string, string>()
+    let covers: Record<string, string> = {}
     if (fresh) {
       result.warnings = []
       const checked = await preflight(c, account.id, token, startTime, result.warnings)
@@ -263,8 +263,8 @@ export async function publishLaunch(dashboardId: string, id: string, activate: b
           if (result.ids[key]) continue
           if (Date.now() > until) { await save('partial'); return { done: false, result } }
           await once(key, `${act}/ads`, async () => {
-            const cover = ad.kind === 'video' ? covers.get(ad.id) ?? (await videoCover(ad.videoId!, token)) ?? undefined : undefined
-            return { name, adset_id: adsetId, status: 'ACTIVE', creative: creativeBody(c, ad, cover) }
+            for (const v of videosOf(ad)) if (!covers[v.id]) { const cover = await videoCover(v.videoId, token); if (cover) covers[v.id] = cover }
+            return { name, adset_id: adsetId, status: 'ACTIVE', creative: creativeBody(c, ad, covers) }
           })
         }
       }

@@ -20,14 +20,28 @@ const abo = { ...c, budgetLevel: 'adset' }
 assert.ok(!L.campaignBody(abo, 'X').daily_budget); assert.equal(L.campaignBody(abo, 'X').is_adset_budget_sharing_enabled, false); assert.ok(L.adsetBody(abo, 'X', '1').daily_budget)
 assert.equal(L.campaignBody(c, 'X').status, 'PAUSED')
 // Extras desligados por padrao, so os do tipo do arquivo
-const spec = (a, x = c) => L.creativeBody(x, a, 'u').degrees_of_freedom_spec.creative_features_spec
+const spec = (a, x = c) => L.creativeBody(x, a, { b: 'u' }).degrees_of_freedom_spec.creative_features_spec
 assert.ok(Object.values(spec(ads[0])).every((v) => v.enroll_status === 'OPT_OUT')); assert.ok(!spec(ads[0]).video_uncrop); assert.ok(!spec(ads[1]).image_uncrop)
 assert.equal(spec(ads[0], { ...c, extras: ['enhance_cta'] }).enhance_cta.enroll_status, 'OPT_IN')
-assert.equal(L.creativeBody(c, ads[1], 'u').object_story_spec.video_data.message, 'proprio')
+assert.equal(L.creativeBody(c, ads[1], { b: 'u' }).object_story_spec.video_data.message, 'proprio')
 // Idade: sugestao com Advantage+, limite sem
 assert.equal(L.targetingOf({ ...c, ageMin: 30 }).age_min, 18); assert.equal(L.targetingOf({ ...c, ageMin: 30, advantage: false }).age_min, 30)
 assert.equal(L.startTimeOf('2026-12-17T00:05', -3), '2026-12-17T00:05:00-03:00')
 assert.equal(L.normalizeLaunch({ ads: 'x', budgetCents: '5' }).budgetCents, 2000)
+// ABO sempre separa: um conjunto por criativo
+assert.deepEqual(L.launchPlan({ ...c, budgetLevel: 'adset' }).map((p) => p.adsets.length), [2])
+// Carrossel: cartoes viram child_attachments, video com capa
+const car = { id: 'k', name: 'CT3', kind: 'carousel', cards: [{ id: 'k1', kind: 'image', hash: 'h1' }, { id: 'k2', kind: 'video', videoId: '7', headline: 'dois' }] }
+const ld = L.creativeBody(c, car, { k2: 'capa' }).object_story_spec.link_data
+assert.equal(ld.child_attachments.length, 2); assert.equal(ld.child_attachments[1].picture, 'capa'); assert.equal(ld.child_attachments[1].name, 'dois')
+assert.deepEqual(L.launchProblems({ ...c, ads: [car] }), [])
+assert.equal(L.launchProblems({ ...c, ads: [{ ...car, cards: car.cards.slice(0, 1) }] }).length, 1)
+assert.equal(L.normalizeLaunch({ ads: [car] }).ads[0].cards.length, 2)
+assert.deepEqual(L.videosOf(car), [{ id: 'k2', videoId: '7' }])
+// Horarios: hoje 23:59 e a madrugada seguinte ate 04:59
+const opts = L.startChoices(new Date(2026, 11, 18, 15, 0))
+assert.equal(opts[0][0], '2026-12-18T23:59'); assert.equal(opts.at(-1)[0], '2026-12-19T04:59')
+assert.equal(L.startChoices(new Date(2026, 11, 19, 1, 30))[0][0], '2026-12-19T01:59')
 console.log('launch ok')
 // Modelos: validos nas duas moedas e com custo maximo so onde deve
 for (const p of L.PRESETS) for (const cur of ['BRL', 'USD']) {
