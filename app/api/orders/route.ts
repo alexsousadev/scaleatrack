@@ -35,7 +35,8 @@ export async function GET(req: NextRequest) {
                         WHERE q.dashboard_id = o.dashboard_id
                           AND q.event_name = 'Purchase'
                           AND json_extract(q.payload, '$.eventId') = o.platform || '-' || o.external_id
-                        ORDER BY q.created_at DESC LIMIT 1) AS capi_status
+                        ORDER BY q.created_at DESC LIMIT 1) AS capi_status,
+                      (SELECT group_concat(step || '|' || created_at) FROM recovery_emails r WHERE r.order_id = o.id AND r.status = 'sent') AS recovery_sent
                FROM orders o
                WHERE o.dashboard_id = ? AND o.created_at BETWEEN ? AND ?`
     if (status) {

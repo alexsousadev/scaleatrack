@@ -91,6 +91,85 @@ const offerCache = () => {
   return (dashboardId: string) => { if (!cache.has(dashboardId)) cache.set(dashboardId, listOffers(dashboardId)); return cache.get(dashboardId)! }
 }
 
+
+/** Ja comprou (por este ou outro pedido) ou gerou um pedido mais novo: so o mais recente recebe lembrete. */
+async function supersededBy(o: any) {
+  const r = await db.execute({
+    sql: `SELECT x.status FROM orders x WHERE x.dashboard_id = ? AND lower(trim(x.customer_email)) = ? AND x.id <> ?
+            AND ((x.status = 'paid' AND x.created_at >= ?) OR (x.status = 'waiting_payment' AND x.created_at > ?)) LIMIT 1`,
+    args: [o.dashboard_id, o.email, o.id, new Date(Date.parse(o.created_at) - 86400e3).toISOString(), o.created_at],
+  })
+  return (r.rows[0] as any)?.status as string | undefined
+}
+
+/** Texto e link de um lembrete. Nulo quando nao ha para onde mandar a pessoa pagar. */
+function reminderFor(o: any, step: number, s: RecoverySettings, offer: Offer | undefined, origin: string) {
+  const cfg = offer ? s.offers[offer.id] : undefined
+  const pay = paymentInfo(o.raw)
+  const checkout = offer?.checkoutLinks.find((l) => /^https?:\/\//i.test(l)) || ''
+  // Pix costuma expirar rapido: so o 1o e-mail usa o link do pagamento gerado; os outros mandam ao checkout.
+  const link = step === 3 ? cfg?.discountUrl || ''
+    : step === 1 || o.payment_method === 'boleto' ? pay.paymentUrl || checkout
+      : checkout || pay.paymentUrl || ''
+  if (!link) return null
+  const unsubscribe = optoutUrl(origin, o.email)
+  const mail = buildEmail({
+    step: step as 1 | 2 | 3, lang: langOf(o.customer_country, o.currency), name: o.customer_name, product: o.product || offer?.name || 'seu produto',
+    method: o.payment_method, link, pixCode: pay.pixCode, barcode: o.payment_method === 'boleto' ? pay.barcode : null,
+    discountLabel: cfg?.discountLabel, discountHours: s.discountHours, optoutUrl: unsubscribe, sender: s.fromName,
+  })
+  return { mail, unsubscribe, link }
+}
+
+export type ManualPlan = { step: number | null; to: string; subject: string; link: string; reason: string }
+
+/**
+ * Envio manual pelo painel: o proximo lembrete do pedido, agora, sem esperar o horario nem a data de inicio.
+ * Continua respeitando quem pediu para sair e pedido ja pago.
+ */
+export async function manualPlan(orderId: string, origin: string): Promise<ManualPlan & { order?: any; s?: RecoverySettings }> {
+  await initDb()
+  const s = await getRecovery()
+  const r = await db.execute({ sql: `SELECT ${ORDER_FIELDS}, o.status FROM orders o WHERE o.id = ?`, args: [orderId] })
+  const o = r.rows[0] as any
+  const none = (reason: string, to = ''): ManualPlan => ({ step: null, to, subject: '', link: '', reason })
+  if (!o) return none('Pedido não encontrado.')
+  if (o.status !== 'waiting_payment') return none('Só pedidos pendentes recebem lembrete.')
+  if (!o.email || !o.email.includes('@')) return none('Pedido sem e-mail.')
+  if (!emailReady(s)) return none('Configure a RESEND_API_KEY e o e-mail de envio em Configurações → Recuperação.', o.email)
+  const out = await db.execute({ sql: `SELECT 1 FROM email_optouts WHERE email = ?`, args: [o.email] })
+  if (out.rows.length) return none('Este cliente pediu para não receber mais e-mails.', o.email)
+  const offer = offerOfProduct(await listOffers(o.dashboard_id), o.product)
+  const cfg = offer ? s.offers[offer.id] : undefined
+  const sent = String(o.sent || '').split(',').filter(Boolean).map(Number).filter((n) => n <= 3)
+  const last = sent.length ? Math.max(...sent) : 0
+  const step = last + 1
+  if (step > 3 || (step === 3 && !cfg?.discountUrl)) return none(step > 3 ? 'Os 3 lembretes já foram enviados.' : 'Os 2 lembretes já foram enviados. Cadastre o link de desconto da oferta para liberar o 3º.', o.email)
+  const plan = reminderFor(o, step, s, offer, origin)
+  if (!plan) return none('Sem link para pagar: a plataforma não mandou o link do Pix/boleto e a oferta não tem checkout cadastrado.', o.email)
+  const other = await supersededBy(o)
+  const reason = other === 'paid' ? 'Atenção: este e-mail já tem uma compra paga depois deste pedido.' : other ? 'Atenção: este cliente tem um pedido pendente mais novo.' : ''
+  return { step, to: o.email, subject: plan.mail.subject, link: plan.link, reason, order: o, s }
+}
+
+export async function sendManual(orderId: string, origin: string, expectedStep: number) {
+  const plan = await manualPlan(orderId, origin)
+  if (!plan.step || !plan.order || !plan.s) throw new Error(plan.reason)
+  // A tela confirmou um passo: se outro envio passou na frente, nao manda o seguinte sem perguntar de novo.
+  if (plan.step !== expectedStep) throw new Error('Este lembrete acabou de ser enviado. Atualize a página.')
+  const offer = offerOfProduct(await listOffers(plan.order.dashboard_id), plan.order.product)
+  const r = reminderFor(plan.order, plan.step, plan.s, offer, origin)!
+  if (!(await sendOnce(plan.order, plan.step, plan.s, r.mail, r.unsubscribe))) throw new Error('Este lembrete já foi enviado.')
+  return { step: plan.step, to: plan.to }
+}
+
+/** Historico de e-mails de um pedido, para a tela de pedidos. */
+export async function orderRecovery(orderId: string) {
+  await initDb()
+  const r = await db.execute({ sql: `SELECT step, status, created_at FROM recovery_emails WHERE order_id = ? ORDER BY step`, args: [orderId] })
+  return (r.rows as any[]).map((x) => ({ step: Number(x.step), status: String(x.status), at: String(x.created_at) }))
+}
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export type RecoveryRun = { reminders: number; access: number; skipped: Record<string, number>; errors: string[] }
@@ -128,27 +207,12 @@ export async function runRecovery(origin: string, now = new Date()): Promise<Rec
     if (!canSendNow(o.customer_country, now)) { skip('fora do horario'); continue }
 
     // Ja comprou (por este ou outro pedido) ou gerou um pedido mais novo: so o mais recente recebe lembrete.
-    const other = await db.execute({
-      sql: `SELECT 1 FROM orders x WHERE x.dashboard_id = ? AND lower(trim(x.customer_email)) = ? AND x.id <> ?
-              AND ((x.status = 'paid' AND x.created_at >= ?) OR (x.status = 'waiting_payment' AND x.created_at > ?)) LIMIT 1`,
-      args: [o.dashboard_id, o.email, o.id, new Date(Date.parse(o.created_at) - 86400e3).toISOString(), o.created_at],
-    })
-    if (other.rows.length) { skip('ja comprou ou pedido mais novo'); continue }
+    if (await supersededBy(o)) { skip('ja comprou ou pedido mais novo'); continue }
 
-    const pay = paymentInfo(o.raw)
-    const checkout = offer?.checkoutLinks.find((l) => /^https?:\/\//i.test(l)) || ''
-    // Pix costuma expirar rapido: so o 1o e-mail usa o link do pagamento gerado; os outros mandam ao checkout.
-    const link = step === 3 ? cfg!.discountUrl
-      : step === 1 || o.payment_method === 'boleto' ? pay.paymentUrl || checkout
-        : checkout || pay.paymentUrl || ''
-    if (!link) { skip('sem link de pagamento'); continue }
+    const r = reminderFor(o, step, s, offer, origin)
+    if (!r) { skip('sem link de pagamento'); continue }
+    const { mail, unsubscribe } = r
 
-    const unsubscribe = optoutUrl(origin, o.email)
-    const mail = buildEmail({
-      step: step as 1 | 2 | 3, lang: langOf(o.customer_country, o.currency), name: o.customer_name, product: o.product || offer?.name || 'seu produto',
-      method: o.payment_method, link, pixCode: pay.pixCode, barcode: o.payment_method === 'boleto' ? pay.barcode : null,
-      discountLabel: cfg?.discountLabel, discountHours: s.discountHours, optoutUrl: unsubscribe, sender: s.fromName,
-    })
     try {
       if (await sendOnce(o, step, s, mail, unsubscribe)) { out.reminders++; sends++; await wait(600) }
     } catch (e: any) { out.errors.push(String(e?.message || e)); if (out.errors.length > 5) break }

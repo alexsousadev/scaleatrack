@@ -6,6 +6,7 @@ import Icon from '../../components/icons'
 import LinkSale, { undoSaleLink, type Sale } from '../../components/link-sale'
 import LinkOffer from '../../components/link-offer'
 import { Empty, Loading, money, num, usePanel, useQuery } from '../../components/ui'
+import { RecoveryBadge, RecoveryPanel } from './recovery'
 
 const STATUS_LABEL: Record<string, { label: string; color: string }> = {
   paid: { label: 'Pago', color: 'text-good' },
@@ -197,6 +198,7 @@ export default function PedidosPage() {
                     <div className="font-semibold tabular-nums">{money(r.net_cents ?? r.gross_cents, currency)}</div>
                     {r.original_currency && <div className="text-xs tabular-nums text-muted">{money(r.original_net_cents, r.original_currency)}</div>}
                     <div className={`text-xs ${STATUS_LABEL[r.status]?.color || 'text-muted'}`}>{STATUS_LABEL[r.status]?.label || r.status}</div>
+                    <RecoveryBadge sent={r.recovery_sent} />
                   </Cell>
                   <Cell className="hidden lg:block">{r.platform}</Cell>
                   <Cell className="order-5 lg:order-none">
@@ -212,6 +214,7 @@ export default function PedidosPage() {
                     <button type="button" onClick={() => setLinking(r.main_product)} className="btn">Vincular a uma oferta</button>
                   </div>
                 )}
+                {isOpen && <RecoveryPanel row={r} onSent={(sent) => setRows((all) => all.map((x) => (x.id === r.id ? { ...x, recovery_sent: sent } : x)))} />}
                 {isOpen && <SaleDetails row={r} currency={currency} onLink={() => setSale({ id: r.id, product: r.main_product || r.products || 'Venda', value: r.net_cents ?? r.gross_cents })} />}
               </div>
             )
