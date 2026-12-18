@@ -34,7 +34,7 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
         <div className="mr-auto min-w-0 basis-64">
           <h2 className="truncate text-lg font-semibold" title={offer.name}>{offer.name}</h2>
           <p className="truncate text-sm text-muted">{offer.products.length ? 'Recebendo vendas' : 'Ainda sem vendas com este nome'}</p>
-          <PageLink url={offer.pageUrl} />
+          <PageLink url={offer.pageUrl} fallback={offer.adLanding} />
         </div>
         <AnalyzeOffer offer={offer} />
         <Link href="/ofertas" className="btn">Trocar oferta</Link>

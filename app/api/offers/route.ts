@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { findOffer, listOffers, nameKey, offerIds, offerOfProduct } from '@/lib/offer-config'
+import { offerResolver } from '@/lib/offers'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
-    const [offers, pixels, visits, products, hooks] = await Promise.all([
+    const [offers, pixels, visits, products, hooks, landings, resolver] = await Promise.all([
       listOffers(dashboardId),
       db.execute({
         sql: `SELECT p.offer_id, t.platform_pixel_id, t.test_code,
@@ -31,7 +32,26 @@ export async function GET(req: NextRequest) {
         args: [dashboardId],
       }),
       db.execute({ sql: `SELECT platform, name FROM api_tokens WHERE dashboard_id = ? UNION SELECT platform, name FROM webhooks WHERE dashboard_id = ?`, args: [dashboardId, dashboardId] }),
+      db.execute({
+        sql: `SELECT campaign_id, landing, COUNT(*) AS ads, SUM(effective_status = 'ACTIVE') AS active FROM ad_objects
+              WHERE dashboard_id = ? AND level = 'ad' AND campaign_id IS NOT NULL AND landing <> '' GROUP BY campaign_id, landing`,
+        args: [dashboardId],
+      }),
+      offerResolver(dashboardId),
     ])
+    // Pagina para quem nao cadastrou: o destino mais usado nos anuncios da oferta (ativos pesam mais).
+    const score = new Map<string, Map<string, number>>()
+    for (const r of landings.rows as any[]) {
+      const offer = resolver.ofCampaign(String(r.campaign_id))
+      if (!offer) continue
+      const byUrl = score.get(offer) ?? new Map<string, number>()
+      byUrl.set(String(r.landing), (byUrl.get(String(r.landing)) ?? 0) + Number(r.ads) + 10 * Number(r.active))
+      score.set(offer, byUrl)
+    }
+    const adLanding = (name: string) => {
+      const best = [...(score.get(name) ?? new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1])[0]
+      return best ? `https://${best[0]}` : ''
+    }
     const sold = (products.rows as any[]).filter((p) => !Number(p.bump)).map((p) => String(p.name))
     return NextResponse.json({
       offers: offers.map((o) => {
@@ -44,6 +64,7 @@ export async function GET(req: NextRequest) {
           products: [...new Set([...o.products, ...sold.filter((p) => offerOfProduct(offers, p)?.id === o.id)])],
           // O token nunca sai daqui, so o final dele.
           pixel: p ? { id: String(p.platform_pixel_id), tokenSuffix: p.suffix ?? null, testCode: p.test_code || '' } : null,
+          adLanding: adLanding(o.name),
           visits: (visits.rows as any[]).filter((x) => offerIds(o).includes(String(x.offer_id))).reduce((sum, x) => sum + Number(x.total), 0),
         }
       }),

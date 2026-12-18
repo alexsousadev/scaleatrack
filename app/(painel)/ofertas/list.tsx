@@ -148,7 +148,7 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
                 const r = resultOf(o)
                 return (
                   <tr key={o.id} className="border-b border-line/60 last:border-0 hover:bg-panel-2/50">
-                    <td className="px-4 py-2.5"><Link href={`/ofertas?id=${o.id}`} className="block w-48 truncate font-medium hover:underline md:w-72" title={o.name}>{o.name}</Link><PageLink url={o.pageUrl} className="w-48 md:w-72" /></td>
+                    <td className="px-4 py-2.5"><Link href={`/ofertas?id=${o.id}`} className="block w-48 truncate font-medium hover:underline md:w-72" title={o.name}>{o.name}</Link><PageLink url={o.pageUrl} fallback={o.adLanding} className="w-48 md:w-72" /></td>
                     <td className="px-4 py-2.5"><Status value={statusOf(o)} name={o.name} onChange={(s) => change(o, s)} /></td>
                     <td className={`whitespace-nowrap px-4 py-2.5 text-right font-medium tabular-nums ${tone(r?.profit)}`}>{r ? money(r.profit, currency) : '—'}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">{r ? money(r.revenue, currency) : '—'}</td>
@@ -231,7 +231,7 @@ function OfferCard({ offer: o, result: r, ready, currency, status, onStatus, sim
           {done < STEPS.length && <span className="tag rounded-full bg-warn/15 py-1 text-warn">{done} de {STEPS.length} etapas</span>}
         </div>
         <h2 className="mt-3 line-clamp-2 min-h-12 font-semibold" title={o.name}><Link href={`/ofertas?id=${o.id}`} className="hover:underline">{o.name}</Link></h2>
-        <PageLink url={o.pageUrl} className="mt-1" />
+        <PageLink url={o.pageUrl} fallback={o.adLanding} className="mt-1" />
         <div className={`mt-3 transition-opacity ${ready ? '' : 'opacity-40'}`}>
           <p className="text-sm text-muted">Lucro</p>
           <p className={`text-3xl font-semibold tabular-nums ${tone(r?.profit)}`}>{r ? money(r.profit, currency) : '—'}</p>

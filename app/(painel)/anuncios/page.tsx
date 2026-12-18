@@ -80,11 +80,11 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
   const loose = !!selected && offers.some((o) => o.name === selected && !o.id)
   // Pagina de vendas de cada oferta cadastrada, para abrir ou copiar o link daqui.
   const { dashboardId } = usePanel()
-  const [pages, setPages] = useState<Record<string, string>>({})
+  const [pages, setPages] = useState<Record<string, { url: string; ad: string }>>({})
   useEffect(() => {
     if (!dashboardId) return
     let active = true
-    cachedJson(`/api/offers?dashboardId=${dashboardId}`, (j: any) => { if (active) setPages(Object.fromEntries((j.offers ?? []).map((o: any) => [o.name, o.pageUrl || '']))) }).catch(() => {})
+    cachedJson(`/api/offers?dashboardId=${dashboardId}`, (j: any) => { if (active) setPages(Object.fromEntries((j.offers ?? []).map((o: any) => [o.name, { url: o.pageUrl || '', ad: o.adLanding || '' }]))) }).catch(() => {})
     return () => { active = false }
   }, [dashboardId])
   const rows = offers
@@ -95,7 +95,7 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
       <div className="flex items-center gap-3 p-4 md:px-5">
         <div className="min-w-0">
           <h2 className="truncate font-semibold">{selected || 'Ofertas em movimento'}</h2>
-          {selected && selected in pages && <PageLink url={pages[selected]} />}
+          {selected && selected in pages && <PageLink url={pages[selected].url} fallback={pages[selected].ad} />}
         </div>
         {loose && <button onClick={() => setLinking(true)} className="btn btn-primary shrink-0">Vincular</button>}
         {selected && <button onClick={() => onSelect('')} className="btn shrink-0">Ver todas</button>}

@@ -36,7 +36,7 @@ function buildPrompt(offer: OfferRow, total: Detail, days: [string, Detail][]) {
 
 ## Oferta
 - Nome: ${offer.name}
-- Página de vendas: ${offer.pageUrl || 'não cadastrada'}
+- Página de vendas: ${offer.pageUrl || offer.adLanding || 'não cadastrada'}
 - Checkout: ${offer.checkoutPlatform || '—'}
 - Período: ${from} a ${to} (últimos ${DAYS} dias; o último dia ainda em andamento). Valores em ${total.currency} (unidades da moeda, não centavos)
 
@@ -50,7 +50,7 @@ Eventos enviados à Meta (CAPI): ${events}
 Erros de envio: ${errors}
 
 ## Clarity
-Use o Microsoft Clarity (se tiver acesso pela integração) para a URL ${offer.pageUrl || 'da página'} no mesmo período: scroll até o preço/CTA, rage clicks, dead clicks, quick backs, erros de JS, diferença celular x desktop. Assista a algumas gravações de quem chegou ao checkout e não comprou. Se não tiver acesso, diga quais números do Clarity eu devo te mandar.
+Use o Microsoft Clarity (se tiver acesso pela integração) para a URL ${offer.pageUrl || offer.adLanding || 'da página'} no mesmo período: scroll até o preço/CTA, rage clicks, dead clicks, quick backs, erros de JS, diferença celular x desktop. Assista a algumas gravações de quem chegou ao checkout e não comprou. Se não tiver acesso, diga quais números do Clarity eu devo te mandar.
 
 ## O que quero
 1. Diagnóstico: onde o funil está vazando (anúncio, página, checkout ou pós-checkout) e por quê, com base nos números.
@@ -127,7 +127,7 @@ Total hoje: gasto ${sum('spend', 1)}, receita ${sum('revenue', 1)}, lucro ${sum(
 |---|---|---|---|---|---|---|---|---|---|
 ${table}
 
-Páginas: ${rows.map(([o]) => `${o.name}: ${o.pageUrl || 'sem página cadastrada'}`).join('; ')}
+Páginas: ${rows.map(([o]) => `${o.name}: ${o.pageUrl || o.adLanding || 'sem página cadastrada'}`).join('; ')}
 
 ## Clarity
 Se tiver acesso ao Microsoft Clarity, compare hoje com ontem nas páginas acima: rage clicks, dead clicks, scroll até o preço e erros de JS. Se não tiver, ignore esta parte.
