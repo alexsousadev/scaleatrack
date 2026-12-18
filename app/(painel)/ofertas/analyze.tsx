@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { usePanel } from '../../components/ui'
+import Icon from '../../components/icons'
 import type { OfferRow } from './shared'
 
 const DAYS = 3
@@ -58,26 +59,17 @@ Use o Microsoft Clarity (se tiver acesso pela integração) para a URL ${offer.p
 Responda em português, direto e em tópicos.`
 }
 
-export default function AnalyzeOffer({ offer }: { offer: OfferRow }) {
-  const { dashboardId } = usePanel()
+/** Botoes que montam o prompt e abrem o ChatGPT ou o Claude com ele preenchido (e copiado). */
+function AiButtons({ build, label, hint }: { build: () => Promise<string>; label: (ai: string) => string; hint: string }) {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
 
-  async function load(from: string, to: string): Promise<Detail> {
-    const r = await fetch(`/api/offers/detail?dashboardId=${dashboardId}&from=${from}&to=${to}&id=${offer.id}`)
-    const j = await r.json()
-    if (!r.ok) throw new Error(j.error || 'Não foi possível carregar os dados.')
-    return j
-  }
-
-  async function open(label: string, base: string) {
-    // Abre a aba já no clique para o navegador não bloquear o pop-up.
+  async function open(ai: string, base: string) {
+    // Abre a aba ja no clique para o navegador nao bloquear o pop-up.
     const tab = window.open('about:blank', '_blank')
-    setBusy(label); setError('')
+    setBusy(ai); setError('')
     try {
-      const dates = Array.from({ length: DAYS }, (_, i) => day(DAYS - 1 - i))
-      const [total, ...perDay] = await Promise.all([load(dates[0], dates[DAYS - 1]), ...dates.map((d) => load(d, d))])
-      const prompt = buildPrompt(offer, total, dates.map((d, i) => [d, perDay[i]]))
+      const prompt = await build()
       await navigator.clipboard?.writeText(prompt).catch(() => {})
       const url = base + encodeURIComponent(prompt)
       if (tab) tab.location.href = url
@@ -92,12 +84,71 @@ export default function AnalyzeOffer({ offer }: { offer: OfferRow }) {
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {TARGETS.map(([label, base]) => (
-        <button key={label} onClick={() => open(label, base)} disabled={!!busy} className="btn" title={`Analisa os últimos ${DAYS} dias no ${label}`}>
-          {busy === label ? 'Montando…' : `Analisar no ${label}`}
+      {TARGETS.map(([ai, base]) => (
+        <button key={ai} onClick={() => open(ai, base)} disabled={!!busy} className="btn" title={hint}>
+          <Icon name="chart" /> {busy === ai ? 'Montando…' : label(ai)}
         </button>
       ))}
       {error && <span role="alert" className="text-sm text-bad">{error}</span>}
     </div>
   )
+}
+
+async function loadDetail(dashboardId: string, id: string, from: string, to: string): Promise<Detail> {
+  const r = await fetch(`/api/offers/detail?dashboardId=${dashboardId}&from=${from}&to=${to}&id=${id}`)
+  const j = await r.json()
+  if (!r.ok) throw new Error(j.error || 'Não foi possível carregar os dados.')
+  return j
+}
+
+export default function AnalyzeOffer({ offer }: { offer: OfferRow }) {
+  const { dashboardId } = usePanel()
+  const build = async () => {
+    const dates = Array.from({ length: DAYS }, (_, i) => day(DAYS - 1 - i))
+    const load = (from: string, to: string) => loadDetail(dashboardId, offer.id, from, to)
+    const [total, ...perDay] = await Promise.all([load(dates[0], dates[DAYS - 1]), ...dates.map((d) => load(d, d))])
+    return buildPrompt(offer, total, dates.map((d, i) => [d, perDay[i]]))
+  }
+  return <AiButtons build={build} label={(ai) => `Analisar no ${ai}`} hint={`Analisa os últimos ${DAYS} dias desta oferta`} />
+}
+
+function buildDayPrompt(rows: [OfferRow, Detail, Detail][], today: string, yesterday: string, currency: string) {
+  const table = rows.map(([o, t, y]) => `${line(`${o.name} (hoje)`, t)}\n${line(`${o.name} (ontem)`, y)}`).join('\n')
+  const sum = (k: 'spend' | 'revenue' | 'profit', i: 1 | 2) => rows.reduce((a, r) => a + Number(r[i].result[k] || 0), 0).toFixed(2)
+  return `Você é um analista de performance de ofertas low ticket (infoproduto, tráfego pago na Meta). Analise o dia de hoje de todas as minhas ofertas e me diga o que fazer.
+
+Hoje: ${today} (dia ainda em andamento). Comparação: ontem, ${yesterday} (dia fechado). Moeda ${currency}.
+Total hoje: gasto ${sum('spend', 1)}, receita ${sum('revenue', 1)}, lucro ${sum('profit', 1)}. Ontem: gasto ${sum('spend', 2)}, receita ${sum('revenue', 2)}, lucro ${sum('profit', 2)}.
+
+## Ofertas (dados do ScaleTrack)
+| Oferta | Visitantes | Checkouts | Vendas | Visita→Checkout | Visita→Venda | Gasto | Receita | Lucro | ROAS |
+|---|---|---|---|---|---|---|---|---|---|
+${table}
+
+Páginas: ${rows.map(([o]) => `${o.name}: ${o.pageUrl || 'sem página cadastrada'}`).join('; ')}
+
+## Clarity
+Se tiver acesso ao Microsoft Clarity, compare hoje com ontem nas páginas acima: rage clicks, dead clicks, scroll até o preço e erros de JS. Se não tiver, ignore esta parte.
+
+## O que quero
+1. Um placar do dia: quais ofertas estão no lucro, quais no prejuízo e quanto.
+2. Para cada oferta com gasto: manter, cortar verba, pausar ou escalar, com o motivo em uma linha.
+3. O que mudou de ontem para hoje que merece atenção (queda de conversão, CPA subindo, oferta que parou de vender).
+4. Lembre que hoje ainda não acabou: não conclua nada com poucos dados, diga quando é cedo demais.
+
+Responda em português, direto e em tópicos.`
+}
+
+export function AnalyzeAllOffers({ offers }: { offers: OfferRow[] }) {
+  const { dashboardId } = usePanel()
+  const active = offers.filter((o) => o.status === 'active')
+  if (!active.length) return null
+  const build = async () => {
+    const today = day(0), yesterday = day(1)
+    const rows = await Promise.all(active.map(async (o) => [o, await loadDetail(dashboardId, o.id, today, today), await loadDetail(dashboardId, o.id, yesterday, yesterday)] as [OfferRow, Detail, Detail]))
+    const moved = rows.filter(([, t, y]) => t.visitors || t.result.spend || t.result.sales || y.result.spend || y.result.sales)
+    if (!moved.length) throw new Error('Nenhuma oferta ativa teve gasto, visita ou venda hoje ou ontem.')
+    return buildDayPrompt(moved, today, yesterday, rows[0][1].currency)
+  }
+  return <AiButtons build={build} label={(ai) => `Analisar o dia no ${ai}`} hint="Analisa hoje de todas as ofertas ativas, comparando com ontem" />
 }

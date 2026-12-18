@@ -6,6 +6,7 @@ import { cachedJson } from '../../components/cached-json'
 import LinkOffer from '../../components/link-offer'
 import Icon from '../../components/icons'
 import { decimal, money, num, pct, useQuery } from '../../components/ui'
+import { AnalyzeAllOffers } from './analyze'
 import JoinOffers, { joinable } from './join'
 import { STEPS, OfferForm, doneCount, sendOffer, type OfferRow, type OffersData } from './shared'
 
@@ -102,6 +103,13 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
               {label}<span className={`min-w-6 rounded-full px-1.5 py-0.5 text-center text-xs tabular-nums ${status === id ? 'bg-accent text-white' : 'bg-panel-2'}`}>{num(inStatus(id).length)}</span>
             </button>
           ))}
+        </div>
+      )}
+
+      {data.offers.some((o) => o.status === 'active') && (
+        <div className="card flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+          <div className="mr-auto text-sm"><span className="font-medium">Análise do dia com IA</span><span className="text-muted"> · todas as ofertas ativas, hoje x ontem</span></div>
+          <AnalyzeAllOffers offers={data.offers} />
         </div>
       )}
 
