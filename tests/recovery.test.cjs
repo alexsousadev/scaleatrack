@@ -6,7 +6,7 @@ const ts = require('typescript')
 const source = fs.readFileSync(path.join(__dirname, '../lib/recovery-plan.ts'), 'utf8')
 const mod = { exports: {} }
 new Function('module', 'exports', 'require', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(mod, mod.exports, require)
-const { cleanRecovery, dueStep, canSendNow, detectLang, paymentInfo, optoutToken, validOptout, buildEmail } = mod.exports
+const { reminderLink, cleanRecovery, dueStep, canSendNow, detectLang, paymentInfo, optoutToken, validOptout, buildEmail } = mod.exports
 
 const delays = [1, 24, 48]
 const created = '2026-12-17T12:00:00.000Z'
@@ -63,6 +63,16 @@ assert.deepEqual(paymentInfo(JSON.stringify({ data: { payment: { boleto_url: 'ht
 assert.equal(paymentInfo({ pix: { qrcode: pix } }).pixCode, pix)
 assert.equal(paymentInfo({ product: { url: 'https://x.com' } }).paymentUrl, null)
 assert.equal(paymentInfo('nao e json').paymentUrl, null)
+
+// Link do botao: boleto/OXXO reaproveita o comprovante; Pix gera de novo a partir do 2o
+const ox = 'https://ebanx.com/print/oxxo?hash=1'
+assert.equal(reminderLink(1, 'cashpayment', ox, 'https://chk', 'https://desc'), ox)
+assert.equal(reminderLink(2, 'cashpayment', ox, 'https://chk', 'https://desc'), ox)
+assert.equal(reminderLink(2, 'boleto', ox, 'https://chk', ''), ox)
+assert.equal(reminderLink(3, 'boleto', ox, 'https://chk', 'https://desc'), 'https://desc')
+assert.equal(reminderLink(1, 'pix', 'https://pix', 'https://chk', ''), 'https://pix')
+assert.equal(reminderLink(2, 'pix', 'https://pix', 'https://chk', ''), 'https://chk')
+assert.equal(paymentInfo({ payment: { billet_url: ox, billet_barcode: '2900000000028262982026122100242447' } }).barcode, '2900000000028262982026122100242447')
 
 // Descadastro assinado
 const tok = optoutToken('Ana@X.com', 's3')

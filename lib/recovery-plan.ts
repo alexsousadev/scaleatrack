@@ -171,7 +171,7 @@ export function paymentInfo(raw: unknown): { paymentUrl: string | null; pixCode:
       const s = v.trim()
       if (!paymentUrl && /^https?:\/\//i.test(s) && /(boleto|billet|bank_?slip|ticket|payment_?(url|link)|pix_?(url|link)|checkout_?url|invoice_?url|voucher)/.test(k)) paymentUrl = s
       else if (!pixCode && /^000201/.test(s) && s.length > 50) pixCode = s
-      else if (!barcode && /(barcode|digitable|linha|line|codigo_?barras)/.test(k) && /^[\d .]{40,}$/.test(s)) barcode = s
+      else if (!barcode && /(barcode|digitable|linha|line|codigo_?barras)/.test(k) && /^[\d .]{14,}$/.test(s)) barcode = s
       return
     }
     if (typeof v !== 'object' || seen.has(v)) return
@@ -182,6 +182,22 @@ export function paymentInfo(raw: unknown): { paymentUrl: string | null; pixCode:
   if (typeof raw === 'string') { try { data = JSON.parse(raw) } catch { data = null } }
   walk(data, '', 0)
   return { paymentUrl, pixCode, barcode }
+}
+
+/** Boleto, OXXO e parecidos: o comprovante gerado vale por dias, entao vale mandar o mesmo link. */
+export const isVoucher = (method: string | null | undefined) =>
+  /boleto|billet|slip|cash|oxxo|ticket|efecty|baloto|pagoefectivo|spei|voucher|transfer/i.test(String(method || ''))
+
+/**
+ * Para onde o botao do lembrete leva. Boleto/OXXO: o mesmo comprovante, que a pessoa ja gerou.
+ * Pix expira rapido: so o 1o lembrete usa o Pix gerado; depois vai ao checkout para gerar outro.
+ * 3o lembrete: sempre o checkout com desconto.
+ */
+export function reminderLink(step: number, method: string | null | undefined, paymentUrl: string | null, checkout: string, discountUrl: string) {
+  if (step === 3) return discountUrl
+  if (isVoucher(method)) return paymentUrl || checkout
+  if (step === 1) return paymentUrl || checkout
+  return checkout || paymentUrl || ''
 }
 
 /* Descadastro: o link leva o e-mail assinado, sem precisar guardar token. */

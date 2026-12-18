@@ -1,7 +1,7 @@
 import { db, initDb } from './db'
 import { listOffers, offerOfProduct, type Offer } from './offer-config'
 import {
-  buildEmail, canSendNow, cleanRecovery, detectLang, dueStep, MAX_AGE_HOURS, optoutToken, paymentInfo, validOptout,
+  buildEmail, canSendNow, cleanRecovery, detectLang, dueStep, isVoucher, MAX_AGE_HOURS, reminderLink, optoutToken, paymentInfo, validOptout,
   type RecoverySettings,
 } from './recovery-plan'
 
@@ -106,15 +106,12 @@ function reminderFor(o: any, step: number, s: RecoverySettings, offer: Offer | u
   const cfg = offer ? s.offers[offer.id] : undefined
   const pay = paymentInfo(o.raw)
   const checkout = offer?.checkoutLinks.find((l) => /^https?:\/\//i.test(l)) || ''
-  // Pix costuma expirar rapido: so o 1o e-mail usa o link do pagamento gerado; os outros mandam ao checkout.
-  const link = step === 3 ? cfg?.discountUrl || ''
-    : step === 1 || o.payment_method === 'boleto' ? pay.paymentUrl || checkout
-      : checkout || pay.paymentUrl || ''
+  const link = reminderLink(step, o.payment_method, pay.paymentUrl, checkout, cfg?.discountUrl || '')
   if (!link) return null
   const unsubscribe = optoutUrl(origin, o.email)
   const mail = buildEmail({
     step: step as 1 | 2 | 3, lang: detectLang({ country: o.customer_country, currency: o.currency, raw: o.raw }, cfg?.lang).lang, templates: s.templates, name: o.customer_name, product: o.product || offer?.name || 'seu produto',
-    method: o.payment_method, link, pixCode: pay.pixCode, barcode: o.payment_method === 'boleto' ? pay.barcode : null,
+    method: o.payment_method, link, pixCode: pay.pixCode, barcode: isVoucher(o.payment_method) ? pay.barcode : null,
     discountLabel: cfg?.discountLabel, discountHours: s.discountHours, optoutUrl: unsubscribe, sender: s.fromName,
   })
   return { mail, unsubscribe, link }
