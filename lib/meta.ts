@@ -299,7 +299,7 @@ export async function fetchAdChanges(accountId: string, accessToken: string, obj
 /** Status, hierarquia e orcamento atuais - a API de insights nao devolve isso. */
 export async function syncMetaStatuses(opts: { dashboardId: string; accountId: string; accessToken: string }) {
   const { dashboardId, accountId, accessToken } = opts
-  let campaignsUrl = `${GRAPH}/act_${accountId}/campaigns?fields=id,name,status,effective_status,bid_strategy,daily_budget,lifetime_budget,budget_remaining&limit=500&access_token=${encodeURIComponent(accessToken)}`
+  let campaignsUrl = `${GRAPH}/act_${accountId}/campaigns?fields=id,name,status,effective_status,created_time,bid_strategy,daily_budget,lifetime_budget,budget_remaining&limit=500&access_token=${encodeURIComponent(accessToken)}`
   let url = `${GRAPH}/act_${accountId}/ads?fields=id,name,status,effective_status,adset_id,campaign_id,creative&limit=500&access_token=${encodeURIComponent(accessToken)}`
   let count = 0
   const stmts: Stmt[] = []
@@ -313,19 +313,19 @@ export async function syncMetaStatuses(opts: { dashboardId: string; accountId: s
       stmts.push({
         sql: `INSERT INTO ad_objects (
                 dashboard_id, platform, level, object_id, account_id, name, status, effective_status,
-                bid_strategy,
+                bid_strategy, created_time,
                 budget_cents, daily_budget_cents, lifetime_budget_cents, budget_remaining_cents, updated_at
               )
-              VALUES (?, 'meta', 'campaign', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+              VALUES (?, 'meta', 'campaign', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
               ON CONFLICT (dashboard_id, platform, level, object_id) DO UPDATE SET
                 name = excluded.name, status = excluded.status, effective_status = excluded.effective_status,
-                bid_strategy = excluded.bid_strategy,
+                bid_strategy = excluded.bid_strategy, created_time = COALESCE(excluded.created_time, ad_objects.created_time),
                 budget_cents = excluded.budget_cents, daily_budget_cents = excluded.daily_budget_cents,
                 lifetime_budget_cents = excluded.lifetime_budget_cents, budget_remaining_cents = excluded.budget_remaining_cents,
                 updated_at = datetime('now')`,
         args: [
           dashboardId, campaign.id, accountId, campaign.name, campaign.status, campaign.effective_status,
-          campaign.bid_strategy ?? null,
+          campaign.bid_strategy ?? null, campaign.created_time ?? null,
           daily ?? lifetime, daily, lifetime, centsFromMetaBudget(campaign.budget_remaining),
         ],
       })

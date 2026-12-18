@@ -589,6 +589,8 @@ async function migrate() {
       await addColumn('ad_insights', 'video_3s', 'INTEGER NOT NULL DEFAULT 0')
       await addColumn('ad_insights', 'thruplays', 'INTEGER NOT NULL DEFAULT 0')
       await addColumn('ad_objects', 'url_tags', 'TEXT')
+      // Quando a campanha foi criada na Meta: base da tela de Testes.
+      await addColumn('ad_objects', 'created_time', 'TEXT')
       // Pagina de destino (dominio + caminho): liga campanhas novas a oferta das outras com a mesma pagina.
       await addColumn('ad_objects', 'landing', 'TEXT')
       await addColumn('ad_objects', 'creative_id', 'TEXT')
