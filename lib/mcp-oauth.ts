@@ -6,6 +6,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { NextRequest } from 'next/server'
 import { db, initDb, newId } from './db'
+import { parseBase } from './integration-url'
 
 const ACCESS_DAYS = 30
 
@@ -13,9 +14,9 @@ export const hash = (v: string) => createHash('sha256').update(v).digest('hex')
 const secret = (prefix: string) => `${prefix}_${randomBytes(32).toString('base64url')}`
 const inDays = (d: number) => new Date(Date.now() + d * 864e5).toISOString()
 
+/** Mesma correcao dos webhooks: aceita APP_URL como https//dominio, sem protocolo etc. */
 export function baseUrl(req: NextRequest) {
-  const raw = process.env.APP_URL?.trim() || req.nextUrl.origin
-  return (/^https?:\/\//.test(raw) ? raw : `https://${raw}`).replace(/\/+$/, '')
+  return (parseBase(process.env.APP_URL) || parseBase(req.nextUrl.origin))?.origin ?? req.nextUrl.origin
 }
 export const resourceUrl = (req: NextRequest) => `${baseUrl(req)}/api/mcp`
 

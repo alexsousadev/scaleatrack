@@ -1,9 +1,11 @@
 import type { NextRequest } from 'next/server'
 
-function parseBase(value: string | undefined): URL | null {
+export function parseBase(value: string | undefined): URL | null {
   if (!value?.trim()) return null
   let base = value.trim()
   // Corrige configurações copiadas como https//dominio ou https:/dominio.
+  // Protocolo repetido (https://https//dominio): fica so o ultimo.
+  base = base.replace(/^(?:https?:?\/*)+(?=https?:?\/)/i, '')
   base = base.replace(/^(https?)\s*:\/*/i, '$1://').replace(/^(https?)\/{1,2}/i, '$1://')
   if (!/^[a-z][a-z\d+.-]*:/i.test(base)) base = `https://${base}`
   try {
