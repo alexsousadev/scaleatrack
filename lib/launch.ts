@@ -6,6 +6,8 @@ export type LaunchCard = { id: string; kind: 'image' | 'video'; hash?: string; v
 export type LaunchAd = {
   id: string; name: string; kind: 'image' | 'video' | 'carousel'
   hash?: string; videoId?: string
+  /** Id do primeiro criativo do conjunto. Vazio = conjunto proprio. Vale para "um conjunto/campanha por criativo". */
+  group?: string
   /** So no carrossel: de 2 a 10 cartoes, na ordem em que aparecem. */
   cards?: LaunchCard[]
   /** Miniatura em data URL, so para a tela. */
@@ -92,7 +94,7 @@ export function normalizeLaunch(raw: any): LaunchConfig {
   base.ads = base.ads.slice(0, 50).filter((a: any) => a && typeof a === 'object').map((a: any) => ({
     ...media(a), name: String(a.name || '').slice(0, 100),
     ...(a.kind === 'carousel' ? { kind: 'carousel', cards: (Array.isArray(a.cards) ? a.cards : []).slice(0, 10).filter((x: any) => x && typeof x === 'object').map(media) } : {}),
-    message: a.message ? String(a.message) : undefined,
+    message: a.message ? String(a.message) : undefined, group: a.group ? String(a.group) : undefined,
   }))
   return base
 }
@@ -173,8 +175,12 @@ export function launchPlan(c: LaunchConfig): Plan {
   const structure = c.budgetLevel === 'adset' && c.structure === 'single' ? 'adsets' : c.structure
   const full = (a: LaunchAd) => `${name}-${a.name.trim()}`
   const leaf = (a: LaunchAd) => ({ key: `ad:${a.id}`, name: full(a), ad: a })
-  if (structure === 'campaigns') return c.ads.map((a) => ({ key: `c:${a.id}`, name: full(a), adsets: [{ key: `s:${a.id}`, name: full(a), ads: [leaf(a)] }] }))
-  if (structure === 'adsets') return [{ key: 'c', name, adsets: c.ads.map((a) => ({ key: `s:${a.id}`, name: full(a), ads: [leaf(a)] })) }]
+  // Criativos com o mesmo `group` dividem o conjunto; o nome vem do primeiro deles.
+  const groups = new Map<string, LaunchAd[]>()
+  for (const a of c.ads) { const g = a.group || a.id; groups.set(g, [...(groups.get(g) ?? []), a]) }
+  const sets = Array.from(groups).map(([g, list]) => ({ key: `s:${g}`, name: full(list[0]), ads: list.map(leaf) }))
+  if (structure === 'campaigns') return sets.map((s) => ({ key: `c:${s.key.slice(2)}`, name: s.name, adsets: [s] }))
+  if (structure === 'adsets') return [{ key: 'c', name, adsets: sets }]
   return [{ key: 'c', name, adsets: [{ key: 's', name, ads: c.ads.map(leaf) }] }]
 }
 

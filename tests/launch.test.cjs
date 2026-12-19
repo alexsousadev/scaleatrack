@@ -42,6 +42,10 @@ assert.deepEqual(L.videosOf(car), [{ id: 'k2', videoId: '7' }])
 const opts = L.startChoices(new Date(2026, 11, 18, 15, 0))
 assert.equal(opts[0][0], '2026-12-18T23:59'); assert.equal(opts.at(-1)[0], '2026-12-19T04:59')
 assert.equal(L.startChoices(new Date(2026, 11, 19, 1, 30))[0][0], '2026-12-19T01:59')
+// Dois criativos no mesmo conjunto
+const g = { ...c, structure: 'adsets', ads: [...ads, { id: 'x', name: 'CT1-1', kind: 'image', hash: 'h', group: 'a' }] }
+assert.deepEqual(L.launchPlan(g)[0].adsets.map((s) => s.ads.map((a) => a.name)), [['X-CT1', 'X-CT1-1'], ['X-CT2']])
+assert.equal(L.launchPlan({ ...g, structure: 'campaigns' }).length, 2)
 console.log('launch ok')
 // Modelos: validos nas duas moedas e com custo maximo so onde deve
 for (const p of L.PRESETS) for (const cur of ['BRL', 'USD']) {

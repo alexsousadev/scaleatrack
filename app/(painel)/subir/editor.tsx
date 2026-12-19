@@ -94,7 +94,8 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   }
   const editAd = (adId: string, patch: Partial<LaunchAd>) => { setDirty(true); setC((old) => ({ ...old, ads: old.ads.map((a) => (a.id === adId ? { ...a, ...patch } : a)) })) }
 
-  async function addFiles(files: File[]) {
+  /** `group`: id do primeiro criativo do conjunto onde os arquivos entram. */
+  async function addFiles(files: File[], group?: string) {
     const accountId = c.accountId
     const queue = files.map((file) => ({ file, up: { id: uid(), name: file.name, progress: 0 } as Upload }))
     setUploads((u) => [...u, ...queue.map((q) => q.up)])
@@ -106,6 +107,14 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
         setUploads((u) => u.filter((x) => x.id !== up.id))
         setDirty(true)
         setC((old) => {
+          const lead = group ? old.ads.find((a) => (a.group || a.id) === group) : undefined
+          if (lead) {
+            // Igual a Meta: o segundo criativo do conjunto CT3 se chama CT3-1.
+            let k = 1
+            while (old.ads.some((a) => a.name === `${lead.name}-${k}`)) k++
+            const at = old.ads.reduce((last, a, i) => ((a.group || a.id) === group ? i : last), -1) + 1
+            return { ...old, ads: [...old.ads.slice(0, at), { id: up.id, name: `${lead.name}-${k}`, group, ...media }, ...old.ads.slice(at)] }
+          }
           let n = old.ads.length + 1
           while (old.ads.some((a) => a.name === `CT${n}`)) n++
           return { ...old, ads: [...old.ads, { id: up.id, name: `CT${n}`, ...media }] }
@@ -355,31 +364,33 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                   })}
                 </div>
                 <Group title={c.structure === 'single' ? 'Criativos do conjunto' : c.structure === 'adsets' ? 'Conjuntos (um por criativo)' : 'Campanhas (uma por criativo)'}
-                       hint={c.structure === 'single' ? 'Todos os criativos ficam no mesmo conjunto.' : 'Cada criativo que você adiciona vira um conjunto novo. Público e posicionamentos valem para todos; o texto pode mudar por criativo na etapa Anúncios.'}>
+                       hint={c.structure === 'single' ? 'Todos os criativos ficam no mesmo conjunto.' : 'Cada arquivo novo abre um conjunto. Para pôr mais de um criativo no mesmo conjunto, use "+ Criativo" na linha dele. Público e posicionamentos valem para todos.'}>
                   {c.ads.length > 0 && (
-                    <ol className="divide-y divide-line rounded-lg border border-line">
-                      {plan.flatMap((p) => p.adsets).map((s, i) => (
-                        <li key={s.key} className="flex items-center gap-3 p-3">
-                          <span className="w-6 shrink-0 text-center text-sm tabular-nums text-muted">{i + 1}</span>
-                          <div className="flex shrink-0 -space-x-2">
-                            {s.ads.slice(0, 4).map(({ key, ad }) => (
-                              <span key={key} className="grid h-11 w-11 place-items-center overflow-hidden rounded-md border border-line bg-panel-2 text-muted">
-                                {ad.thumb ? <img src={ad.thumb} alt="" className="h-full w-full object-cover" /> : <Icon name={ad.kind === 'video' ? 'play' : 'creatives'} />}
-                              </span>
-                            ))}
-                          </div>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium" title={s.name}>{s.name}</span>
-                            <span className="block text-xs text-muted">{s.ads.map(({ ad }) => `${ad.name}${ad.kind === 'video' ? ' (vídeo)' : ad.kind === 'carousel' ? ` (carrossel, ${ad.cards?.length})` : ''}`).join(', ')}{c.budgetLevel === 'adset' ? ` · ${money(c.budgetCents, currency)}/dia` : ''}</span>
-                          </span>
-                          {s.ads.length === 1 && !locked && <button type="button" onClick={() => set({ ads: c.ads.filter((x) => x.id !== s.ads[0].ad.id) })} aria-label={`Remover ${s.name}`} className="btn px-2"><Icon name="close" /></button>}
-                        </li>
+                    <div className="overflow-hidden rounded-lg border border-line text-sm">
+                      {plan.map((p) => (
+                        <div key={p.key}>
+                          <TreeRow depth={0} icon="campaigns" name={p.name} meta={c.budgetLevel === 'campaign' ? `${money(c.budgetCents, currency)}/dia` : undefined} strong />
+                          {p.adsets.map((s) => {
+                            const group = s.key.slice(2)
+                            return (
+                              <div key={s.key}>
+                                <TreeRow depth={1} icon="grid" name={s.name} meta={c.budgetLevel === 'adset' ? `${money(c.budgetCents, currency)}/dia` : undefined}
+                                         action={c.structure !== 'single' && !locked && options ? <AddInto onFiles={(f) => addFiles(f, group)} /> : undefined} />
+                                {s.ads.map(({ key, name, ad }) => (
+                                  <TreeRow key={key} depth={2} thumb={ad.thumb} icon={ad.kind === 'video' ? 'play' : 'creatives'} name={name}
+                                           meta={ad.kind === 'video' ? 'Vídeo' : ad.kind === 'carousel' ? `Carrossel · ${ad.cards?.length}` : 'Imagem'}
+                                           action={!locked ? <button type="button" onClick={() => set({ ads: c.ads.filter((x) => x.id !== ad.id) })} aria-label={`Remover ${name}`} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-panel-2 hover:text-bad"><Icon name="close" className="h-3.5 w-3.5" /></button> : undefined} />
+                                ))}
+                              </div>
+                            )
+                          })}
+                        </div>
                       ))}
-                    </ol>
+                    </div>
                   )}
                   {uploads.length > 0 && <p className="text-sm text-muted">Enviando {uploads.filter((u) => !u.error).length} arquivo(s)...</p>}
                   <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-                    <Drop disabled={!options || locked} onFiles={addFiles} title={c.ads.length ? (c.structure === 'single' ? 'Adicionar mais criativos' : 'Adicionar criativos (um conjunto para cada)') : 'Adicione os criativos'} text="Pode escolher vários de uma vez. JPG, PNG, MP4 ou MOV" />
+                    <Drop disabled={!options || locked} onFiles={addFiles} title={c.ads.length ? (c.structure === 'single' ? 'Adicionar mais criativos' : c.structure === 'adsets' ? 'Novo conjunto (um por arquivo)' : 'Nova campanha (uma por arquivo)') : 'Adicione os criativos'} text="Pode escolher vários de uma vez. JPG, PNG, MP4 ou MOV" />
                     <Drop disabled={!options || locked} onFiles={addCarousel} title="Novo carrossel" text="2 a 10 arquivos viram um criativo só" />
                   </div>
                   {!options && <p className="text-xs text-muted">Escolha a conta de anúncio na etapa Destino para poder subir arquivos.</p>}
@@ -683,6 +694,27 @@ function PixelKit({ id }: { id: string }) {
         <a href={`https://business.facebook.com/events_manager2/list/dataset/${id}/settings`} target="_blank" rel="noreferrer" className="btn h-8 shrink-0 px-2.5 text-xs">Gerar token</a>
       </div>
     </div>
+  )
+}
+
+function TreeRow({ depth, icon, thumb, name, meta, action, strong }: { depth: 0 | 1 | 2; icon: string; thumb?: string; name: string; meta?: string; action?: React.ReactNode; strong?: boolean }) {
+  return (
+    <div className={`group flex min-h-11 items-center gap-2.5 border-b border-line py-1.5 pr-2 last:border-b-0 hover:bg-panel-2/50 ${depth === 0 ? 'bg-brand/10' : ''}`} style={{ paddingLeft: 12 + depth * 22 }}>
+      {thumb ? <img src={thumb} alt="" className="h-7 w-7 shrink-0 rounded object-cover" /> : <Icon name={icon as any} className={`h-4 w-4 shrink-0 ${depth === 0 ? 'text-brand' : 'text-muted'}`} />}
+      <span className={`min-w-0 flex-1 truncate ${strong ? 'font-medium' : ''}`} title={name}>{name}</span>
+      {meta && <span className="shrink-0 text-xs tabular-nums text-muted">{meta}</span>}
+      {action}
+    </div>
+  )
+}
+
+/** "+ Criativo" num conjunto: os arquivos escolhidos entram nele. */
+function AddInto({ onFiles }: { onFiles: (files: File[]) => void }) {
+  return (
+    <label className="btn h-7 shrink-0 cursor-pointer px-2 text-xs focus-within:border-brand">
+      <Icon name="plus" className="h-3.5 w-3.5" /> Criativo
+      <input type="file" multiple accept="image/*,video/*" className="sr-only" onChange={(e) => { onFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
+    </label>
   )
 }
 
