@@ -48,7 +48,7 @@ export async function listComments(dashboardId: string) {
 function explain(e: any) {
   const m = String(e?.message || e || '')
   if (/\(#?(10|200|283)\)|permission|pages_manage_engagement|pages_read_engagement|pages_read_user_content|not authorized|does not have/i.test(m)) {
-    return 'Sem permissão para ler ou moderar comentários da página. Reconecte a conta em Integrações liberando pages_read_engagement e pages_manage_engagement, e confira se o usuário administra a página.'
+    return 'Sem permissão para ler ou moderar comentários da página. Reconecte a conta em Integrações liberando pages_read_engagement, pages_manage_engagement e pages_show_list, e confira se o usuário administra a página.'
   }
   if (/\b190\b|access token|session/i.test(m)) return 'O token da Meta venceu ou foi trocado. Conecte a conta de novo em Integrações.'
   return m.replace(/access_token=[^&\s]+/g, 'access_token=***').slice(0, 200)
@@ -64,14 +64,15 @@ async function metaPost(path: string, token: string, body: Record<string, string
 
 /** Token da pagina: pelo proprio id da pagina e, se a Meta negar, pela lista de paginas do usuario. */
 async function pageToken(pageId: string, userToken: string, cache: Map<string, string | null>): Promise<string> {
-  if (cache.has(pageId)) { const t = cache.get(pageId); if (t) return t; throw new Error('sem token da página') }
+  const cacheKey = `${userToken}:${pageId}`
+  if (cache.has(cacheKey)) { const t = cache.get(cacheKey); if (t) return t; throw new Error('sem token da página') }
   let token: string | null = null
   let failure: unknown
   try { token = (await graph<any>(`${GRAPH}/${pageId}?fields=access_token&access_token=${encodeURIComponent(userToken)}`)).access_token || null } catch (e) { failure = e }
   if (!token) {
     try { token = (await graphAll<any>(`${GRAPH}/me/accounts?fields=id,access_token&limit=100&access_token=${encodeURIComponent(userToken)}`)).find((p) => String(p.id) === pageId)?.access_token || null } catch (e) { failure ??= e }
   }
-  cache.set(pageId, token)
+  cache.set(cacheKey, token)
   if (!token) throw failure ?? new Error('permission: o usuário da conta não administra esta página')
   return token
 }
@@ -79,6 +80,7 @@ async function pageToken(pageId: string, userToken: string, cache: Map<string, s
 async function moderate(dashboardId: string, s: CommentSettings, status: CommentStatus) {
   const accounts = (await db.execute({ sql: `SELECT account_id, access_token FROM ad_accounts WHERE dashboard_id = ? AND platform = 'meta' AND enabled = 1 AND access_token <> ''`, args: [dashboardId] })).rows as any[]
   const pages = new Map<string, string | null>()
+  const seenStories = new Set<string>()
   const errors = new Set<string>()
   const since = Date.now() - LOOKBACK_MS
   let fresh = 0
@@ -89,21 +91,32 @@ async function moderate(dashboardId: string, s: CommentSettings, status: Comment
       args: [dashboardId, String(acc.account_id)],
     })).rows.map((r: any) => String(r.object_id))
     if (!ads.length) continue
-    let stories: Record<string, any> = {}
+    const stories = new Map<string, string>()
     try {
-      stories = await graph<Record<string, any>>(`${GRAPH}/?ids=${ads.join(',')}&fields=creative{effective_object_story_id}&access_token=${encodeURIComponent(userToken)}`)
+      for (let i = 0; i < ads.length; i += 50) {
+        const batch = ads.slice(i, i + 50)
+        const filter = encodeURIComponent(JSON.stringify([{ field: 'ad.id', operator: 'IN', value: batch }]))
+        const page = await graph<{ data?: any[] }>(
+          `${GRAPH}/act_${acc.account_id}/ads?filtering=${filter}&fields=id,creative{effective_object_story_id}&limit=50&access_token=${encodeURIComponent(userToken)}`,
+        )
+        for (const ad of page.data || []) {
+          if (ad?.id) stories.set(String(ad.id), String(ad.creative?.effective_object_story_id || ''))
+        }
+      }
     } catch (e) { errors.add(explain(e)); continue }
     for (const adId of ads) {
       if (fresh >= MAX_NEW_PER_RUN) break
-      const story = String(stories[adId]?.creative?.effective_object_story_id || '')
+      const story = stories.get(adId) || ''
       const [pageId] = story.split('_')
       if (!pageId || !story.includes('_')) continue
+      if (seenStories.has(story)) { status.checked++; continue }
       let token: string
       try { token = await pageToken(pageId, userToken, pages) } catch (e) { errors.add(explain(e)); continue }
       let comments: any[]
       try {
         comments = (await graph<any>(`${GRAPH}/${story}/comments?fields=id,message,from{id,name},created_time,is_hidden&filter=stream&order=reverse_chronological&limit=50&access_token=${encodeURIComponent(token)}`)).data || []
       } catch (e) { errors.add(explain(e)); continue }
+      seenStories.add(story)
       status.checked++
       const recent = comments.filter((c) => c?.id && Date.parse(c.created_time) >= since && String(c.from?.id || '') !== pageId)
       if (!recent.length) continue

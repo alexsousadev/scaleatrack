@@ -274,7 +274,7 @@ export async function publishLaunch(dashboardId: string, id: string, activate: b
         }
       }
     }
-    const added = (await turnedOn(c, plan.flatMap((p) => p.adsets.flatMap((s) => s.ads.map((a) => result.ids[a.key]))), token))
+    const added = (await turnedOn(c, act, plan.flatMap((p) => p.adsets.flatMap((s) => s.ads.map((a) => result.ids[a.key]))), token))
     result.warnings = [...new Set([...result.warnings, ...added])]
     if (activate) {
       for (const campaign of plan) await post(result.ids[campaign.key], token, { status: 'ACTIVE' })
@@ -290,12 +290,21 @@ export async function publishLaunch(dashboardId: string, id: string, activate: b
 }
 
 /** Le os anuncios criados e avisa se a Meta ligou algum extra que nao foi pedido. */
-async function turnedOn(c: LaunchConfig, ids: string[], token: string): Promise<string[]> {
+async function turnedOn(c: LaunchConfig, act: string, ids: string[], token: string): Promise<string[]> {
   try {
     const found = new Set<string>()
+    const statuses = ['ACTIVE', 'PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'PENDING_REVIEW', 'IN_PROCESS']
     for (let i = 0; i < ids.length; i += 50) {
-      const r = await graph<Record<string, any>>(`${GRAPH}/?ids=${ids.slice(i, i + 50).join(',')}&fields=creative{degrees_of_freedom_spec,contextual_multi_ads}&access_token=${encodeURIComponent(token)}`)
-      for (const ad of Object.values(r)) {
+      const batch = ids.slice(i, i + 50).filter(Boolean)
+      if (!batch.length) continue
+      const filter = encodeURIComponent(JSON.stringify([
+        { field: 'ad.id', operator: 'IN', value: batch },
+        { field: 'ad.effective_status', operator: 'IN', value: statuses },
+      ]))
+      const r = await graph<{ data?: any[] }>(
+        `${GRAPH}/${act}/ads?filtering=${filter}&fields=id,creative{degrees_of_freedom_spec,contextual_multi_ads}&limit=50&access_token=${encodeURIComponent(token)}`,
+      )
+      for (const ad of r.data || []) {
         for (const [key, v] of Object.entries<any>(ad.creative?.degrees_of_freedom_spec?.creative_features_spec || {})) if (v?.enroll_status === 'OPT_IN' && !c.extras.includes(key)) found.add(EXTRAS.find((e) => e.key === key)?.label ?? key)
         if (!c.multiAdvertiser && ad.creative?.contextual_multi_ads?.enroll_status === 'OPT_IN') found.add('Anúncios com vários anunciantes')
       }
