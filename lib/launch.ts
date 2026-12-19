@@ -108,28 +108,27 @@ export const videosOf = (ad: LaunchAd): { id: string; videoId: string }[] =>
 const isUrl = (v: string) => { try { return new URL(v).protocol === 'https:' } catch { return false } }
 
 export const STEPS = [
-  { id: 'destino', label: 'Destino' }, { id: 'estrutura', label: 'Estrutura' }, { id: 'publico', label: 'Público' }, { id: 'anuncios', label: 'Anúncios' }, { id: 'revisao', label: 'Revisão' },
+  { id: 'campanha', label: 'Campanha' }, { id: 'conjunto', label: 'Conjunto de anúncios' }, { id: 'anuncio', label: 'Anúncio' }, { id: 'revisao', label: 'Revisão' },
 ] as const
 export type StepId = (typeof STEPS)[number]['id']
 
 /** O que falta para enviar, com a etapa onde se resolve. `minBudget` em centavos da moeda da conta. */
 export function launchIssues(c: LaunchConfig, minBudget = 0): { step: StepId; text: string }[] {
   const out: { step: StepId; text: string }[] = []
-  let step: StepId = 'destino'
+  let step: StepId = 'campanha'
   const need = (ok: unknown, text: string) => { if (!ok) out.push({ step, text }) }
   need(c.accountId, 'Escolha a conta de anúncio.')
-  need(/^\d+$/.test(c.pageId), 'Escolha a página do Facebook.')
-  need(/^\d+$/.test(c.pixelId), 'Escolha o pixel.')
-  need(isUrl(c.link), 'O link da página precisa ser completo e começar com https://')
-  step = 'estrutura'
   need(c.name.trim(), 'Dê um nome para a campanha.')
   need(Number.isInteger(c.budgetCents) && c.budgetCents > 0 && c.budgetCents >= minBudget, minBudget ? `O orçamento mínimo desta conta é ${(minBudget / 100).toFixed(2).replace('.', ',')} por dia.` : 'Defina o orçamento diário.')
   need(c.bid !== 'cap' || c.costCapCents > 0, 'Defina o custo máximo por resultado.')
-  step = 'publico'
+  step = 'conjunto'
+  need(/^\d+$/.test(c.pixelId), 'Escolha o pixel.')
   need(c.worldwide || c.countries.length, 'Escolha pelo menos um país.')
   need(c.ageMin >= 18 && c.ageMax <= 65 && c.ageMin <= c.ageMax, 'A idade precisa ficar entre 18 e 65, com a mínima menor que a máxima.')
   need(c.placements.length, 'Escolha pelo menos um posicionamento.')
-  step = 'anuncios'
+  step = 'anuncio'
+  need(/^\d+$/.test(c.pageId), 'Escolha a página do Facebook.')
+  need(isUrl(c.link), 'O link da página precisa ser completo e começar com https://')
   need(c.ads.length, 'Adicione pelo menos uma imagem ou vídeo.')
   need(c.ads.every((a) => a.name.trim()), 'Todo anúncio precisa de um nome.')
   need(c.ads.every((a) => a.kind !== 'carousel' || (a.cards!.length >= 2 && a.cards!.length <= 10)), 'Todo carrossel precisa de 2 a 10 cartões.')

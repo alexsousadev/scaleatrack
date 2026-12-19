@@ -37,7 +37,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   const [notice, setNotice] = useState<Notice | null>(opened.launch?.result.error ? { tone: 'bad', text: opened.launch.result.error } : null)
   const [dialog, setDialog] = useState<'publish' | 'template' | 'pixel' | null>(null)
   const [base, setBase] = useState('')
-  const [step, setStep] = useState<StepId>(opened.launch && opened.launch.status !== 'draft' ? 'revisao' : 'destino')
+  const [step, setStep] = useState<StepId>(opened.launch && opened.launch.status !== 'draft' ? 'revisao' : 'campanha')
   /** Etapas ja visitadas: so elas mostram o que falta. */
   const [seen, setSeen] = useState<Set<StepId>>(new Set())
   const [shown, setShown] = useState('')
@@ -251,28 +251,6 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
             </>
           )}
         </div>
-        <nav aria-label="Etapas" className="mt-4">
-          <ol className="flex">
-            {STEPS.map((s, i) => {
-              const wrong = issues.some((x) => x.step === s.id)
-              const done = s.id === 'revisao' ? status === 'done' : !wrong
-              const alert = wrong && seen.has(s.id)
-              const current = s.id === step
-              return (
-                <li key={s.id} className="relative flex-1">
-                  {i > 0 && <span aria-hidden="true" className={`absolute right-1/2 top-4 h-0.5 w-full transition-colors duration-300 ${issues.some((x) => x.step === STEPS[i - 1].id) ? 'bg-line' : 'bg-brand'}`} />}
-                  <button type="button" onClick={() => go(s.id)} aria-current={current ? 'step' : undefined} className="relative z-10 flex w-full flex-col items-center gap-1.5 rounded-md">
-                    <span className={`grid h-8 w-8 place-items-center rounded-full border-2 text-sm font-semibold transition-colors duration-300 ${current ? 'border-brand bg-accent text-white' : alert ? 'border-warn bg-panel text-warn' : done ? 'border-brand bg-panel text-brand' : 'border-line bg-panel text-muted'}`}>
-                      {!current && alert ? <Icon name="alert" /> : !current && done ? <Icon name="check" /> : i + 1}
-                    </span>
-                    <span className={`text-xs sm:text-sm ${current ? 'font-medium text-fg' : 'text-muted'}`}>{s.label}</span>
-                    {alert && <span className="sr-only">, faltam dados</span>}
-                  </button>
-                </li>
-              )
-            })}
-          </ol>
-        </nav>
       </div>
 
       <div ref={noticeRef} aria-live="polite">
@@ -284,12 +262,61 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
         )}
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
+      <div className="grid items-start gap-5 lg:grid-cols-[18rem_minmax(0,1fr)] 2xl:grid-cols-[18rem_minmax(0,1fr)_21rem]">
+        <nav aria-label="Estrutura da campanha" className="card min-w-0 space-y-4 p-3 lg:sticky lg:top-6">
+          <fieldset disabled={!!busy} className="min-w-0 space-y-4">
+                <Group title={c.structure === 'single' ? 'Criativos do conjunto' : c.structure === 'adsets' ? 'Conjuntos (um por criativo)' : 'Campanhas (uma por criativo)'}
+                       hint={c.structure === 'single' ? 'Todos os criativos ficam no mesmo conjunto.' : 'Cada arquivo novo abre um conjunto. Para pôr mais de um criativo no mesmo conjunto, use "+ Criativo" na linha dele. Público e posicionamentos valem para todos.'}>
+                  {c.ads.length === 0 && (
+                    <div className="overflow-hidden rounded-lg border border-line text-sm">
+                      <TreeRow depth={0} icon="campaigns" name={c.name || 'Nova campanha'} active={step === 'campanha'} onClick={() => go('campanha')} strong />
+                      <TreeRow depth={1} icon="grid" name="Conjunto de anúncios" active={step === 'conjunto'} onClick={() => go('conjunto')} />
+                      <TreeRow depth={2} icon="creatives" name="Anúncio" active={step === 'anuncio'} onClick={() => go('anuncio')} />
+                    </div>
+                  )}
+                  {c.ads.length > 0 && (
+                    <div className="overflow-hidden rounded-lg border border-line text-sm">
+                      {plan.map((p) => (
+                        <div key={p.key}>
+                          <TreeRow depth={0} icon="campaigns" name={p.name} active={step === 'campanha'} onClick={() => go('campanha')} meta={c.budgetLevel === 'campaign' ? `${money(c.budgetCents, currency)}/dia` : undefined} strong />
+                          {p.adsets.map((s) => {
+                            const group = s.key.slice(2)
+                            return (
+                              <div key={s.key}>
+                                <TreeRow depth={1} icon="grid" name={s.name} active={step === 'conjunto'} onClick={() => go('conjunto')} meta={c.budgetLevel === 'adset' ? `${money(c.budgetCents, currency)}/dia` : undefined}
+                                         action={c.structure !== 'single' && !locked && options ? <AddInto onFiles={(f) => addFiles(f, group)} /> : undefined} />
+                                {s.ads.map(({ key, name, ad }) => (
+                                  <TreeRow key={key} depth={2} active={step === 'anuncio' && current?.id === ad.id} onClick={() => { setShown(ad.id); go('anuncio') }} thumb={ad.thumb} icon={ad.kind === 'video' ? 'play' : 'creatives'} name={name}
+                                           meta={ad.kind === 'video' ? 'Vídeo' : ad.kind === 'carousel' ? `Carrossel · ${ad.cards?.length}` : 'Imagem'}
+                                           action={!locked ? <button type="button" onClick={() => set({ ads: c.ads.filter((x) => x.id !== ad.id) })} aria-label={`Remover ${name}`} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-panel-2 hover:text-bad"><Icon name="close" className="h-3.5 w-3.5" /></button> : undefined} />
+                                ))}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {uploads.length > 0 && <p className="text-sm text-muted">Enviando {uploads.filter((u) => !u.error).length} arquivo(s)...</p>}
+                  <div className="grid gap-2">
+                    <Drop disabled={!options || locked} onFiles={addFiles} title={c.ads.length ? (c.structure === 'single' ? 'Adicionar mais criativos' : c.structure === 'adsets' ? 'Novo conjunto (um por arquivo)' : 'Nova campanha (uma por arquivo)') : 'Adicione os criativos'} text="Pode escolher vários de uma vez. JPG, PNG, MP4 ou MOV" />
+                    <Drop disabled={!options || locked} onFiles={addCarousel} title="Novo carrossel" text="2 a 10 arquivos viram um criativo só" />
+                  </div>
+                  {!options && <p className="text-xs text-muted">Escolha a conta de anúncio no nível da campanha para poder subir arquivos.</p>}
+                </Group>
+          </fieldset>
+          <button type="button" onClick={() => go('revisao')} aria-current={step === 'revisao' ? 'step' : undefined} className={`btn w-full justify-center ${step === 'revisao' ? 'btn-primary' : ''}`}>
+            {issues.length ? <><Icon name="alert" className="h-4 w-4 text-warn" /> Revisar ({issues.length} pendente{issues.length > 1 ? 's' : ''})</> : <><Icon name="check" className="h-4 w-4" /> Revisar e publicar</>}
+          </button>
+        </nav>
         <div className="card min-w-0">
           <fieldset key={step} disabled={(locked || !!busy) && step !== 'revisao'} className="step-in min-w-0 space-y-8 p-4 md:p-6">
-            {step === 'destino' && (
+            {step === 'campanha' && (
               <>
-                <Title text="Para onde o anúncio leva" />
+                <LevelTitle icon="campaigns" kind="Campanha" text={c.name || 'Nova campanha'} />
+                <Field label="Nome da campanha" hint={`Os anúncios saem como ${c.name || '16-DEZ-CM'}-CT1, ${c.name || '16-DEZ-CM'}-CT2.`}>
+                  <input value={c.name} onChange={(e) => set({ name: e.target.value })} maxLength={120} placeholder="Ex: 16-DEZ-CM" className="field w-full" />
+                </Field>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Conta de anúncio">
                     <select value={c.accountId} onChange={(e) => changeAccount(e.target.value)} className="field w-full">
@@ -304,21 +331,41 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                     </select>
                   </Field>
                 </div>
-                <Field label="Link da página de vendas"><input type="url" value={c.link} onChange={(e) => set({ link: e.target.value.trim() })} placeholder="https://seusite.com/oferta" className="field w-full" /></Field>
-                <Group title="Quem anuncia">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Página do Facebook">
-                      <select value={c.pageId} disabled={!options} onChange={(e) => set({ pageId: e.target.value, instagramId: options?.pages.find((p) => p.id === e.target.value)?.instagramId ?? '' })} className="field w-full">
-                        <option value="">{options ? 'Escolha a página' : 'Carregando...'}</option>
-                        {c.pageId && !page && <option value={c.pageId}>Página {c.pageId}</option>}
-                        {options?.pages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      </select>
-                    </Field>
-                    <Field label="ID do Instagram" hint={c.instagramId ? undefined : 'Sem ele, o anúncio aparece no Instagram com o nome da página.'}>
-                      <input inputMode="numeric" value={c.instagramId} onChange={(e) => set({ instagramId: e.target.value.replace(/\D/g, '') })} placeholder="Opcional" className="field w-full" />
-                    </Field>
-                  </div>
+                <Group title="Estrutura">
+                <div role="radiogroup" aria-label="Como dividir os criativos" className="grid gap-3 sm:grid-cols-3">
+                  {([['campaigns', 'Uma campanha por criativo', 'Cada criativo com orçamento próprio'], ['adsets', 'Um conjunto por criativo', 'Vários conjuntos na mesma campanha'], ['single', 'Todos juntos', 'A Meta escolhe qual criativo entregar']] as const).map(([v, title, text]) => {
+                    const on = c.structure === v
+                    return (
+                      <label key={v} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-colors focus-within:border-brand sm:flex-col sm:text-center ${on ? 'border-brand bg-brand/10' : 'border-line hover:border-muted'}`}>
+                        <input type="radio" name="structure" className="sr-only" checked={on} onChange={() => set({ structure: v, ...(v === 'single' ? { budgetLevel: 'campaign' as const } : {}) })} />
+                        <Tree shape={v} active={on} />
+                        <span><span className="block text-sm font-medium">{title}</span><span className="mt-0.5 block text-xs text-muted">{text}</span></span>
+                      </label>
+                    )
+                  })}
+                </div>
                 </Group>
+                <Group title="Orçamento">
+                  <Choice label="Onde fica" value={c.budgetLevel} onChange={(budgetLevel) => set({ budgetLevel, ...(budgetLevel === 'adset' && c.structure === 'single' ? { structure: 'adsets' as const } : {}) })} options={[['campaign', 'Na campanha (CBO)'], ['adset', 'No conjunto (ABO)']]} />
+                  {c.budgetLevel === 'adset' && <p className="text-xs text-muted">ABO: cada criativo vai para o próprio conjunto, com o orçamento abaixo em cada um.</p>}
+                  <div className="flex flex-wrap items-end gap-3">
+                    <Money key={`b${c.accountId}${base}${quick}`} label={`Por dia, em cada ${c.budgetLevel === 'campaign' ? 'campanha' : 'conjunto'} (${currency})`} cents={c.budgetCents} onChange={(budgetCents) => set({ budgetCents })} />
+                    <div className="flex flex-wrap gap-1.5">
+                      {(currency === 'BRL' ? [1500, 2000, 3000, 5000] : [280, 400, 560, 1000]).map((v) => <button key={v} type="button" aria-pressed={c.budgetCents === v} onClick={() => { set({ budgetCents: v }); setQuick(quick + 1) }} className={`btn tabular-nums ${c.budgetCents === v ? 'border-brand bg-brand/15' : ''}`}>{money(v, currency)}</button>)}
+                    </div>
+                  </div>
+                  {!!options?.minBudget && <p className="text-xs text-muted">Mínimo da conta: {money(options.minBudget, currency)}</p>}
+                  <Choice label="Estratégia de lance" value={c.bid} onChange={(bid) => set({ bid })} options={[['volume', 'Maior volume'], ['cap', 'Custo máximo']]} />
+                  {c.bid === 'cap' && <Money key={`c${c.accountId}${base}`} label={`Custo máximo por resultado (${currency})`} hint="A Meta tenta manter a média abaixo deste valor. Baixo demais, a campanha não entrega." cents={c.costCapCents} onChange={(costCapCents) => set({ costCapCents })} />}
+                </Group>
+                {options?.warnings.map((w) => <p key={w} className="text-sm text-warn">{w}</p>)}
+              </>
+            )}
+
+            {step === 'conjunto' && (
+              <>
+                <LevelTitle icon="grid" kind="Conjunto de anúncios" text={adsets > 1 ? `${adsets} conjuntos, mesma configuração` : (plan[0]?.adsets[0]?.name || 'Conjunto')} />
+                {adsets > 1 && <p className="-mt-5 text-sm text-muted">O que você muda aqui vale para todos os conjuntos desta campanha.</p>}
                 <Group title="O que a Meta mede">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
@@ -341,86 +388,13 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                     </Field>
                   </div>
                 </Group>
-                {options?.warnings.map((w) => <p key={w} className="text-sm text-warn">{w}</p>)}
-              </>
-            )}
-
-            {step === 'estrutura' && (
-              <>
-                <Title text="Como montar a campanha" />
-                <Field label="Nome da campanha" hint={`Os anúncios saem como ${c.name || '16-DEZ-CM'}-CT1, ${c.name || '16-DEZ-CM'}-CT2.`}>
-                  <input value={c.name} onChange={(e) => set({ name: e.target.value })} maxLength={120} placeholder="Ex: 16-DEZ-CM" className="field w-full" />
-                </Field>
-                <div role="radiogroup" aria-label="Como dividir os criativos" className="grid gap-3 sm:grid-cols-3">
-                  {([['campaigns', 'Uma campanha por criativo', 'Cada criativo com orçamento próprio'], ['adsets', 'Um conjunto por criativo', 'Vários conjuntos na mesma campanha'], ['single', 'Todos juntos', 'A Meta escolhe qual criativo entregar']] as const).map(([v, title, text]) => {
-                    const on = c.structure === v
-                    return (
-                      <label key={v} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-colors focus-within:border-brand sm:flex-col sm:text-center ${on ? 'border-brand bg-brand/10' : 'border-line hover:border-muted'}`}>
-                        <input type="radio" name="structure" className="sr-only" checked={on} onChange={() => set({ structure: v, ...(v === 'single' ? { budgetLevel: 'campaign' as const } : {}) })} />
-                        <Tree shape={v} active={on} />
-                        <span><span className="block text-sm font-medium">{title}</span><span className="mt-0.5 block text-xs text-muted">{text}</span></span>
-                      </label>
-                    )
-                  })}
-                </div>
-                <Group title={c.structure === 'single' ? 'Criativos do conjunto' : c.structure === 'adsets' ? 'Conjuntos (um por criativo)' : 'Campanhas (uma por criativo)'}
-                       hint={c.structure === 'single' ? 'Todos os criativos ficam no mesmo conjunto.' : 'Cada arquivo novo abre um conjunto. Para pôr mais de um criativo no mesmo conjunto, use "+ Criativo" na linha dele. Público e posicionamentos valem para todos.'}>
-                  {c.ads.length > 0 && (
-                    <div className="overflow-hidden rounded-lg border border-line text-sm">
-                      {plan.map((p) => (
-                        <div key={p.key}>
-                          <TreeRow depth={0} icon="campaigns" name={p.name} meta={c.budgetLevel === 'campaign' ? `${money(c.budgetCents, currency)}/dia` : undefined} strong />
-                          {p.adsets.map((s) => {
-                            const group = s.key.slice(2)
-                            return (
-                              <div key={s.key}>
-                                <TreeRow depth={1} icon="grid" name={s.name} meta={c.budgetLevel === 'adset' ? `${money(c.budgetCents, currency)}/dia` : undefined}
-                                         action={c.structure !== 'single' && !locked && options ? <AddInto onFiles={(f) => addFiles(f, group)} /> : undefined} />
-                                {s.ads.map(({ key, name, ad }) => (
-                                  <TreeRow key={key} depth={2} thumb={ad.thumb} icon={ad.kind === 'video' ? 'play' : 'creatives'} name={name}
-                                           meta={ad.kind === 'video' ? 'Vídeo' : ad.kind === 'carousel' ? `Carrossel · ${ad.cards?.length}` : 'Imagem'}
-                                           action={!locked ? <button type="button" onClick={() => set({ ads: c.ads.filter((x) => x.id !== ad.id) })} aria-label={`Remover ${name}`} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-panel-2 hover:text-bad"><Icon name="close" className="h-3.5 w-3.5" /></button> : undefined} />
-                                ))}
-                              </div>
-                            )
-                          })}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {uploads.length > 0 && <p className="text-sm text-muted">Enviando {uploads.filter((u) => !u.error).length} arquivo(s)...</p>}
-                  <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-                    <Drop disabled={!options || locked} onFiles={addFiles} title={c.ads.length ? (c.structure === 'single' ? 'Adicionar mais criativos' : c.structure === 'adsets' ? 'Novo conjunto (um por arquivo)' : 'Nova campanha (uma por arquivo)') : 'Adicione os criativos'} text="Pode escolher vários de uma vez. JPG, PNG, MP4 ou MOV" />
-                    <Drop disabled={!options || locked} onFiles={addCarousel} title="Novo carrossel" text="2 a 10 arquivos viram um criativo só" />
-                  </div>
-                  {!options && <p className="text-xs text-muted">Escolha a conta de anúncio na etapa Destino para poder subir arquivos.</p>}
-                </Group>
-                <Group title="Orçamento">
-                  <Choice label="Onde fica" value={c.budgetLevel} onChange={(budgetLevel) => set({ budgetLevel, ...(budgetLevel === 'adset' && c.structure === 'single' ? { structure: 'adsets' as const } : {}) })} options={[['campaign', 'Na campanha (CBO)'], ['adset', 'No conjunto (ABO)']]} />
-                  {c.budgetLevel === 'adset' && <p className="text-xs text-muted">ABO: cada criativo vai para o próprio conjunto, com o orçamento abaixo em cada um.</p>}
-                  <div className="flex flex-wrap items-end gap-3">
-                    <Money key={`b${c.accountId}${base}${quick}`} label={`Por dia, em cada ${c.budgetLevel === 'campaign' ? 'campanha' : 'conjunto'} (${currency})`} cents={c.budgetCents} onChange={(budgetCents) => set({ budgetCents })} />
-                    <div className="flex flex-wrap gap-1.5">
-                      {(currency === 'BRL' ? [1500, 2000, 3000, 5000] : [280, 400, 560, 1000]).map((v) => <button key={v} type="button" aria-pressed={c.budgetCents === v} onClick={() => { set({ budgetCents: v }); setQuick(quick + 1) }} className={`btn tabular-nums ${c.budgetCents === v ? 'border-brand bg-brand/15' : ''}`}>{money(v, currency)}</button>)}
-                    </div>
-                  </div>
-                  {!!options?.minBudget && <p className="text-xs text-muted">Mínimo da conta: {money(options.minBudget, currency)}</p>}
-                  <Choice label="Estratégia de lance" value={c.bid} onChange={(bid) => set({ bid })} options={[['volume', 'Maior volume'], ['cap', 'Custo máximo']]} />
-                  {c.bid === 'cap' && <Money key={`c${c.accountId}${base}`} label={`Custo máximo por resultado (${currency})`} hint="A Meta tenta manter a média abaixo deste valor. Baixo demais, a campanha não entrega." cents={c.costCapCents} onChange={(costCapCents) => set({ costCapCents })} />}
-                </Group>
-                <Field label="Início" hint="Horário da operação. Sem horário, começa quando a campanha for ativada.">
+                <Field label="Início da veiculação" hint="Horário da operação. Sem horário, começa quando a campanha for ativada.">
                   <select value={c.startAt} onChange={(e) => set({ startAt: e.target.value })} className="field w-full sm:w-64">
                     <option value="">Assim que ativar</option>
                     {c.startAt && !starts.some(([v]) => v === c.startAt) && <option value={c.startAt}>{new Date(c.startAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</option>}
                     {starts.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                   </select>
                 </Field>
-              </>
-            )}
-
-            {step === 'publico' && (
-              <>
-                <Title text="Quem vai ver" />
                 <Group title="Onde">
                   <Choice label="Entregar em" value={c.worldwide} onChange={(worldwide) => set({ worldwide })} options={[[true, 'Mundo inteiro'], [false, 'Escolher países']]} />
                   {!c.worldwide && (
@@ -460,9 +434,23 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
               </>
             )}
 
-            {step === 'anuncios' && (
+            {step === 'anuncio' && (
               <>
-                <Title text="Criativos e texto" />
+                <LevelTitle icon="creatives" kind="Anúncio" text={current ? `${c.name.trim() || 'Campanha'}-${current.name}` : 'Anúncios'} />
+                <Group title="Quem anuncia">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Página do Facebook">
+                      <select value={c.pageId} disabled={!options} onChange={(e) => set({ pageId: e.target.value, instagramId: options?.pages.find((p) => p.id === e.target.value)?.instagramId ?? '' })} className="field w-full">
+                        <option value="">{options ? 'Escolha a página' : 'Carregando...'}</option>
+                        {c.pageId && !page && <option value={c.pageId}>Página {c.pageId}</option>}
+                        {options?.pages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="ID do Instagram" hint={c.instagramId ? undefined : 'Sem ele, o anúncio aparece no Instagram com o nome da página.'}>
+                      <input inputMode="numeric" value={c.instagramId} onChange={(e) => set({ instagramId: e.target.value.replace(/\D/g, '') })} placeholder="Opcional" className="field w-full" />
+                    </Field>
+                  </div>
+                </Group>
                 <Group title="Arquivos" hint="Cada arquivo vira um anúncio. No carrossel, os arquivos escolhidos juntos viram um anúncio só. Tudo sobe na hora para a biblioteca de mídia da conta, sem criar anúncio.">
                   <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
                     <Drop disabled={!options || locked} onFiles={addFiles} />
@@ -499,6 +487,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                     </ul>
                   )}
                 </Group>
+                <Field label="Link da página de vendas"><input type="url" value={c.link} onChange={(e) => set({ link: e.target.value.trim() })} placeholder="https://seusite.com/oferta" className="field w-full" /></Field>
                 <Group title="Texto" hint={c.ads.length > 1 ? 'Vale para todos os anúncios.' : undefined}>
                   <Field label="Texto principal"><textarea value={c.message} onChange={(e) => set({ message: e.target.value })} rows={6} className="field h-auto w-full py-2 leading-relaxed" /></Field>
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -552,10 +541,9 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                 <Title text={locked ? 'O que foi enviado' : 'Confira antes de enviar'} />
                 <dl className="divide-y divide-line border-y border-line text-sm">
                   {([
-                    ['destino', 'Destino', [data.accounts.find((a) => a.id === c.accountId)?.name, page?.name, options?.pixels.find((p) => p.id === c.pixelId)?.name && `pixel ${options.pixels.find((p) => p.id === c.pixelId)!.name}`, c.link]],
-                    ['estrutura', 'Estrutura', [`${plural(plan.length, 'campanha', 'campanhas')}, ${plural(adsets, 'conjunto', 'conjuntos')}, ${plural(c.ads.length, 'anúncio', 'anúncios')}`, `${c.budgetLevel === 'campaign' ? 'CBO' : 'ABO'} de ${money(c.budgetCents, currency)}`, c.bid === 'cap' ? `custo máximo de ${money(c.costCapCents, currency)}` : 'maior volume', c.startAt && `início em ${new Date(c.startAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`]],
-                    ['publico', 'Público', [c.worldwide ? 'Mundo inteiro' : list(c.countries, COUNTRIES), c.excluded.length > 0 && `menos ${list(c.excluded, COUNTRIES)}`, c.locales.length > 0 && list(c.locales, LOCALES), `${c.ageMin} a ${c.ageMax === 65 ? '65+' : c.ageMax} anos`, c.gender ? (c.gender === 2 ? 'mulheres' : 'homens') : '', c.advantage && 'Advantage+', c.mobileOnly && 'só celular']],
-                    ['anuncios', 'Anúncios', [c.headline || 'Sem título', extrasOn ? `${extrasOn} extras da Meta ligados` : 'extras da Meta desligados']],
+                    ['campanha', 'Campanha', [data.accounts.find((a) => a.id === c.accountId)?.name, `${plural(plan.length, 'campanha', 'campanhas')}, ${plural(adsets, 'conjunto', 'conjuntos')}, ${plural(c.ads.length, 'anúncio', 'anúncios')}`, `${c.budgetLevel === 'campaign' ? 'CBO' : 'ABO'} de ${money(c.budgetCents, currency)}`, c.bid === 'cap' ? `custo máximo de ${money(c.costCapCents, currency)}` : 'maior volume']],
+                    ['conjunto', 'Conjunto', [options?.pixels.find((p) => p.id === c.pixelId)?.name && `pixel ${options.pixels.find((p) => p.id === c.pixelId)!.name}`, c.startAt && `início em ${new Date(c.startAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`, c.worldwide ? 'Mundo inteiro' : list(c.countries, COUNTRIES), c.excluded.length > 0 && `menos ${list(c.excluded, COUNTRIES)}`, c.locales.length > 0 && list(c.locales, LOCALES), `${c.ageMin} a ${c.ageMax === 65 ? '65+' : c.ageMax} anos`, c.gender ? (c.gender === 2 ? 'mulheres' : 'homens') : '', c.advantage && 'Advantage+', c.mobileOnly && 'só celular']],
+                    ['anuncio', 'Anúncio', [page?.name, c.link, c.headline || 'Sem título', extrasOn ? `${extrasOn} extras da Meta ligados` : 'extras da Meta desligados']],
                   ] as [StepId, string, (string | false | undefined)[]][]).map(([id2, label, parts]) => (
                     <div key={id2} className="flex items-start gap-3 py-3">
                       <dt className="w-20 shrink-0 text-muted">{label}</dt>
@@ -611,12 +599,12 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
             <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3 md:px-6">
               {at > 0 && <button type="button" onClick={() => go(STEPS[at - 1].id)} className="btn">Voltar</button>}
               <p className="min-w-0 flex-1 text-sm text-muted">{seen.has(step) && missing.length ? missing[0].text : ''}</p>
-              <button type="button" onClick={() => go(STEPS[at + 1].id)} className="btn btn-primary">{at === STEPS.length - 2 ? 'Revisar' : 'Continuar'}</button>
+              <button type="button" onClick={() => go(STEPS[at + 1].id)} className="btn btn-primary">{at === STEPS.length - 2 ? 'Revisar' : `Ir para ${STEPS[at + 1].label.toLowerCase()}`}</button>
             </div>
           )}
         </div>
 
-        <aside className="space-y-4 lg:sticky lg:top-6">
+        <aside className="space-y-4 lg:col-span-2 2xl:col-span-1 2xl:sticky 2xl:top-6">
           <AdPreview c={c} pageName={page?.name ?? ''} selected={shown} onSelect={setShown} />
           {c.ads.length > 0 && <p className="px-1 text-sm text-muted">{plural(plan.length, 'campanha', 'campanhas')}, {plural(adsets, 'conjunto', 'conjuntos')}, {plural(c.ads.length, 'anúncio', 'anúncios')}. <span className="tabular-nums text-fg">{total}</span> por dia.</p>}
         </aside>
@@ -697,11 +685,12 @@ function PixelKit({ id }: { id: string }) {
   )
 }
 
-function TreeRow({ depth, icon, thumb, name, meta, action, strong }: { depth: 0 | 1 | 2; icon: string; thumb?: string; name: string; meta?: string; action?: React.ReactNode; strong?: boolean }) {
+function TreeRow({ depth, icon, thumb, name, meta, action, strong, active, onClick }: { depth: 0 | 1 | 2; icon: string; thumb?: string; name: string; meta?: string; action?: React.ReactNode; strong?: boolean; active?: boolean; onClick?: () => void }) {
   return (
-    <div className={`group flex min-h-11 items-center gap-2.5 border-b border-line py-1.5 pr-2 last:border-b-0 hover:bg-panel-2/50 ${depth === 0 ? 'bg-brand/10' : ''}`} style={{ paddingLeft: 12 + depth * 22 }}>
+    <div onClick={onClick} className={`group relative flex min-h-10 items-center gap-2 border-b border-line py-1.5 pr-2 transition-colors last:border-b-0 ${onClick ? 'cursor-pointer' : ''} ${active ? 'bg-brand/15 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-brand' : 'hover:bg-panel-2/60'}`} style={{ paddingLeft: 10 + depth * 18 }}>
       {thumb ? <img src={thumb} alt="" className="h-7 w-7 shrink-0 rounded object-cover" /> : <Icon name={icon as any} className={`h-4 w-4 shrink-0 ${depth === 0 ? 'text-brand' : 'text-muted'}`} />}
-      <span className={`min-w-0 flex-1 truncate ${strong ? 'font-medium' : ''}`} title={name}>{name}</span>
+      {onClick ? <button type="button" onClick={(e) => { e.stopPropagation(); onClick() }} aria-current={active ? 'true' : undefined} className={`min-w-0 flex-1 truncate text-left ${strong ? 'font-medium' : ''}`} title={name}>{name}</button>
+               : <span className={`min-w-0 flex-1 truncate ${strong ? 'font-medium' : ''}`} title={name}>{name}</span>}
       {meta && <span className="shrink-0 text-xs tabular-nums text-muted">{meta}</span>}
       {action}
     </div>
@@ -726,6 +715,13 @@ function Node({ name, done, muted }: { name: string; done: boolean; muted?: bool
 }
 
 const list = <T,>(keys: T[], names: [T, string][]) => { const all = keys.map((k) => names.find(([x]) => x === k)?.[1] ?? String(k)); return all.length > 4 ? `${all.slice(0, 3).join(', ')} e mais ${all.length - 3}` : all.join(', ') }
+
+const LevelTitle = ({ icon, kind, text }: { icon: string; kind: string; text: string }) => (
+  <div className="flex items-center gap-3">
+    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-brand/15 text-brand"><Icon name={icon as any} className="h-[18px] w-[18px]" /></span>
+    <span className="min-w-0"><span className="block text-xs uppercase tracking-wide text-muted">{kind}</span><span className="block truncate text-lg font-semibold">{text}</span></span>
+  </div>
+)
 
 const Title = ({ text }: { text: string }) => <h2 className="text-lg font-semibold">{text}</h2>
 
