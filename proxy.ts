@@ -2,7 +2,7 @@ import { SESSION_COOKIE, validSession } from './lib/auth-token'
 import { NextResponse, type NextRequest } from 'next/server'
 
 function isPublicPath(pathname: string) {
-  if (pathname === '/login') return true
+  if (pathname === '/login' || pathname === '/privacidade') return true
   if (pathname === '/t.js') return true
   if (pathname.startsWith('/api/auth/')) return true
   if (pathname.startsWith('/api/collect')) return true
