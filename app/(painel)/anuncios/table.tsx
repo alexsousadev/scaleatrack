@@ -48,6 +48,8 @@ type ColumnKey =
   | 'conversion'
   | 'cpm'
   | 'impressions'
+  | 'frequency'
+  | 'assisted'
   | 'clicks'
   | 'visits'
   | 'ic'
@@ -80,6 +82,8 @@ const ALL_COLUMNS: ColumnDef[] = [
   { key: 'ctr', label: 'CTR', defaultVisible: false },
   { key: 'cpm', label: 'CPM', defaultVisible: true },
   { key: 'impressions', label: 'Impressões', defaultVisible: true },
+  { key: 'frequency', label: 'Frequência', defaultVisible: true },
+  { key: 'assisted', label: 'Assistiu', defaultVisible: false },
   { key: 'clicks', label: 'Cliques no link', defaultVisible: true },
   { key: 'visits', label: 'Visitas', defaultVisible: true },
   { key: 'ic', label: 'IC', defaultVisible: false },
@@ -289,12 +293,14 @@ export default function MetaTable({ offer }: { offer: string }) {
           acc.sales += Number(r.approvedOrders || 0)
           acc.pending += Number(r.pendingOrders || 0)
           acc.impressions += Number(r.impressions || 0)
+          acc.reach += Number(r.reach || 0)
+          acc.assisted += Number(r.assisted || 0)
           acc.clicks += Number(r.clicks || 0)
           acc.visits += Number(r.visits || 0)
           acc.ic += Number(r.ic || 0)
           return acc
         },
-        { spend: 0, revenue: 0, profit: 0, sales: 0, pending: 0, impressions: 0, clicks: 0, visits: 0, ic: 0 }
+        { spend: 0, revenue: 0, profit: 0, sales: 0, pending: 0, impressions: 0, reach: 0, assisted: 0, clicks: 0, visits: 0, ic: 0 }
       ),
     [filtered]
   )
@@ -453,6 +459,12 @@ export default function MetaTable({ offer }: { offer: string }) {
           case 'cpm':
             line.push(r.cpm == null ? '' : (Number(r.cpm) / 100).toFixed(2))
             break
+          case 'frequency':
+            line.push(r.frequency == null ? '' : r.frequency.toFixed(2))
+            break
+          case 'assisted':
+            line.push(r.assisted || 0)
+            break
           case 'impressions':
             line.push(r.impressions || 0)
             break
@@ -599,6 +611,8 @@ export default function MetaTable({ offer }: { offer: string }) {
                 {isCol('ctr') && <Th field="ctr" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>CTR</Th>}
                 {isCol('cpm') && <Th field="cpm" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>CPM</Th>}
                 {isCol('impressions') && <Th field="impressions" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Impressões</Th>}
+                {isCol('frequency') && <Th field="frequency" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Frequência</Th>}
+                {isCol('assisted') && <Th field="assisted" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Assistiu</Th>}
                 {isCol('clicks') && <Th field="clicks" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Cliques no link</Th>}
                 {isCol('visits') && <Th field="visits" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Visitas</Th>}
                 {isCol('ic') && <Th field="ic" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>IC</Th>}
@@ -659,6 +673,8 @@ export default function MetaTable({ offer }: { offer: string }) {
                     {isCol('ctr') && <Td cls={metricClass('ctr', r.ctr)}>{pct(r.ctr)}</Td>}
                     {isCol('cpm') && <Td>{r.cpm == null ? '-' : money(r.cpm, currency)}</Td>}
                     {isCol('impressions') && <Td>{num(r.impressions)}</Td>}
+                    {isCol('frequency') && <Td cls={r.frequency > 2.5 ? 'font-semibold text-bad' : ''}>{r.frequency == null ? '-' : decimal(r.frequency, 2)}</Td>}
+                    {isCol('assisted') && <Td muted={!r.assisted}>{num(r.assisted)}</Td>}
                     {isCol('clicks') && <Td>{num(r.clicks)}</Td>}
                     {isCol('visits') && <Td>{num(r.visits)}</Td>}
                     {isCol('ic') && <Td>{num(r.ic)}</Td>}
@@ -692,6 +708,8 @@ export default function MetaTable({ offer }: { offer: string }) {
                 {isCol('ctr') && <Td cls={metricClass('ctr', totals.impressions > 0 ? totals.clicks / totals.impressions : null)}>{totals.impressions > 0 ? pct(totals.clicks / totals.impressions) : '-'}</Td>}
                 {isCol('cpm') && <Td>{totals.impressions > 0 ? money(Math.round((totals.spend / totals.impressions) * 1000), currency) : '-'}</Td>}
                 {isCol('impressions') && <Td>{num(totals.impressions)}</Td>}
+                {isCol('frequency') && <Td cls={totals.reach > 0 && totals.impressions / totals.reach > 2.5 ? 'font-semibold text-bad' : ''}>{totals.reach > 0 ? decimal(totals.impressions / totals.reach, 2) : '-'}</Td>}
+                {isCol('assisted') && <Td>{num(totals.assisted)}</Td>}
                 {isCol('clicks') && <Td>{num(totals.clicks)}</Td>}
                 {isCol('visits') && <Td>{num(totals.visits)}</Td>}
                 {isCol('ic') && <Td>{num(totals.ic)}</Td>}

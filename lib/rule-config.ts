@@ -1,7 +1,7 @@
 /** Regras: o que a tela e o motor compartilham. Sem banco aqui. */
 export const LEVELS = { campaign: 'Campanhas', adset: 'Conjuntos', ad: 'Anúncios' } as const
 export const ACTIONS = {
-  pause: 'Pausar', activate: 'Ativar', budget_up: 'Aumentar orçamento', budget_down: 'Diminuir orçamento',
+  pause: 'Pausar', pause_today: 'Pausar só hoje (religa à 00:00)', activate: 'Ativar', budget_up: 'Aumentar orçamento', budget_down: 'Diminuir orçamento',
   bid_up: 'Aumentar lance (bid cap)', bid_down: 'Diminuir lance (bid cap)',
 } as const
 export const METRICS = { sales: 'Vendas', spend: 'Gasto', cpa: 'CPA', roas: 'ROAS', ic: 'Checkouts iniciados', cost_per_ic: 'Custo por checkout', cpc: 'CPC', ctr: 'CTR (%)' } as const
@@ -14,7 +14,7 @@ export type Level = keyof typeof LEVELS
 export type Action = keyof typeof ACTIONS
 export type Metric = keyof typeof METRICS
 /** Dinheiro em centavos na moeda da operacao; ROAS e vendas como numero. `or`: comeca um grupo novo, ligado ao anterior por OU. */
-export type Condition = { metric: Metric; op: keyof typeof OPS; value: number; or?: boolean }
+export type Condition = { metric: Metric; op: keyof typeof OPS; value: number; or?: boolean; period?: keyof typeof PERIODS }
 export type RuleConfig = {
   /** Vazio ou ausente: todas as campanhas. O nome e o da hora em que a regra foi salva. */
   campaigns?: { id: string; name: string }[]
@@ -28,7 +28,7 @@ export type Values = { sales: number; spend: number; cpa: number | null; roas: n
 export const changesAmount = (a: Action) => a.startsWith('budget') || a.startsWith('bid')
 /** Niveis em que a Meta guarda cada coisa: anuncio nao tem orcamento, e o lance fica no conjunto. */
 export const levelsFor = (a: Action): Level[] => (a.startsWith('bid') ? ['adset'] : a.startsWith('budget') ? ['campaign', 'adset'] : ['campaign', 'adset', 'ad'])
-export const isCut = (a: Action) => a === 'pause' || a.endsWith('_down')
+export const isCut = (a: Action) => a === 'pause' || a === 'pause_today' || a.endsWith('_down')
 /** Dentro do grupo vale E; entre os grupos, OU. */
 export function groupsOf<T extends { or?: boolean }>(list: T[]): T[][] {
   const out: T[][] = []
@@ -52,7 +52,8 @@ export function cleanRule(input: any): RuleConfig | string {
     const value = x?.value === '' || x?.value == null ? NaN : Number(x.value)
     if (!has(METRICS, x?.metric) || !has(OPS, x?.op)) return 'Condição inválida.'
     if (!Number.isFinite(value) || value < 0) return `Preencha o valor de ${METRICS[x.metric as Metric]}.`
-    conditions.push({ metric: x.metric, op: x.op, value: isMoney(x.metric) ? Math.round(value) : value, ...(x.or === true && conditions.length ? { or: true } : {}) })
+    if (x.period != null && !has(PERIODS, x.period)) return 'Condição inválida.'
+    conditions.push({ metric: x.metric, op: x.op, value: isMoney(x.metric) ? Math.round(value) : value, ...(x.or === true && conditions.length ? { or: true } : {}), ...(x.period && x.period !== c.period ? { period: x.period } : {}) })
   }
   const percent = Number(c.percent), limitCents = Math.round(Number(c.limitCents) || 0)
   if (changesAmount(action)) {
@@ -73,9 +74,9 @@ export function cleanRule(input: any): RuleConfig | string {
 
 const OPERATORS: Record<keyof typeof OPS, (a: number, b: number) => boolean> = { lt: (a, b) => a < b, lte: (a, b) => a <= b, gt: (a, b) => a > b, gte: (a, b) => a >= b, eq: (a, b) => a === b }
 /** CPA sem venda e ROAS sem gasto nao existem: a condicao nao vale, em vez de virar zero. */
-export function matches(conditions: Condition[], v: Values): boolean {
+export function matches(conditions: Condition[], v: Values, other: Partial<Record<keyof typeof PERIODS, Values>> = {}): boolean {
   return groupsOf(conditions).some((group) => group.every((c) => {
-    const got = v[c.metric]
+    const got = (c.period && other[c.period] ? other[c.period]! : v)[c.metric]
     return got != null && OPERATORS[c.op](c.metric === 'roas' || c.metric === 'ctr' ? Math.round(got * 100) / 100 : got, c.value)
   }))
 }
@@ -104,7 +105,15 @@ export function periodDays(period: RuleConfig['period'], tz: number, now = Date.
 const cash = (cents: number, currency: string) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency })
 const plain = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 export const conditionText = (c: Condition, currency: string) =>
-  `${METRICS[c.metric].replace(/^(Vendas|Gasto|Checkouts iniciados|Custo por checkout)$/, (m) => m.toLowerCase())} ${OPS[c.op]} ${isMoney(c.metric) ? cash(c.value, currency) : plain(c.value)}`
+  `${METRICS[c.metric].replace(/^(Vendas|Gasto|Checkouts iniciados|Custo por checkout)$/, (m) => m.toLowerCase())} ${OPS[c.op]} ${isMoney(c.metric) ? cash(c.value, currency) : plain(c.value)}${c.period ? ` (${PERIODS[c.period].toLowerCase()})` : ''}`
+/** Periodos que a regra precisa ler: o dela e os das condicoes. */
+export const periodsOf = (c: Pick<RuleConfig, 'period' | 'conditions'>) => [...new Set([c.period, ...c.conditions.map((x) => x.period ?? c.period)])]
+
+/** Pausa so por hoje: religa quando o dia local da pausa ja passou. */
+export function resumeDue(pausedAt: string, tz: number, now = Date.now()): boolean {
+  const day = (t: number) => new Date(t + tz * 36e5).toISOString().slice(0, 10)
+  return day(now) > day(Date.parse(pausedAt))
+}
 export const conditionsText = (c: RuleConfig, currency: string) => {
   const groups = groupsOf(c.conditions)
   return groups.map((g) => { const t = g.map((x) => conditionText(x, currency)).join(' e '); return groups.length > 1 && g.length > 1 ? `(${t})` : t }).join(' ou ')
@@ -119,3 +128,19 @@ export const whenText = (c: RuleConfig) => (c.when === 'daily' ? `Todo dia às $
 const joinNames = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} e ${list[list.length - 1]}` : list[0])
 export const ruleSentence = (c: RuleConfig, currency: string, offers: string[]) =>
   `${whenText(c)}, ${actionText(c, currency).replace(/^./, (x) => x.toLowerCase())}${changesAmount(c.action) ? ` (${LEVELS[c.level].toLowerCase()})` : ''} ${c.action === 'activate' ? 'que uma regra pausou' : 'que estão no ar'}${c.campaigns?.length ? ` ${c.level === 'campaign' ? '(só' : 'só em'} ${joinNames(c.campaigns.map((x) => x.name))}${c.level === 'campaign' ? ')' : ''}` : offers.length ? ` em ${joinNames(offers)}` : ' em todas as ofertas'}${c.nameFilter ? ` com "${c.nameFilter}" no nome` : ''} se ${conditionsText(c, currency)}, contando ${PERIODS[c.period].toLowerCase()}. No máximo ${c.maxPerDay}x por dia em cada item.`
+
+/** Teto de verba diaria: `total` na moeda da operacao, `accounts` na moeda de cada conta. Centavos; 0 ou ausente = sem teto. */
+export type BudgetCap = { total: number; accounts: Record<string, number> }
+export function cleanCap(input: any): BudgetCap {
+  const cents = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 && n < 1e12 ? n : 0 }
+  const accounts: Record<string, number> = {}
+  for (const [id, v] of Object.entries(input?.accounts && typeof input.accounts === 'object' ? input.accounts : {}).slice(0, 100)) if (/^[\w.-]{1,60}$/.test(id) && cents(v)) accounts[id] = cents(v)
+  return { total: cents(input?.total), accounts }
+}
+/** Quanto ainda cabe no orcamento (moeda da conta) do item: o menor entre o teto da conta e o da operacao. Nulo: sem teto. `rate` converte conta para operacao. */
+export function capRoom(cap: BudgetCap, accountId: string, spentTotal: number, spentAccount: number, rate: number): number | null {
+  const rooms: number[] = []
+  if (cap.total > 0) rooms.push(Math.max(0, cap.total - spentTotal) / (rate > 0 ? rate : 1))
+  if (cap.accounts[accountId] > 0) rooms.push(Math.max(0, cap.accounts[accountId] - spentAccount))
+  return rooms.length ? Math.floor(Math.min(...rooms)) : null
+}

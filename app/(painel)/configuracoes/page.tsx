@@ -9,6 +9,7 @@ import { Loading, Modal, Switch, usePanel } from '../../components/ui'
 import { DETAILS, SOUNDS, SUMMARY_HOURS, type NotificationSettings } from '@/lib/notification-settings'
 import { playSound } from '@/lib/sale-sound'
 import Recovery from './recovery'
+import ConfigPack from './pack'
 
 export default function SettingsPage() {
   return <Suspense fallback={<Loading rows={3} />}><Settings /></Suspense>
@@ -146,6 +147,7 @@ function Notifications() {
             <Row title="Sentinela: anúncio reprovado ou conta restrita" hint="Quando a Meta reprova um anúncio ou restringe a conta"><Switch checked={s.alertAds} onChange={(alertAds) => change({ alertAds })} label="Avisar anúncio reprovado ou conta restrita" /></Row>
             <Row title="Sentinela: rastreamento caindo" hint="Gasto sem visitas no site ou falhas no envio de eventos"><Switch checked={s.alertTracking} onChange={(alertTracking) => change({ alertTracking })} label="Avisar rastreamento caindo" /></Row>
             <Row title="Sentinela: fadiga de criativo" hint="Criativo que cansou: hora de subir novos"><Switch checked={s.alertFatigue} onChange={(alertFatigue) => change({ alertFatigue })} label="Avisar fadiga de criativo" /></Row>
+            <Row title="Sentinela: página clonada" hint="Alguém usando o seu script em um domínio que não é o seu"><Switch checked={s.alertClone} onChange={(alertClone) => change({ alertClone })} label="Avisar página clonada" /></Row>
           </div>
           <div className="border-t border-line pt-4">
             <div className="mb-2 text-xs text-muted">Prévia</div>
@@ -248,12 +250,15 @@ function Operations() {
   const { dashboards } = usePanel()
   const [creating, setCreating] = useState(false)
   return (
+    <div className="space-y-5">
     <Section icon="dashboard" title="Operações" hint="Painéis separados, cada um com suas vendas, webhooks, pixel e contas de anúncio"
       aside={<button onClick={() => setCreating(true)} className="btn btn-primary"><Icon name="plus" /> Nova</button>}>
       <ul className="divide-y divide-line/60 border-t border-line">{dashboards.map((d) => <Operation key={d.id} operation={d} />)}</ul>
       <p className="mt-3 text-xs text-muted">A operação padrão é a que abre em um aparelho novo. Ligue cada conta de anúncio em uma operação só, para o gasto não contar duas vezes.</p>
       {creating && <NewOperation onClose={() => setCreating(false)} />}
     </Section>
+    <ConfigPack />
+    </div>
   )
 }
 

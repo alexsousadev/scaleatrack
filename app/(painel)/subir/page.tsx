@@ -7,6 +7,7 @@ import Icon from '../../components/icons'
 import { Empty, Loading, money, usePanel } from '../../components/ui'
 import { Tree } from './fields'
 import Editor from './editor'
+import Migrate from './migrate'
 
 export type Launch = { id: string; name: string; status: string; config: LaunchConfig; result: { ids?: Record<string, string>; warnings?: string[]; active?: boolean; error?: string }; updatedAt: string }
 export type LaunchData = {
@@ -25,6 +26,7 @@ export default function LaunchPage() {
   const [data, setData] = useState<{ for: string; value: LaunchData } | null>(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState<Opened | null>(null)
+  const [migrating, setMigrating] = useState(false)
 
   const load = useCallback(async () => {
     if (!dashboardId) return
@@ -78,12 +80,14 @@ export default function LaunchPage() {
 
   return (
     <div className="space-y-5">
+      {migrating && <Migrate accounts={accounts} onClose={() => setMigrating(false)} onDone={() => void load()} />}
       <section className="card p-4 md:p-5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="mr-auto min-w-[12rem]">
             <h2 className="font-semibold">Escolha um modelo para começar</h2>
             <p className="text-sm text-muted">Montados a partir das suas campanhas. Página e pixel vêm da última campanha da conta.</p>
           </div>
+          {accounts.length > 1 && <button onClick={() => setMigrating(true)} className="btn" title="Contingência: leva as campanhas que dão lucro para uma conta reserva">Migrar vencedoras</button>}
           <button onClick={() => start({ accountId: first })} className="btn"><Icon name="plus" /> Copiar a última campanha</button>
         </div>
         <ul className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

@@ -5,7 +5,7 @@ import { parseBase } from './integration-url'
 import { db, initDb } from './db'
 import { listOffers, offerOfProduct, type Offer } from './offer-config'
 import {
-  buildEmail, canSendNow, cleanRecovery, clickTarget, detectLang, dueStep, isVoucher, MAX_AGE_HOURS, methodKind, pixLocation, pixStateFromJws, reminderLink, KIND_LABEL, optoutToken, paymentInfo, validOptout,
+  abVariant, buildEmail, canSendNow, hasVariantB, cleanRecovery, clickTarget, detectLang, dueStep, isVoucher, MAX_AGE_HOURS, methodKind, pixLocation, pixStateFromJws, reminderLink, KIND_LABEL, optoutToken, paymentInfo, validOptout,
   type PixState, type RecoverySettings,
 } from './recovery-plan'
 
@@ -101,10 +101,10 @@ async function sendEmail(s: RecoverySettings, to: string, key: string, mail: { s
 }
 
 /** Reserva o passo antes de mandar: duas execucoes ao mesmo tempo nao mandam o mesmo e-mail. */
-async function sendOnce(o: any, step: number, s: RecoverySettings, mail: { subject: string; html: string; text: string }, unsubscribe: string) {
+async function sendOnce(o: any, step: number, s: RecoverySettings, mail: { subject: string; html: string; text: string }, unsubscribe: string, variant: 'A' | 'B' = 'A') {
   const reserved = await db.execute({
-    sql: `INSERT INTO recovery_emails (order_id, step, dashboard_id, email) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-    args: [o.id, step, o.dashboard_id, o.email],
+    sql: `INSERT INTO recovery_emails (order_id, step, dashboard_id, email, variant) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    args: [o.id, step, o.dashboard_id, o.email, variant],
   })
   if (!reserved.rowsAffected) return false
   try {
@@ -119,13 +119,13 @@ async function sendOnce(o: any, step: number, s: RecoverySettings, mail: { subje
 }
 
 /** Reenvio pedido no painel: manda de novo um passo ja enviado e atualiza a data dele. */
-async function resend(o: any, step: number, s: RecoverySettings, mail: { subject: string; html: string; text: string }, unsubscribe: string) {
+async function resend(o: any, step: number, s: RecoverySettings, mail: { subject: string; html: string; text: string }, unsubscribe: string, variant: 'A' | 'B' = 'A') {
   // Chave nova a cada reenvio: com a mesma, a Resend descartaria o e-mail como repetido.
   const id = await sendEmail(s, o.email, `${o.id}-${step}-${Date.now()}`, mail, unsubscribe)
   await db.execute({
-    sql: `INSERT INTO recovery_emails (order_id, step, dashboard_id, email, status, provider_id) VALUES (?, ?, ?, ?, 'sent', ?)
+    sql: `INSERT INTO recovery_emails (order_id, step, dashboard_id, email, status, provider_id, variant) VALUES (?, ?, ?, ?, 'sent', ?, ?)
           ON CONFLICT (order_id, step) DO UPDATE SET status = 'sent', provider_id = excluded.provider_id, created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-    args: [o.id, step, o.dashboard_id, o.email, id],
+    args: [o.id, step, o.dashboard_id, o.email, id, variant],
   })
 }
 
@@ -160,12 +160,15 @@ function reminderFor(o: any, step: number, s: RecoverySettings, offer: Offer | u
   if (!target && !(methodKind(o.payment_method) === 'pix' && pay.pixCode && step < 3)) return null
   const link = smartUrl(origin, o.id, step)
   const unsubscribe = optoutUrl(origin, o.email)
+  const lang = detectLang({ country: o.customer_country, currency: o.currency, raw: o.raw }, cfg?.lang).lang
+  // So entra no teste quem tem variante B preenchida neste passo; o resto e A.
+  const variant: 'A' | 'B' = abVariant(o.id) === 'B' && hasVariantB(s.variants[lang][String(step) as '1' | '2' | '3']) ? 'B' : 'A'
   const mail = buildEmail({
-    step: step as 1 | 2 | 3, lang: detectLang({ country: o.customer_country, currency: o.currency, raw: o.raw }, cfg?.lang).lang, templates: s.templates, name: o.customer_name, product: o.product || offer?.name || 'seu produto',
+    step: step as 1 | 2 | 3, lang, templates: s.templates, variants: s.variants, variant, name: o.customer_name, product: o.product || offer?.name || 'seu produto',
     method: o.payment_method, link, pixCode: pay.pixCode, barcode: isVoucher(o.payment_method) ? pay.barcode : null,
     discountLabel: cfg?.discountLabel, discountHours: s.discountHours, optoutUrl: unsubscribe, sender: s.fromName,
   })
-  return { mail, unsubscribe, link, target }
+  return { mail, unsubscribe, link, target, variant }
 }
 
 export type ManualPlan = { step: number | null; resend?: boolean; to: string; subject: string; link: string; reason: string; lang?: string; langWhy?: string }
@@ -210,8 +213,8 @@ export async function sendManual(orderId: string, origin: string, expectedStep: 
   if (plan.step !== expectedStep) throw new Error('Este lembrete acabou de ser enviado. Atualize a página.')
   const offer = offerOfProduct(await listOffers(plan.order.dashboard_id), plan.order.product)
   const r = reminderFor(plan.order, plan.step, plan.s, offer, origin)!
-  if (plan.resend) await resend(plan.order, plan.step, plan.s, r.mail, r.unsubscribe)
-  else if (!(await sendOnce(plan.order, plan.step, plan.s, r.mail, r.unsubscribe))) throw new Error('Este lembrete já foi enviado.')
+  if (plan.resend) await resend(plan.order, plan.step, plan.s, r.mail, r.unsubscribe, r.variant)
+  else if (!(await sendOnce(plan.order, plan.step, plan.s, r.mail, r.unsubscribe, r.variant))) throw new Error('Este lembrete já foi enviado.')
   return { step: plan.step, to: plan.to }
 }
 
@@ -263,10 +266,10 @@ export async function runRecovery(origin: string, now = new Date()): Promise<Rec
 
     const r = reminderFor(o, step, s, offer, origin)
     if (!r) { skip('sem link de pagamento'); continue }
-    const { mail, unsubscribe } = r
+    const { mail, unsubscribe, variant } = r
 
     try {
-      if (await sendOnce(o, step, s, mail, unsubscribe)) { out.reminders++; sends++; await wait(600) }
+      if (await sendOnce(o, step, s, mail, unsubscribe, variant)) { out.reminders++; sends++; await wait(600) }
     } catch (e: any) { out.errors.push(String(e?.message || e)); if (out.errors.length > 5) break }
   }
 
@@ -290,6 +293,31 @@ export async function recoveryStats(dashboardId: string, days = 30) {
     days,
     steps: (r.rows as any[]).map((x) => ({ step: Number(x.step), sent: Number(x.sent), recovered: Number(x.recovered || 0), amountCents: Number(x.amount_cents || 0) })),
   }
+}
+
+/** Teste A/B: por variante, enviados, cliques, vendas recuperadas e receita liquida recuperada. */
+export async function recoveryByVariant(dashboardId: string, days = 30) {
+  await initDb()
+  const since = new Date(Date.now() - days * 86400e3).toISOString()
+  const [sent, clicks, paid] = await Promise.all([
+    db.execute({ sql: `SELECT variant, COUNT(*) AS n FROM recovery_emails WHERE dashboard_id = ? AND status = 'sent' AND step <= 3 AND created_at >= ? GROUP BY variant`, args: [dashboardId, since] }),
+    db.execute({
+      sql: `SELECT e.variant, COUNT(DISTINCT c.order_id || '-' || c.step) AS n FROM recovery_clicks c JOIN recovery_emails e ON e.order_id = c.order_id AND e.step = c.step
+            WHERE e.dashboard_id = ? AND e.status = 'sent' AND c.created_at >= ? GROUP BY e.variant`,
+      args: [dashboardId, since],
+    }),
+    // Cada pedido conta uma vez, na variante do ultimo lembrete antes do pagamento.
+    db.execute({
+      sql: `SELECT variant, SUM(paid) AS recovered, SUM(CASE WHEN paid = 1 THEN net_cents ELSE 0 END) AS net_cents
+            FROM (SELECT MAX(r.step) AS step, r.variant AS variant, o.status = 'paid' AS paid, o.net_cents
+                  FROM recovery_emails r JOIN orders o ON o.id = r.order_id
+                  WHERE r.dashboard_id = ? AND r.status = 'sent' AND r.step <= 3 AND r.created_at >= ? GROUP BY r.order_id) GROUP BY variant`,
+      args: [dashboardId, since],
+    }),
+  ])
+  const by = (rows: any[], f: string) => new Map(rows.map((x) => [String(x.variant), Number(x[f] || 0)]))
+  const s = by(sent.rows as any[], 'n'), c = by(clicks.rows as any[], 'n'), v = by(paid.rows as any[], 'recovered'), n = by(paid.rows as any[], 'net_cents')
+  return (['A', 'B'] as const).map((variant) => ({ variant, sent: s.get(variant) ?? 0, clicks: c.get(variant) ?? 0, recovered: v.get(variant) ?? 0, netCents: n.get(variant) ?? 0 }))
 }
 
 /* ---------- clique no botao do e-mail ---------- */

@@ -1,5 +1,5 @@
 /**
- * Servidor MCP do ScaleTrack (somente leitura), no transporte Streamable HTTP sem sessao:
+ * Servidor MCP do ScaleTrack (leitura, mais sugestoes que a pessoa aprova), no transporte Streamable HTTP sem sessao:
  * cada POST traz uma mensagem JSON-RPC e recebe a resposta em JSON. Autenticacao: OAuth (lib/mcp-oauth.ts).
  */
 import { creativeTests } from './creative-tests'
@@ -11,6 +11,7 @@ import { listOffers, nameKey, type Offer } from './offer-config'
 import { offerDetail } from './offer-detail'
 import { getOffers, offerScope } from './offers'
 import { conditionsText, ACTIONS, LEVELS, PERIODS, whenText } from './rule-config'
+import { SUGGEST_TOOLS } from './mcp-suggest'
 import { listRules } from './rules'
 import { getTracking } from './tracking'
 
@@ -62,7 +63,9 @@ const PERIOD_PROPS = {
 }
 const OFFER_PROP = { oferta: { type: 'string', description: 'Id ou nome da oferta (veja listar_ofertas).' } }
 
-type Tool = { name: string; description: string; inputSchema: any; run: (ctx: Ctx, a: Args) => Promise<unknown> }
+/** write: so cria sugestoes pendentes (nunca mexe na Meta). */
+export type McpTool = { name: string; description: string; inputSchema: any; write?: boolean; run: (ctx: Ctx, a: Args) => Promise<unknown> }
+type Tool = McpTool
 
 const TOOLS: Tool[] = [
   {
@@ -274,6 +277,7 @@ const TOOLS: Tool[] = [
       }
     },
   },
+  ...SUGGEST_TOOLS,
 ]
 
 /* ---------------- JSON-RPC ---------------- */
@@ -293,12 +297,12 @@ export async function handleRpc(ctx: Ctx, msg: RpcMessage) {
         protocolVersion: typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : PROTOCOL,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'scaletrack', title: 'ScaleTrack', version: '1.0.0' },
-        instructions: 'Dados de vendas e tráfego pago do ScaleTrack (somente leitura). Datas no fuso do painel; padrão: últimos 3 dias. Dinheiro em unidades da moeda informada. Comece por listar_ofertas.',
+        instructions: 'Dados de vendas e tráfego pago do ScaleTrack (leitura; as ferramentas sugerir_* só criam sugestões que a pessoa aprova na tela Sugestões da IA, nunca executam na Meta). Datas no fuso do painel; padrão: últimos 3 dias. Dinheiro em unidades da moeda informada. Comece por listar_ofertas.',
       })
     case 'ping':
       return ok(msg.id, {})
     case 'tools/list':
-      return ok(msg.id, { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema, annotations: { readOnlyHint: true, openWorldHint: false } })) })
+      return ok(msg.id, { tools: TOOLS.map(({ name, description, inputSchema, write }) => ({ name, description, inputSchema, annotations: write ? { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } : { readOnlyHint: true, openWorldHint: false } })) })
     case 'tools/call': {
       const tool = TOOLS.find((t) => t.name === msg.params?.name)
       if (!tool) return fail(msg.id, -32602, `Ferramenta desconhecida: ${msg.params?.name}`)

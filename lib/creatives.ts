@@ -1,3 +1,4 @@
+import { assistedSales } from './audience'
 import { db, initDb } from './db'
 import { buildRange, getAdObjects, type Filters, type Range } from './metrics'
 import { offerScope } from './offers'
@@ -38,11 +39,12 @@ export async function getCreatives(dashboardId: string, range: Range, tzOffset: 
   const length = Math.round((Date.parse(range.toLocal) - Date.parse(range.fromLocal)) / 864e5) + 1
   const before = buildRange(shiftDay(range.fromLocal, -length), shiftDay(range.fromLocal, -1), tzOffset)
   const load = async (r: Range) => getAdObjects(dashboardId, 'ad', r, { ...filters, ...(offer ? await offerScope(dashboardId, r, offer) : {}) })
-  const [ads, previous, names, media, days] = await Promise.all([
+  const [ads, previous, names, media, days, assisted] = await Promise.all([
     load(range), load(before),
     db.execute({ sql: `SELECT object_id, name FROM ad_objects WHERE dashboard_id = ? AND level IN ('campaign', 'adset')`, args: [dashboardId] }),
     db.execute({ sql: `SELECT m.*, o.creative_id AS current_creative FROM ad_media m LEFT JOIN ad_objects o ON o.dashboard_id = m.dashboard_id AND o.level = 'ad' AND o.object_id = m.ad_id WHERE m.dashboard_id = ?`, args: [dashboardId] }),
     length > 1 ? adDays(dashboardId, range, tzOffset) : null,
+    assistedSales(dashboardId, range, 'ad'),
   ])
   const nameOf = new Map((names.rows as any[]).map((r) => [String(r.object_id), String(r.name)]))
   const mediaOf = new Map((media.rows as any[]).map((r) => [String(r.ad_id), r]))
@@ -50,7 +52,7 @@ export async function getCreatives(dashboardId: string, range: Range, tzOffset: 
   const moved = (a: any) => a.spend > 0 || a.totalOrders > 0
   const slim = (a: any) => ({
     id: a.id, campaignId: a.campaignId, adsetId: a.adsetId, spend: a.spend, revenue: a.revenue, cost: a.cost, sales: a.approvedOrders, pending: a.pendingOrders,
-    impressions: a.impressions, clicks: a.clicks, ic: a.ic, video3s: a.video3s, thruplays: a.thruplays,
+    impressions: a.impressions, reach: a.reach, assisted: assisted.get(a.id) ?? 0, clicks: a.clicks, ic: a.ic, video3s: a.video3s, thruplays: a.thruplays,
   })
   return {
     length,

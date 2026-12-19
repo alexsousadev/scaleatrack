@@ -5,6 +5,7 @@ import {
   type LaunchConfig,
 } from './launch'
 import { GRAPH, graph, graphAll } from './meta'
+import { budgetRoom } from './budget-cap'
 
 type Result = { ids: Record<string, string>; warnings: string[]; active?: boolean; error?: string }
 
@@ -342,7 +343,7 @@ export async function setAdStatus(dashboardId: string, id: string, on: boolean, 
 }
 
 /** Muda o orcamento ou o lance a partir do valor que esta na Meta agora, nao do ultimo sincronizado. */
-export async function changeAmount(dashboardId: string, id: string, kind: 'budget' | 'bid', next: (current: number) => number | null, checkOnly = false) {
+export async function changeAmount(dashboardId: string, id: string, kind: 'budget' | 'bid', next: (current: number) => number | null, checkOnly = false, cap: 'refuse' | 'clamp' = 'refuse') {
   await initDb()
   const row: any = (await db.execute({ sql: `SELECT account_id FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta' AND level IN ('campaign', 'adset')`, args: [dashboardId, id] })).rows[0]
   if (!row) throw new LaunchError('Campanha não encontrada nesta operação.')
@@ -352,14 +353,61 @@ export async function changeAmount(dashboardId: string, id: string, kind: 'budge
   const field = kind === 'bid' ? 'bid_amount' : Number(now.daily_budget) > 0 ? 'daily_budget' : 'lifetime_budget'
   const from = Number(now[field]) || 0
   if (!from) throw new LaunchError(kind === 'bid' ? 'Este conjunto não usa limite de lance.' : 'O orçamento não fica neste nível.')
-  const to = next(from)
+  let to = next(from)
   if (to == null) return { from, to: from }
+  // Teto diario: aumentar alem dele e recusado (edicao a mao) ou limitado ao que ainda cabe (regras).
+  if (kind === 'budget' && to > from && field === 'daily_budget') {
+    const room = await budgetRoom(dashboardId, id, String(row.account_id), from)
+    if (room != null && to - from > room) {
+      if (cap === 'refuse') throw new LaunchError('Passaria do teto diário de verba da operação.', 'Aumente o teto em Regras > Teto diário ou escolha um valor menor.')
+      to = from + room
+      if (to <= from) return { from, to: from }
+    }
+  }
   await post(id, token, { [field]: to, ...(checkOnly ? VALIDATE : {}) })
   if (!checkOnly) await db.execute({
     sql: `UPDATE ad_objects SET ${kind === 'bid' ? 'bid_amount_cents = ?1' : `budget_cents = ?1, ${field}_cents = ?1`}, updated_at = datetime('now') WHERE dashboard_id = ?2 AND object_id = ?3`,
     args: [to, dashboardId, id],
   })
   return { from, to }
+}
+
+/* ---------------- migracao de midia entre contas ---------------- */
+
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024
+
+/** Leva a imagem para outra conta: copia o hash na Meta ou, se nao deixar, baixa e reenvia. Null = nao deu. */
+export async function moveImage(from: { id: string; token: string }, to: { id: string; token: string }, hash: string): Promise<string | null> {
+  try {
+    const r = await post<{ images: Record<string, { hash: string }> }>(`act_${to.id}/adimages`, to.token, { copy_from: { source_account_id: from.id, hash } })
+    const copied = Object.values(r.images || {})[0]?.hash
+    if (copied) return copied
+  } catch { /* cai para baixar e reenviar */ }
+  try {
+    const list = await graph<any>(`${GRAPH}/act_${from.id}/adimages?hashes=${encodeURIComponent(JSON.stringify([hash]))}&fields=hash,url&access_token=${encodeURIComponent(from.token)}`)
+    const url = String(list.data?.[0]?.url || '')
+    if (!/^https:\/\//.test(url)) return null
+    const res = await fetch(url, { signal: AbortSignal.timeout(20000), cache: 'no-store' })
+    if (!res.ok) return null
+    const bytes = Buffer.from(await res.arrayBuffer())
+    if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return null
+    return (await uploadImage(to.id, to.token, bytes)).hash
+  } catch {
+    return null
+  }
+}
+
+/** A Meta busca o arquivo pelo link temporario do video original. Null = nao deu. */
+export async function moveVideo(from: { id: string; token: string }, to: { id: string; token: string }, videoId: string, title: string): Promise<string | null> {
+  try {
+    const v = await graph<any>(`${GRAPH}/${encodeURIComponent(videoId)}?fields=source&access_token=${encodeURIComponent(from.token)}`)
+    const source = String(v.source || '')
+    if (!/^https:\/\//.test(source)) return null
+    const r = await post<{ id: string }>(`act_${to.id}/advideos`, to.token, { file_url: source, title: title.slice(0, 100) || 'Vídeo' }, VIDEO_GRAPH)
+    return r.id ? String(r.id) : null
+  } catch {
+    return null
+  }
 }
 
 export function launchErrorResponse(e: unknown) {

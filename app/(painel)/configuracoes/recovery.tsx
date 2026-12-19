@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Icon from '../../components/icons'
 import { Loading, Switch, money, usePanel } from '../../components/ui'
-import type { Lang, OfferLang, OfferRecovery, RecoveryMode, RecoverySettings, Template } from '@/lib/recovery-plan'
+import type { Lang, OfferLang, OfferRecovery, RecoveryMode, RecoverySettings, Template, VariantB } from '@/lib/recovery-plan'
 
 type MethodSeen = { platform: string; method: string; kind: string; label: string; orders: number; voucherLink: number; pixCode: number; pixPage: number; barcode: number; countries: string[] }
 
@@ -56,7 +56,7 @@ const STEP_NAMES = ['1º lembrete', '2º lembrete', '3º com desconto']
 export default function Recovery() {
   const { dashboardId, currency } = usePanel()
   const [s, setS] = useState<RecoverySettings | null>(null)
-  const [info, setInfo] = useState<{ hasApiKey: boolean; ready: boolean; stats: Stats | null; clicks?: Record<number, number>; methods?: MethodSeen[] } | null>(null)
+  const [info, setInfo] = useState<{ hasApiKey: boolean; ready: boolean; stats: Stats | null; clicks?: Record<number, number>; methods?: MethodSeen[]; variants?: { variant: 'A' | 'B'; sent: number; clicks: number; recovered: number; netCents: number }[] } | null>(null)
   const [offers, setOffers] = useState<OfferRow[]>([])
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
@@ -231,6 +231,21 @@ export default function Recovery() {
 
       {info?.methods && <Methods methods={info.methods} />}
 
+      {info?.variants && info.variants.some((x) => x.variant === 'B' && x.sent > 0) && (
+        <section className="card p-4 md:p-5">
+          <h2 className="font-semibold">Teste A/B dos e-mails</h2>
+          <p className="text-sm text-muted">Últimos {info.stats?.days ?? 30} dias. Cada pedido cai sempre na mesma variante (sorteio 50/50). Só entra no teste o passo com variante B preenchida.</p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs text-muted"><th className="py-2 pr-3 font-normal">Variante</th><th className="px-3 text-right font-normal">Enviados</th><th className="px-3 text-right font-normal">Cliques</th><th className="px-3 text-right font-normal">Vendas recuperadas</th><th className="pl-3 text-right font-normal">Receita líquida</th></tr></thead>
+              <tbody className="divide-y divide-line/60">
+                {info.variants.map((x) => <tr key={x.variant}><td className="py-2 pr-3 font-medium">{x.variant}</td><td className="px-3 text-right tabular-nums">{x.sent}</td><td className="px-3 text-right tabular-nums">{x.clicks}</td><td className="px-3 text-right tabular-nums">{x.recovered}</td><td className="pl-3 text-right tabular-nums">{money(x.netCents, currency)}</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {info?.stats && (
         <section className="card p-4 md:p-5">
           <h2 className="font-semibold">Resultados dos últimos {info.stats.days} dias</h2>
@@ -259,6 +274,8 @@ function Messages({ s, setS, save, busy, saved }: {
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null)
   const t = s.templates[lang][step]
   const set = (patch: Partial<Template>) => setS({ ...s, templates: { ...s.templates, [lang]: { ...s.templates[lang], [step]: { ...t, ...patch } } } })
+  const b = s.variants[lang][step]
+  const setB = (patch: Partial<VariantB>) => setS({ ...s, variants: { ...s.variants, [lang]: { ...s.variants[lang], [step]: { ...b, ...patch } } } })
 
   async function showPreview() {
     const j = await fetch('/api/recovery/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ templates: s.templates, lang, step }) }).then((r) => r.json()).catch(() => null)
@@ -282,6 +299,12 @@ function Messages({ s, setS, save, busy, saved }: {
       <label className="block text-sm">Assunto<input className="field mt-1 w-full" value={t.subject} onChange={(e) => set({ subject: e.target.value })} /></label>
       <label className="block text-sm">Texto<textarea className="field mt-1 min-h-40 w-full py-2" value={t.body} onChange={(e) => set({ body: e.target.value })} /></label>
       <label className="block text-sm">Texto do botão<input className="field mt-1 w-full sm:w-72" value={t.cta} onChange={(e) => set({ cta: e.target.value })} /></label>
+      <div className="space-y-2 rounded-lg border border-line bg-panel-2/40 p-3">
+        <div className="text-sm font-medium">Teste A/B (opcional)</div>
+        <p className="text-xs text-muted">Metade dos pedidos, sorteada por pedido, recebe a variante B neste lembrete. Deixe vazio para não testar. O resultado aparece em Resultados.</p>
+        <label className="block text-sm">Assunto da variante B<input className="field mt-1 w-full" value={b.subject} onChange={(e) => setB({ subject: e.target.value })} placeholder="Vazio: mesmo assunto" /></label>
+        {step === '3' && <label className="block text-sm">Texto do desconto da variante B<input className="field mt-1 w-full sm:w-72" value={b.discountLabel} maxLength={40} onChange={(e) => setB({ discountLabel: e.target.value })} placeholder="Ex.: 40% OFF" /></label>}
+      </div>
       <p className="text-xs text-muted">Variáveis: <code>{'{nome}'}</code> primeiro nome · <code>{'{produto}'}</code> · <code>{'{desconto}'}</code> ex.: 50% OFF · <code>{'{horas}'}</code> prazo do desconto. Linha em branco separa parágrafos. Código Pix/boleto, aviso &quot;se já pagou&quot; e descadastro entram sozinhos.</p>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button type="button" onClick={() => { set({ subject: '', body: '', cta: '' }); setPreview(null) }} className="btn mr-auto">Restaurar padrão</button>

@@ -43,6 +43,29 @@ function elapsed(hours: number | null) {
 
 const share = (part: number, total: number) => (total ? part / total : null)
 
+function Clones({ dashboardId }: { dashboardId: string }) {
+  const [rows, setRows] = useState<any[] | null>(null)
+  const load = () => fetch(`/api/clones?dashboardId=${encodeURIComponent(dashboardId)}`).then((r) => (r.ok ? r.json() : null)).then((j) => setRows(j?.clones ?? [])).catch(() => setRows([]))
+  useEffect(() => { if (dashboardId) void load() }, [dashboardId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const dismiss = async (domain: string) => {
+    if (!confirm(`Tirar ${domain} da lista? Se ele voltar a aparecer, volta para cá.`)) return
+    await fetch(`/api/clones?${new URLSearchParams({ dashboardId, domain })}`, { method: 'DELETE' }).catch(() => null)
+    void load()
+  }
+  return (
+    <Section title="Possíveis clones" hint="Páginas fora dos domínios liberados no pixel que carregaram o seu script. Se for um domínio seu, libere no pixel da oferta.">
+      <Table rows={rows ?? []} empty={rows ? 'Nenhum clone detectado.' : 'Carregando...'} columns={[
+        { key: 'domain', label: 'Domínio', render: (r) => <span className="font-medium">{r.domain}</span> },
+        { key: 'url', label: 'Página', render: (r) => <span className="block max-w-[320px] truncate text-xs text-muted" title={r.url}>{r.url}</span> },
+        { key: 'offer', label: 'Oferta', render: (r) => r.offer || '—' },
+        { key: 'hits', label: 'Acessos', align: 'right', render: (r) => num(r.hits) },
+        { key: 'lastAt', label: 'Último acesso', render: (r) => new Date(r.lastAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) },
+        { key: 'x', label: '', align: 'right', render: (r) => <button onClick={() => void dismiss(r.domain)} className="btn">Limpar</button> },
+      ]} />
+    </Section>
+  )
+}
+
 export default function TrackingPage() {
   const query = useQuery()
   const { currency, dashboardId } = usePanel()
@@ -136,6 +159,8 @@ export default function TrackingPage() {
         ]} />
         {data.errors.map((e: any) => <p key={e.error} className="mt-2 break-words text-xs text-bad">{num(e.total)}x {e.error}</p>)}
       </Section>
+
+      <Clones dashboardId={dashboardId} />
 
       <Section title="Anúncios ativos com parâmetros incorretos" hint={`${num(data.adsChecked)} de ${num(data.adsTotal)} anúncios ativos verificados na última sincronização.`}>
         <Table rows={data.adIssues} empty={data.adsChecked ? 'Todos os anúncios verificados estão corretos.' : 'Sincronize as contas para verificar os anúncios.'} columns={[

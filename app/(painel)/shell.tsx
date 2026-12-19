@@ -13,17 +13,21 @@ import { PanelProvider, RangePicker, usePanel } from '../components/ui'
 
 const NAV: { href: string; label: string; hint: string; short?: string; icon: IconName }[] = [
   { href: '/dashboard', label: 'Dashboard', hint: 'Receita, investimento, lucro e as ofertas que puxam o resultado.', icon: 'dashboard' },
+  { href: '/ao-vivo', label: 'Ao vivo', hint: 'Visitantes, checkouts e vendas dos últimos minutos.', icon: 'clock' },
   { href: '/anuncios', label: 'Campanhas', short: 'Anúncios', hint: 'Desempenho por conta, campanha, conjunto e anúncio.', icon: 'campaigns' },
   { href: '/subir', label: 'Subir campanha', short: 'Subir', hint: 'Monte a estrutura aqui e envie para a Meta sem os extras automáticos.', icon: 'launch' },
   { href: '/criativos', label: 'Criativos', hint: 'Quais imagens e vídeos dão lucro em cada oferta.', icon: 'creatives' },
   { href: '/testes', label: 'Testes', hint: 'Criativos das campanhas que subiram há pouco, com o veredito de cada um.', icon: 'target' },
+  { href: '/comentarios', label: 'Comentários', hint: 'Oculta golpe, links e responde perguntas simples nos anúncios.', icon: 'bell' },
   { href: '/regras', label: 'Regras', hint: 'Confere vendas e gasto e age na Meta por você. Toda regra começa simulando.', icon: 'rules' },
   { href: '/ofertas', label: 'Ofertas', hint: 'Pixel, script, checkout e anúncios de cada oferta.', icon: 'offers' },
   { href: '/pedidos', label: 'Vendas', hint: 'Pedidos recebidos das plataformas de pagamento.', icon: 'sales' },
   { href: '/custos', label: 'Custos', hint: 'Despesas fixas e variáveis e custo por produto, descontados do lucro.', icon: 'money' },
+  { href: '/fechamento', label: 'Fechamento', hint: 'DRE do mês, divisão entre sócios e link para compartilhar.', icon: 'chart' },
   { href: '/utms', label: 'UTMs', hint: 'Resultado agrupado pelos parâmetros do anúncio.', icon: 'utms' },
   { href: '/rastreamento', label: 'Rastreamento', short: 'Rastreio', hint: 'Vendas identificadas, jornada e envios para a Meta.', icon: 'tracking' },
   { href: '/integracoes', label: 'Integrações', short: 'Conexões', hint: 'Contas de anúncio, pixel e webhooks.', icon: 'integrations' },
+  { href: '/sugestoes', label: 'Sugestões da IA', short: 'Sugestões', hint: 'Aprove ou rejeite o que a IA conectada sugeriu. Nada muda na Meta sem você.', icon: 'rules' },
   { href: '/conectar-ia', label: 'Conectar IA', short: 'IA', hint: 'Use o Claude, o ChatGPT ou outra IA para consultar o painel.', icon: 'code' },
 ]
 
@@ -93,7 +97,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 flex-1 p-4 pb-24 md:px-8 md:py-6">
           <div className="mx-auto max-w-[1600px]">
             <div className="mb-3 md:hidden"><OperationSwitcher /></div>
-            <Header title={current?.label ?? ''} hint={current?.hint} comPeriodo={pathname !== '/integracoes' && pathname !== '/conectar-ia' && pathname !== '/testes' && pathname !== '/subir' && pathname !== '/regras' && pathname !== SETTINGS.href} comMeta={pathname !== SETTINGS.href && pathname !== '/subir' && pathname !== '/conectar-ia'} />
+            <Header title={current?.label ?? ''} hint={current?.hint} comPeriodo={pathname !== '/integracoes' && pathname !== '/conectar-ia' && pathname !== '/testes' && pathname !== '/subir' && pathname !== '/regras' && pathname !== '/sugestoes' && pathname !== '/comentarios' && pathname !== '/ao-vivo' && pathname !== '/fechamento' && pathname !== SETTINGS.href} comMeta={pathname !== SETTINGS.href && pathname !== '/comentarios' && pathname !== '/subir' && pathname !== '/conectar-ia'} />
             <div id="panel-notices" />
             {children}
           </div>

@@ -3,6 +3,7 @@ import { dashboardExists, db, newId } from '@/lib/db'
 import { capiInsert, flushCapiQueue, type CapiEvent } from '@/lib/capi'
 import { findOffer, pixelsFor } from '@/lib/offer-config'
 import { tickRules } from '@/lib/rules'
+import { recordClone } from '@/lib/clones'
 import { domainAllowed, normalizeVisitorId } from '@/lib/attribution'
 
 export const runtime = 'nodejs'
@@ -99,6 +100,7 @@ export async function POST(req: NextRequest) {
   const mapped = EVENTS[type]
   const pixels = await cachedPixels(dashboardId, offerId)
   if (pixels.length && pixels.every((p) => String(p.allowed_domain ?? '').trim()) && !pixels.some((p) => domainAllowed(p.allowed_domain, url))) {
+    after(() => recordClone(dashboardId, offerId, String(pixels[0]?.id ?? ''), url, now))
     return NextResponse.json({ ok: false }, { status: 403, headers: CORS })
   }
 
