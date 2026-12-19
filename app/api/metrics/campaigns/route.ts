@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getAdObjects, getSummary } from '@/lib/metrics'
@@ -9,6 +10,7 @@ export const dynamic = 'force-dynamic'
 
 /** Ofertas com movimento e o resumo da escolhida (ou de todas). */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, range, currency, tzOffset } = await readContext(req)
     const offer = req.nextUrl.searchParams.get('offer')

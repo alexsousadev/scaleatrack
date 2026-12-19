@@ -23,7 +23,8 @@ const STATUS: Record<string, OrderStatus> = {
 export function normalizeGeneric(payload: any): NormalizedOrder | null {
   if (payload?.order_id && payload.sale_amount != null && String(payload.event || '').startsWith('sale.')) return normalizeLowify(payload)
   if (payload?.data?.purchase?.transaction) return normalizeHotmart(payload)
-  if (payload && Object.prototype.hasOwnProperty.call(payload, 'payment')) return normalizeWiapy(payload)
+  // So e Wiapy quando o payment traz id; senao um gateway generico com { payment: { method } } era descartado.
+  if (payload?.payment && typeof payload.payment === 'object' && payload.payment.id) return normalizeWiapy(payload)
   const externalId = pick(payload, ['order_id', 'orderId', 'transaction_id', 'id', 'data.id'])
   if (!externalId) return null
 

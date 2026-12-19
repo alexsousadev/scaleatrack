@@ -1,11 +1,16 @@
+import { seal, secretSuffix } from '@/lib/secret-box'
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { errorResponse } from '@/lib/request'
+
+const validPixelId = (v: unknown) => /^\d{10,20}$/.test(String(v ?? '').trim())
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
@@ -13,12 +18,11 @@ export async function GET(req: NextRequest) {
     const out = []
     for (const p of pixels.rows as any[]) {
       const t = await db.execute({
-        sql: `SELECT id, platform_pixel_id, name, test_code,
-                     CASE WHEN capi_token IS NOT NULL AND capi_token != '' THEN substr(capi_token, -6) ELSE NULL END AS capi_token_suffix
-              FROM pixel_targets WHERE pixel_id = ?`,
+        sql: `SELECT id, platform_pixel_id, name, test_code, capi_token FROM pixel_targets WHERE pixel_id = ?`,
         args: [p.id],
       })
-      out.push({ ...p, targets: t.rows }) // capi_token nunca sai daqui
+      const targets = (t.rows as any[]).map(({ capi_token, ...rest }) => ({ ...rest, capi_token_suffix: secretSuffix(capi_token, 6) }))
+      out.push({ ...p, targets }) // capi_token nunca sai daqui
     }
     return NextResponse.json({ pixels: out })
   } catch (e) {
@@ -27,6 +31,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const b = await req.json()
     await initDb()
@@ -50,9 +55,12 @@ export async function POST(req: NextRequest) {
       ],
     })
     for (const t of b.targets || []) {
+      if (!validPixelId(t.platformPixelId)) return NextResponse.json({ error: 'O ID do pixel tem só números (10 a 20 dígitos).' }, { status: 400 })
+    }
+    for (const t of b.targets || []) {
       await db.execute({
         sql: `INSERT INTO pixel_targets (id, pixel_id, platform_pixel_id, name, capi_token, test_code) VALUES (?,?,?,?,?,?)`,
-        args: [newId(), id, String(t.platformPixelId), t.name ?? null, t.capiToken ?? null, t.testCode ?? null],
+        args: [newId(), id, String(t.platformPixelId), t.name ?? null, seal(t.capiToken ?? null), t.testCode ?? null],
       })
     }
     return NextResponse.json({ id })
@@ -62,6 +70,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const b = await req.json()
     await initDb()
@@ -93,17 +102,26 @@ export async function PATCH(req: NextRequest) {
         b.id,
       ],
     })
-    const target = (b.targets || [])[0]
-    if (target?.id) {
+    const targets: any[] = Array.isArray(b.targets) ? b.targets : []
+    if (targets.some((t) => !validPixelId(t?.platformPixelId))) {
+      return NextResponse.json({ error: 'O ID do pixel tem só números (10 a 20 dígitos).' }, { status: 400 })
+    }
+    for (const target of targets) {
       const hasToken = typeof target.capiToken === 'string' && target.capiToken.trim() !== ''
-      await db.execute({
-        sql: `UPDATE pixel_targets
-              SET platform_pixel_id = ?, name = ?, test_code = ?${hasToken ? ', capi_token = ?' : ''}
-              WHERE id = ?`,
-        args: hasToken
-          ? [String(target.platformPixelId), target.name ?? null, target.testCode ?? null, target.capiToken, target.id]
-          : [String(target.platformPixelId), target.name ?? null, target.testCode ?? null, target.id],
-      })
+      const base = [String(target.platformPixelId).trim(), target.name ?? null, target.testCode ?? null]
+      if (target.id) {
+        // So mexe no destino que e deste pixel.
+        await db.execute({
+          sql: `UPDATE pixel_targets SET platform_pixel_id = ?, name = ?, test_code = ?${hasToken ? ', capi_token = ?' : ''}
+                WHERE id = ? AND pixel_id = ?`,
+          args: hasToken ? [...base, seal(target.capiToken.trim()), target.id, b.id] : [...base, target.id, b.id],
+        })
+      } else {
+        await db.execute({
+          sql: `INSERT INTO pixel_targets (id, pixel_id, platform_pixel_id, name, capi_token, test_code) VALUES (?,?,?,?,?,?)`,
+          args: [newId(), b.id, base[0], base[1], hasToken ? seal(target.capiToken.trim()) : null, base[2]],
+        })
+      }
     }
     return NextResponse.json({ ok: true })
   } catch (e) {
@@ -112,6 +130,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const id = req.nextUrl.searchParams.get('id') || ''
     await initDb()

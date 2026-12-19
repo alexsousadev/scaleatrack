@@ -1,3 +1,5 @@
+import { unseal } from '@/lib/secret-box'
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { adDays, shiftDay } from '@/lib/creatives'
 import { db } from '@/lib/db'
@@ -11,6 +13,7 @@ export const maxDuration = 60
 
 /** Dia a dia do criativo e o que foi alterado na Meta. Minimo de 14 dias, para existir um antes e um depois. */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, range, tzOffset } = await readContext(req)
     const ids = (req.nextUrl.searchParams.get('ads') || '').split(',').filter(Boolean).slice(0, 200)
@@ -38,7 +41,7 @@ export async function GET(req: NextRequest) {
 
     const accounts = new Map<string, { token: string; objects: Set<string> }>()
     for (const r of ads.rows as any[]) {
-      const entry = accounts.get(String(r.account_id)) ?? { token: r.access_token || process.env.META_ACCESS_TOKEN || '', objects: new Set<string>() }
+      const entry = accounts.get(String(r.account_id)) ?? { token: unseal(r.access_token) || process.env.META_ACCESS_TOKEN || '', objects: new Set<string>() }
       for (const id of [r.object_id, r.adset_id, r.campaign_id]) if (id) entry.objects.add(String(id))
       accounts.set(String(r.account_id), entry)
     }

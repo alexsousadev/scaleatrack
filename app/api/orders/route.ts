@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { offerResolver } from '@/lib/offers'
@@ -7,6 +8,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, range, currency } = await readContext(req)
     await initDb()
@@ -34,7 +36,7 @@ export async function GET(req: NextRequest) {
                       (SELECT status FROM capi_queue q
                         WHERE q.dashboard_id = o.dashboard_id
                           AND q.event_name = 'Purchase'
-                          AND json_extract(q.payload, '$.eventId') = o.platform || '-' || o.external_id
+                          AND q.event_id = o.platform || '-' || o.external_id
                         ORDER BY q.created_at DESC LIMIT 1) AS capi_status,
                       (SELECT group_concat(step || '|' || created_at) FROM recovery_emails r WHERE r.order_id = o.id AND r.status = 'sent') AS recovery_sent
                FROM orders o

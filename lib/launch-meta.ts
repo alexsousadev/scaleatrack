@@ -1,3 +1,4 @@
+import { unseal } from './secret-box'
 import { db, initDb } from './db'
 import {
   adsetBody, campaignBody, creativeBody, launchFromAdset, launchPlan, launchProblems, normalizeLaunch, startTimeOf, videosOf, EXTRAS,
@@ -55,7 +56,7 @@ export async function launchAccount(dashboardId: string, accountId: string) {
   })
   const a: any = r.rows[0]
   if (!a?.access_token) throw new LaunchError('Conta de anúncio não encontrada nesta operação.')
-  return { id: String(a.account_id), name: String(a.name), currency: String(a.currency), token: String(a.access_token), tzOffset: Number(a.tz_offset ?? -3) }
+  return { id: String(a.account_id), name: String(a.name), currency: String(a.currency), token: unseal(a.access_token), tzOffset: Number(a.tz_offset ?? -3) }
 }
 
 const CREATIVE = 'creative{object_story_spec,url_tags}'
@@ -214,6 +215,9 @@ export async function publishLaunch(dashboardId: string, id: string, activate: b
   const problems = launchProblems(c)
   if (problems.length) throw new LaunchError(problems[0])
   let startTime = startTimeOf(c.startAt, account.tzOffset)
+  if (startTime && !Number.isFinite(Date.parse(startTime))) throw new LaunchError('Horário de início inválido.', 'Escolha a data de novo ou deixe em branco.')
+  // So conferir: um envio ja comecado nao pode criar nada na Meta por aqui.
+  if (checkOnly && !fresh) return { done: true, result }
   if (startTime && Date.parse(startTime) < Date.now()) {
     if (fresh) throw new LaunchError('O horário de início já passou.', 'Escolha um horário futuro ou deixe em branco.')
     startTime = undefined
@@ -262,10 +266,10 @@ export async function publishLaunch(dashboardId: string, id: string, activate: b
         for (const { key, name, ad } of adset.ads) {
           if (result.ids[key]) continue
           if (Date.now() > until) { await save('partial'); return { done: false, result } }
-          await once(key, `${act}/ads`, async () => {
-            for (const v of videosOf(ad)) if (!covers[v.id]) { const cover = await videoCover(v.videoId, token); if (cover) covers[v.id] = cover }
-            return { name, adset_id: adsetId, status: 'ACTIVE', creative: creativeBody(c, ad, covers) }
-          })
+          for (const v of videosOf(ad)) if (!covers[v.id]) { const cover = await videoCover(v.videoId, token); if (cover) covers[v.id] = cover }
+          // Sem capa a Meta recusaria o anuncio: espera o video terminar de processar.
+          if (videosOf(ad).some((v) => !covers[v.id])) { await save('partial'); return { done: false, waiting: 'A Meta ainda está processando o vídeo.', result } }
+          await once(key, `${act}/ads`, () => ({ name, adset_id: adsetId, status: 'ACTIVE', creative: creativeBody(c, ad, covers) }))
         }
       }
     }

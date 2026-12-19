@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { normalizeLaunch } from '@/lib/launch'
@@ -12,6 +13,7 @@ const bad = (error: string, status = 400) => NextResponse.json({ error }, { stat
 
 /** Contas, ofertas, rascunhos e modelos. */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
@@ -45,6 +47,7 @@ export async function GET(req: NextRequest) {
 
 /** Cria ou atualiza rascunho/modelo. O que ja comecou a ser enviado nao muda mais. */
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, id, template, name, config } = await req.json()
     await initDb()
@@ -70,6 +73,7 @@ export async function POST(req: NextRequest) {
 
 /** Tira da lista do painel. Nao apaga nada na Meta. */
 export async function DELETE(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const q = req.nextUrl.searchParams
     await initDb()

@@ -9,11 +9,13 @@ const MAX_ATTEMPTS = 8
  */
 
 // So cabecalhos que a Vercel sobrescreve: um que o visitante possa inventar anularia o limite.
+// Fora da Vercel (ex.: Hostinger) o x-vercel-forwarded-for viria do proprio visitante: so vale na Vercel.
 export function loginRateLimitKey(headers: Headers) {
   return (
-    headers.get('x-vercel-forwarded-for') ||
+    (process.env.VERCEL === '1' ? headers.get('x-vercel-forwarded-for') : null) ||
+    // Hostinger: o proxy reverso ACRESCENTA o IP real no fim do X-Forwarded-For; o comeco o visitante inventa.
+    headers.get('x-forwarded-for')?.split(',').map((s) => s.trim()).filter(Boolean).pop() ||
     headers.get('x-real-ip') ||
-    headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
     'unknown'
   )
 }
@@ -39,4 +41,19 @@ export async function recordFailedLogin(key: string, now = Date.now()) {
 export async function clearFailedLogins(key: string) {
   await initDb()
   await db.execute({ sql: `DELETE FROM login_attempts WHERE key = ?`, args: [key] })
+}
+
+/** Limite generico por chave (mesma tabela): conta a chamada e diz se passou do teto na janela. */
+export async function hitRateLimit(key: string, max: number, windowMs: number, now = Date.now()) {
+  await initDb()
+  await db.batch([
+    { sql: `DELETE FROM login_attempts WHERE reset_at <= ?`, args: [now] },
+    {
+      sql: `INSERT INTO login_attempts (key, count, reset_at) VALUES (?, 1, ?)
+            ON CONFLICT (key) DO UPDATE SET count = count + 1`,
+      args: [key, now + windowMs],
+    },
+  ], 'write')
+  const r: any = (await db.execute({ sql: `SELECT count FROM login_attempts WHERE key = ?`, args: [key] })).rows[0]
+  return Number(r?.count || 0) > max
 }

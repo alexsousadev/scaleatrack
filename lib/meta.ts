@@ -1,3 +1,4 @@
+import { seal } from './secret-box'
 import { landingKey } from './attribution'
 import { db, initDb, newId } from './db'
 
@@ -436,7 +437,7 @@ export async function discoverMetaAccounts(dashboardId: string, accessToken: str
           VALUES (?, ?, 'meta', ?, ?, ?, ?, ?, 0)
           ON CONFLICT (dashboard_id, platform, account_id) DO UPDATE SET
             name = excluded.name, account_status = excluded.account_status`,
-    args: [newId(), dashboardId, a.account_id, a.name || a.account_id, a.currency || 'BRL', a.account_status ?? null, accessToken],
+    args: [newId(), dashboardId, a.account_id, a.name || a.account_id, a.currency || 'BRL', a.account_status ?? null, seal(accessToken)],
   })))
 }
 

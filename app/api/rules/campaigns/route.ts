@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { offerResolver } from '@/lib/offers'
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic'
 
 /** Campanhas que uma regra pode escolher, com a oferta de cada uma. No ar primeiro. */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()

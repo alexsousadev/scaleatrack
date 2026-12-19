@@ -1,3 +1,5 @@
+import { unseal } from '@/lib/secret-box'
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { GRAPH, graph } from '@/lib/meta'
@@ -12,6 +14,7 @@ const PARENT: Record<string, string> = { ad: 'object_id', adset: 'adset_id', cam
 
 /** Sem `format`: lista os anuncios da campanha, do conjunto ou o proprio. Com `format`: endereco da previa da Meta. */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const q = req.nextUrl.searchParams
     const id = q.get('id') || '', format = q.get('format')
@@ -28,7 +31,7 @@ export async function GET(req: NextRequest) {
     if (!ads.length) return NextResponse.json({ error: 'Nenhum anúncio encontrado aqui. Clique em Atualizar e tente de novo.' }, { status: 404 })
     if (!format) return NextResponse.json({ ads: ads.map((a) => ({ id: String(a.object_id), name: a.name, accountId: String(a.account_id) })) })
 
-    const token = ads[0].access_token || process.env.META_ACCESS_TOKEN || ''
+    const token = unseal(ads[0].access_token) || process.env.META_ACCESS_TOKEN || ''
     const res = await graph<{ data?: { body?: string }[] }>(`${GRAPH}/${ads[0].object_id}/previews?ad_format=${format}&access_token=${encodeURIComponent(token)}`)
       .catch((e: any) => { console.warn('Previa da Meta:', e?.message); return null })
     // So o endereco sai daqui, nunca o HTML; e so se for da propria Meta.

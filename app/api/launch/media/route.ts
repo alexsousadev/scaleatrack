@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { LaunchError, launchAccount, launchErrorResponse, uploadImage, videoChunk, videoFinish, videoStart } from '@/lib/launch-meta'
 
@@ -7,6 +8,7 @@ export const maxDuration = 60
 
 /* A Vercel recusa corpo acima de 4,5 MB: o video chega em pedacos e cada um segue direto para a Meta. */
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const q = req.nextUrl.searchParams
     const { id, token } = await launchAccount(q.get('dashboardId') || '', q.get('accountId') || '')

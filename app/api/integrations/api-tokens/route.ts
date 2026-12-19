@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { integrationPlatform } from '@/lib/integration-platform'
@@ -13,6 +14,7 @@ function maskToken(token: string) {
 }
 
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
@@ -30,6 +32,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, name, platform } = await req.json()
     await initDb()
@@ -53,6 +56,7 @@ const CURRENCIES = ['BRL', 'USD', 'EUR']
 
 /** Moeda da conexao, para plataformas que nao informam no webhook. Vale para as proximas vendas. */
 export async function PATCH(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { id, currency } = await req.json()
     if (!CURRENCIES.includes(currency)) return NextResponse.json({ error: 'Moeda inválida.' }, { status: 400 })
@@ -65,6 +69,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const id = req.nextUrl.searchParams.get('id') || ''
     await initDb()

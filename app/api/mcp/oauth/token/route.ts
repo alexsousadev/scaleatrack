@@ -18,12 +18,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(await exchangeCode({ code: p.code, clientId: p.client_id, redirectUri: p.redirect_uri, verifier: p.code_verifier }), { headers })
     }
     if (p.grant_type === 'refresh_token') {
-      if (!p.refresh_token) throw new OAuthError('invalid_request', 'Falta refresh_token.')
-      return NextResponse.json(await refreshToken(p.refresh_token, p.client_id || ''), { headers })
+      if (!p.refresh_token || !p.client_id) throw new OAuthError('invalid_request', 'Faltam refresh_token ou client_id.')
+      return NextResponse.json(await refreshToken(p.refresh_token, p.client_id), { headers })
     }
     throw new OAuthError('unsupported_grant_type', 'Use authorization_code ou refresh_token.')
   } catch (e: any) {
     const code = e instanceof OAuthError ? e.code : 'server_error'
-    return NextResponse.json({ error: code, error_description: e?.message }, { status: code === 'server_error' ? 500 : 400, headers })
+    if (code === 'server_error') console.error('[mcp/oauth/token]', e)
+    return NextResponse.json({ error: code, error_description: code === 'server_error' ? 'erro interno' : e?.message }, { status: code === 'server_error' ? 500 : 400, headers })
   }
 }

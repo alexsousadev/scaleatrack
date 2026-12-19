@@ -1,3 +1,4 @@
+import { unseal } from './secret-box'
 import { createHash } from 'crypto'
 import { db, initDb, newId } from './db'
 
@@ -90,7 +91,7 @@ async function sendEvent(row: any, pixels: Pixels): Promise<string | null> {
   const pixel = found?.pixel
   if (!pixel || !pixel.enabled) return 'pixel inativo'
   const targets = found.targets
-  const ready = targets.filter((t) => t.capi_token)
+  const ready = targets.filter((t) => t.capi_token).map((t) => ({ ...t, capi_token: unseal(t.capi_token) }))
   if (!ready.length) return 'pixel sem token da API de Conversoes'
 
   const data = buildPayload(JSON.parse(row.payload), pixel.send_ip_rule)

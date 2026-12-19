@@ -84,10 +84,12 @@ const TOOLS: Tool[] = [
       const offer = await findOffer(ctx, a.oferta)
       const { range, from, to } = period(ctx, a)
       const list = days(from, to)
-      const [total, ...perDay] = await Promise.all([
-        offerDetail(ctx.dashboardId, offer, range),
-        ...list.map((d) => offerDetail(ctx.dashboardId, offer, buildRange(d, d, ctx.tzOffset))),
-      ])
+      const total = await offerDetail(ctx.dashboardId, offer, range)
+      // Dia a dia em lotes de 4: 31 dias em paralelo eram ~380 consultas de uma vez.
+      const perDay: Awaited<ReturnType<typeof offerDetail>>[] = []
+      for (let i = 0; i < list.length; i += 4) {
+        perDay.push(...await Promise.all(list.slice(i, i + 4).map((d) => offerDetail(ctx.dashboardId, offer, buildRange(d, d, ctx.tzOffset)))))
+      }
       const funnel = (d: Awaited<ReturnType<typeof offerDetail>>) => {
         const sales = Number(d.result.sales || 0)
         return {

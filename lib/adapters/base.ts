@@ -85,7 +85,8 @@ export function toIso(input: unknown): string {
   if (typeof input === 'number') {
     // epoch em segundos ou milissegundos
     const ms = input < 1e12 ? input * 1000 : input
-    return new Date(ms).toISOString()
+    const d = new Date(ms)
+    return Number.isFinite(d.getTime()) ? d.toISOString() : new Date().toISOString()
   }
   const s = String(input)
   // "2026-03-19 14:22:01" (sem fuso) -> assume UTC

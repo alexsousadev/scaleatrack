@@ -1,3 +1,5 @@
+import { unseal } from '@/lib/secret-box'
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { fetchAdMedia } from '@/lib/meta'
@@ -12,6 +14,7 @@ export const maxDuration = 60
  * Com `level` campaign ou adset, `ads` traz esses ids e cada um responde pelo primeiro anuncio dele, o mesmo que a previa abre.
  */
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, ads, level } = await req.json()
     const asked = Array.isArray(ads) ? ads.map(String).slice(0, 50) : []
@@ -40,7 +43,7 @@ export async function POST(req: NextRequest) {
     })).rows as any[]
     const accounts = new Map<string, { token: string; ids: string[] }>()
     for (const r of rows) {
-      const entry = accounts.get(String(r.account_id)) ?? { token: r.access_token || process.env.META_ACCESS_TOKEN || '', ids: [] as string[] }
+      const entry = accounts.get(String(r.account_id)) ?? { token: unseal(r.access_token) || process.env.META_ACCESS_TOKEN || '', ids: [] as string[] }
       entry.ids.push(String(r.object_id))
       accounts.set(String(r.account_id), entry)
     }

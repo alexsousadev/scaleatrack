@@ -1,5 +1,6 @@
 'use client'
 
+import { toCsv } from '@/lib/csv'
 import Link from 'next/link'
 import { cachedJson } from '../../components/cached-json'
 import Thumb, { type Media } from '../../components/ad-thumb'
@@ -436,7 +437,7 @@ export default function MetaTable({ offer }: { offer: string }) {
       })
       return line
     })
-    const csv = [headers, ...body].map((line) => line.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n')
+    const csv = toCsv([headers, ...body])
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')

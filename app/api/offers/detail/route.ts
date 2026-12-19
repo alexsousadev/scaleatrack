@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { findOffer } from '@/lib/offer-config'
 import { offerDetail } from '@/lib/offer-detail'
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic'
 
 /** Resultado da oferta no periodo e o que foi enviado para a Meta. */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, range, currency } = await readContext(req)
     const offer = await findOffer(dashboardId, req.nextUrl.searchParams.get('id'))

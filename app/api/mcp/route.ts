@@ -17,9 +17,14 @@ export async function POST(req: NextRequest) {
   }
   let body: any
   try {
-    body = await req.json()
+    const text = await req.text()
+    if (text.length > 256 * 1024) return NextResponse.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Requisição grande demais' } }, { status: 413 })
+    body = JSON.parse(text)
   } catch {
     return NextResponse.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON inválido' } }, { status: 400 })
+  }
+  if (Array.isArray(body) && body.length > 10) {
+    return NextResponse.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'No máximo 10 mensagens por lote' } }, { status: 400 })
   }
   const replies = (await Promise.all((Array.isArray(body) ? body : [body]).map((m) => handleRpc(ctx, m)))).filter(Boolean)
   if (!replies.length) return new NextResponse(null, { status: 202 })

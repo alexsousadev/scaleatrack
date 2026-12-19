@@ -4,6 +4,8 @@ import { NextResponse, type NextRequest } from 'next/server'
 function isPublicPath(pathname: string) {
   if (pathname === '/login' || pathname === '/privacidade') return true
   if (pathname === '/t.js') return true
+  if (pathname.startsWith('/.well-known/')) return true
+  if (pathname === '/manifest.webmanifest' || pathname === '/sw.js') return true
   if (pathname.startsWith('/api/auth/')) return true
   if (pathname.startsWith('/api/collect')) return true
   if (pathname.startsWith('/api/pixel-config')) return true
@@ -39,5 +41,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)'],
+  // So pula arquivos estaticos de verdade (por extensao): rota nova com ponto no nome continua protegida.
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpe?g|gif|webp|svg|ico|mp3|json|js|css|txt|woff2?|map)$).*)'],
 }

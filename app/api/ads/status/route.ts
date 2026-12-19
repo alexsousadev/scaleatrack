@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { launchErrorResponse, setAdStatus } from '@/lib/launch-meta'
@@ -8,6 +9,7 @@ export const maxDuration = 60
 
 /** Liga ou desliga na Meta uma campanha, um conjunto ou um anuncio. */
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, id, on } = await req.json()
     if (typeof on !== 'boolean') return NextResponse.json({ error: 'Status inválido.' }, { status: 400 })

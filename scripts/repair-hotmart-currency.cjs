@@ -8,7 +8,7 @@ const { normalizeHotmart } = require('../lib/adapters/hotmart.ts')
 const { createClient } = require('@libsql/client')
 const db = createClient({ url: process.env.TURSO_DATABASE_URL || 'file:local.db', authToken: process.env.TURSO_AUTH_TOKEN })
 async function main() {
-  const rows = (await db.execute("SELECT id, currency, gross_cents, net_cents, gateway_fee_cents, tax_cents, raw FROM orders WHERE raw <> 'null' AND platform = 'hotmart' AND raw IS NOT NULL")).rows
+  const rows = (await db.execute("SELECT id, currency, gross_cents, net_cents, gateway_fee_cents, tax_cents, raw FROM orders WHERE raw <> 'null' AND raw IS NOT NULL AND json_valid(raw) AND (platform = 'hotmart' OR (platform = 'generic' AND json_extract(raw, '$.data.purchase.transaction') IS NOT NULL))")).rows
   const changes = []
   for (const row of rows) {
     const order = normalizeHotmart(JSON.parse(row.raw))

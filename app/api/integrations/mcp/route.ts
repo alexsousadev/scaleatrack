@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { resourceUrl } from '@/lib/mcp-oauth'
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic'
 
 /** Endereco, conexoes ativas e atividade das IAs conectadas ao painel. */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
@@ -23,6 +25,7 @@ export async function GET(req: NextRequest) {
 
 /** Desconecta uma IA: o token para de valer na hora. */
 export async function DELETE(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     await initDb()
     await db.execute({

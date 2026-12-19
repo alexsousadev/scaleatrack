@@ -190,9 +190,8 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
       throw new Error('O vídeo está demorando para ser processado. Tente de novo em alguns minutos.')
     } finally {
       // Um envio interrompido no meio trava a edicao: o que ja foi criado nao muda.
-      const fresh = await fetch(`/api/launch?dashboardId=${dashboardId}`).then((r) => r.json()).catch(() => null)
-      const mine = fresh?.launches?.find((l: any) => l.id === launchId)
-      if (mine) { setStatus(mine.status); setResult(mine.result) }
+      const mine = await fetch(`/api/launch?dashboardId=${dashboardId}&id=${encodeURIComponent(launchId)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      if (mine?.id === launchId) { setStatus(mine.status); setResult(mine.result) }
     }
   }
 
@@ -692,7 +691,8 @@ function TreeRow({ depth, icon, thumb, name, meta, action, strong, active, onCli
       {onClick ? <button type="button" onClick={(e) => { e.stopPropagation(); onClick() }} aria-current={active ? 'true' : undefined} className={`min-w-0 flex-1 truncate text-left ${strong ? 'font-medium' : ''}`} title={name}>{name}</button>
                : <span className={`min-w-0 flex-1 truncate ${strong ? 'font-medium' : ''}`} title={name}>{name}</span>}
       {meta && <span className="shrink-0 text-xs tabular-nums text-muted">{meta}</span>}
-      {action}
+      {/* Remover / + Criativo nao podem abrir a etapa da linha. */}
+      {action && <span className="contents" onClick={(e) => e.stopPropagation()}>{action}</span>}
     </div>
   )
 }
