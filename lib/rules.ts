@@ -5,7 +5,7 @@ import { syncEnabledMetaAccounts } from './meta-sync'
 import { buildRange, getAdObjects } from './metrics'
 import { notifyRule } from './notifications'
 import { listOffers, offerIds } from './offer-config'
-import { offerResolver } from './offers'
+import { getOffers, offerResolver } from './offers'
 import { changesAmount, cleanRule, conditionsText, isCut, isDue, LEVELS, matches, nextAmount, periodDays, periodsOf, resumeDue, readsSales as readsSalesOf, type RuleConfig, type Values } from './rule-config'
 
 /** offerId: ids separados por virgula; vazio = todas as ofertas. */
@@ -242,6 +242,99 @@ export async function resumePausedToday(now = Date.now()): Promise<number> {
   return resumed
 }
 
+export type StopLoss = { id: string; scope: 'offer' | 'account'; targetId: string; targetName: string; maxLossCents: number; action: 'pause' | 'notify'; active: boolean; lastFiredOn: string | null }
+
+export async function listStopLosses(dashboardId: string): Promise<StopLoss[]> {
+  await initDb()
+  const [rows, offers, accounts] = await Promise.all([
+    db.execute({ sql: `SELECT * FROM stop_losses WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] }),
+    listOffers(dashboardId),
+    db.execute({ sql: `SELECT account_id, name FROM ad_accounts WHERE dashboard_id = ? AND platform = 'meta'`, args: [dashboardId] }),
+  ])
+  return (rows.rows as any[]).map((r) => ({
+    id: String(r.id), scope: r.scope === 'account' ? 'account' : 'offer', targetId: String(r.target_id), maxLossCents: Number(r.max_loss_cents),
+    targetName: r.scope === 'account' ? String((accounts.rows as any[]).find((a) => String(a.account_id) === String(r.target_id))?.name || r.target_id) : offers.find((o) => offerIds(o).includes(String(r.target_id)))?.name ?? 'Oferta removida',
+    action: r.action === 'notify' ? 'notify' : 'pause', active: Number(r.active) === 1, lastFiredOn: r.last_fired_on ?? null,
+  }))
+}
+
+export async function saveStopLoss(dashboardId: string, input: any): Promise<{ id: string } | { error: string }> {
+  await initDb()
+  const scope = input?.scope === 'account' ? 'account' : 'offer'
+  const targetId = String(input?.targetId ?? '')
+  const maxLossCents = Math.round(Number(input?.maxLossCents))
+  if (!targetId) return { error: scope === 'offer' ? 'Escolha a oferta.' : 'Escolha a conta de anúncios.' }
+  if (!Number.isFinite(maxLossCents) || maxLossCents <= 0) return { error: 'Informe um prejuízo máximo maior que zero.' }
+  const known = scope === 'offer'
+    ? (await listOffers(dashboardId)).some((o) => offerIds(o).includes(targetId))
+    : (await db.execute({ sql: `SELECT 1 FROM ad_accounts WHERE dashboard_id = ? AND account_id = ?`, args: [dashboardId, targetId] })).rows.length > 0
+  if (!known) return { error: scope === 'offer' ? 'Esta oferta não existe mais.' : 'Esta conta não existe mais.' }
+  const id = newId()
+  await db.execute({ sql: `INSERT INTO stop_losses (id, dashboard_id, scope, target_id, max_loss_cents, action) VALUES (?,?,?,?,?,?)`, args: [id, dashboardId, scope, targetId, maxLossCents, input?.action === 'notify' ? 'notify' : 'pause'] })
+  return { id }
+}
+
+/** Lucro de hoje (receita - gasto - custos) da oferta ou da conta; negativo e prejuizo. */
+async function profitToday(dashboardId: string, s: StopLoss, range: ReturnType<typeof buildRange>) {
+  const { positive, negative } = await getOffers(dashboardId, range, s.scope === 'account' ? { adAccountIds: [s.targetId] } : {})
+  const all = [...positive, ...negative]
+  if (s.scope === 'account') return all.reduce((t, r) => t + r.profit, 0)
+  const offers = await listOffers(dashboardId)
+  const ids = offers.filter((o) => offerIds(o).includes(s.targetId)).flatMap(offerIds)
+  return all.filter((r) => r.id && ids.includes(r.id)).reduce((t, r) => t + r.profit, 0)
+}
+
+async function campaignsOf(dashboardId: string, s: StopLoss): Promise<{ id: string; name: string }[]> {
+  const r = await db.execute({
+    sql: `SELECT o.object_id, o.name, o.account_id FROM ad_objects o JOIN ad_accounts a ON a.dashboard_id = o.dashboard_id AND a.account_id = o.account_id
+          WHERE o.dashboard_id = ? AND o.platform = 'meta' AND o.level = 'campaign' AND o.effective_status = 'ACTIVE' AND a.enabled = 1`,
+    args: [dashboardId],
+  })
+  const rows = r.rows as any[]
+  if (s.scope === 'account') return rows.filter((c) => String(c.account_id) === s.targetId).map((c) => ({ id: String(c.object_id), name: String(c.name) }))
+  const resolver = await offerResolver(dashboardId)
+  const offers = await listOffers(dashboardId)
+  const name = offers.find((o) => offerIds(o).includes(s.targetId))?.name
+  return rows.filter((c) => name && resolver.ofCampaign(String(c.object_id)) === name).map((c) => ({ id: String(c.object_id), name: String(c.name) }))
+}
+
+/** Pausa tudo (ou so avisa) quando o prejuizo do dia passa do limite. Dispara uma vez por dia. */
+export async function runStopLosses(): Promise<number> {
+  await initDb()
+  const rows = (await db.execute(`SELECT s.*, d.tz_offset, d.currency FROM stop_losses s JOIN dashboards d ON d.id = s.dashboard_id WHERE s.active = 1`)).rows as any[]
+  let fired = 0
+  const fresh = new Map<string, Promise<unknown>>()
+  for (const row of rows) {
+    const dashboardId = String(row.dashboard_id), tz = Number(row.tz_offset ?? -3), currency = String(row.currency || 'BRL')
+    const day = periodDays('today', tz)[0]
+    if (row.last_fired_on === day) continue
+    const s = (await listStopLosses(dashboardId)).find((x) => x.id === String(row.id))
+    if (!s) continue
+    if (!fresh.has(dashboardId)) fresh.set(dashboardId, freshAccounts(dashboardId).catch(() => null))
+    await fresh.get(dashboardId)
+    const profit = await profitToday(dashboardId, s, buildRange(day, day, tz))
+    if (-profit <= s.maxLossCents) continue
+    const claim = await db.execute({ sql: `UPDATE stop_losses SET last_fired_on = ? WHERE id = ? AND (last_fired_on IS NULL OR last_fired_on <> ?)`, args: [day, s.id, day] })
+    if (!claim.rowsAffected) continue
+    fired++
+    const cash = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency })
+    let paused = 0, failed = 0, reason = ''
+    if (s.action === 'pause') {
+      for (const c of (await campaignsOf(dashboardId, s)).slice(0, MAX_ITEMS)) {
+        try { await setAdStatus(dashboardId, c.id, false); paused++ } catch (e: any) { failed++; reason = String(e?.message || 'A Meta recusou.') }
+      }
+    }
+    const what = s.action === 'pause' ? `${paused} ${paused === 1 ? 'campanha pausada' : 'campanhas pausadas'}${failed ? `, ${failed} ${failed === 1 ? 'falhou' : 'falharam'}${reason ? ` (${reason})` : ''}` : ''}` : 'Só avisou'
+    const detail = `Prejuízo de hoje ${cash(-profit)}, acima do limite de ${cash(s.maxLossCents)}. ${what}.`
+    await db.execute({
+      sql: `INSERT INTO rule_runs (rule_id, rule_name, dashboard_id, offer_id, object_id, object_name, action, result, detail, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      args: [s.id, `Stop-loss: ${s.targetName}`, dashboardId, s.scope === 'offer' ? s.targetId : '', s.targetId, s.targetName, 'pause', failed && !paused ? 'failed' : 'done', detail, new Date().toISOString()],
+    })
+    await notifyRule(dashboardId, `stoploss-${s.id}-${day}`, `Stop-loss: ${s.targetName}`, detail).catch((e) => console.warn('Aviso do stop-loss:', e?.message))
+  }
+  return fired
+}
+
 let lastTick = 0
 /**
  * Roda as regras vencidas. Chamado por visitas, vendas, painel aberto e agendador: a reserva no banco
@@ -271,6 +364,7 @@ export async function tickRules(now = Date.now()): Promise<{ ran: number }> {
       ran++
       await runRule(rule).catch((e) => db.execute({ sql: `UPDATE rules SET last_result = ? WHERE id = ?`, args: [`Não rodou: ${e?.message || 'erro inesperado'}`, rule.id] }))
     }
+    await runStopLosses().catch((e) => console.warn('Stop-loss:', e?.message))
     if (ran) await db.execute({ sql: `DELETE FROM rule_runs WHERE result <> 'done' AND created_at < ?`, args: [new Date(Date.now() - 30 * 864e5).toISOString()] })
   } catch (e: any) {
     console.warn('Regras:', e?.message)

@@ -7,6 +7,8 @@ import Icon from '../../components/icons'
 import { Card, CardGroup, CopyBox, Field, Loading, Modal, Table, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui'
 import LinkCampaigns from '../anuncios/links'
 import AnalyzeOffer from './analyze'
+import OfferNotes from './notes'
+import Breakeven from './breakeven'
 import Refs from './refs'
 import ShareModal from '../../components/share-modal'
 import AudiencePanel from '../../components/audience-panel'
@@ -58,6 +60,8 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
       ) : tab === 'campanhas' ? (
         <LinkCampaigns offer={offer} fixed />
       ) : tab === 'refs' ? <Refs offer={offer} /> : <Results offer={offer} view={tab} />}
+      {tab === 'resumo' && <Breakeven offerId={offer.id} />}
+      {tab === 'resumo' && <OfferNotes offerId={offer.id} />}
 
       {sharing && <ShareModal kind="offer" offerId={offer.id} month={new Date().toISOString().slice(0, 7)} onClose={() => setSharing(false)} />}
       {editing && <OfferForm offer={offer} onClose={() => setEditing(false)} onSaved={reload} onDelete={() => { setEditing(false); setRemoving(true) }} />}

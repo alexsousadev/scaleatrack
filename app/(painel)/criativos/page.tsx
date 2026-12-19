@@ -8,6 +8,7 @@ import ScaleButton from '../../components/scale-button'
 import { Loading, decimal, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui'
 import Detail from './detail'
 import Picker, { type Option } from './picker'
+import { TagChips, TagEditor, TagRanking } from './tags'
 
 type Totals = { spend: number; revenue: number; cost: number; sales: number; pending: number; impressions: number; reach: number; assisted: number; clicks: number; ic: number; video3s: number; thruplays: number; videoImpressions: number }
 type Ad = Omit<Totals, 'videoImpressions'> & { id: string; name: string; status: string | null; campaignId: string | null; adsetId: string | null; campaign: string | null; adset: string | null; media: Media | null; stale: boolean; days: number[] | null }
@@ -80,6 +81,7 @@ export default function CreativesPage() {
   const [kind, setKind] = useState<'' | 'video' | 'image'>('')
   const [open, setOpen] = useState('')
   const [limit, setLimit] = useState(24)
+  const [tags, setTags] = useState<Record<string, string[]>>({})
   const panel = useRef<HTMLElement>(null)
 
   useEffect(() => { setOffer(''); setCampaign(''); setAdset(''); setAd(''); setData(null) }, [dashboardId])
@@ -112,6 +114,10 @@ export default function CreativesPage() {
     window.addEventListener('scaletrack:meta-sync', load)
     return () => { run = -1; window.removeEventListener('scaletrack:meta-sync', load) }
   }, [query, offer, dashboardId])
+  useEffect(() => {
+    if (!dashboardId) return
+    fetch(`/api/creatives/tags?dashboardId=${encodeURIComponent(dashboardId)}`).then((r) => r.json()).then((j) => setTags(j.tags ?? {})).catch(() => {})
+  }, [dashboardId])
   useEffect(() => {
     if (!dashboardId) return
     let live = true
@@ -151,6 +157,17 @@ export default function CreativesPage() {
     const sets = new Set(c.ads.map((a) => a.adsetId)).size
     return `${num(c.ads.length)} ${c.ads.length === 1 ? 'anúncio' : 'anúncios'} · ${num(sets)} ${sets === 1 ? 'conjunto' : 'conjuntos'}${c.media?.kind ? ` · ${c.media.kind === 'video' ? 'vídeo' : 'imagem'}` : ''}`
   }
+  const tagRows = (() => {
+    const map = new Map<string, { tag: string; creatives: number; t: Totals }>()
+    for (const c of creatives) for (const tag of tags[c.key] ?? []) {
+      const e = map.get(tag) ?? { tag, creatives: 0, t: { spend: 0, revenue: 0, cost: 0, sales: 0, video3s: 0, videoImpressions: 0 } as any }
+      e.creatives++
+      for (const f of ['spend', 'revenue', 'cost', 'sales', 'video3s', 'videoImpressions'] as const) e.t[f] += c[f]
+      map.set(tag, e)
+    }
+    return [...map.values()].sort((a, b) => (b.t.revenue - b.t.cost - b.t.spend) - (a.t.revenue - a.t.cost - a.t.spend))
+  })()
+  const editor = (c: Creative) => <TagEditor dashboardId={dashboardId} creativeKey={c.key} tags={tags[c.key] ?? []} onChange={(t) => setTags((all) => ({ ...all, [c.key]: t }))} />
   const detail = (c: Creative) => {
     // Mesmo corte do Testes: ROAS acima de 2 com venda. Escala o anuncio que mais gastou entre os que venderam.
     const best = c.roas != null && c.roas >= 2 && c.sales > 0 ? [...c.ads].filter((a) => a.sales > 0).sort((x, y) => y.spend - x.spend)[0] : null
@@ -211,6 +228,7 @@ export default function CreativesPage() {
                     <Thumb media={c.media} className="aspect-square w-full" />
                     <span className="block p-4">
                       <span className="block truncate font-medium" title={c.name}>{c.name}</span>
+                      <TagChips tags={tags[c.key] ?? []} />
                       {tired[c.key] && <span className="mt-1 inline-block rounded bg-warn/15 px-1.5 py-0.5 text-xs font-medium text-warn" title={tired[c.key]}>Fadiga</span>}
                       <span className="mt-1 flex items-baseline justify-between gap-3 tabular-nums"><span className={`text-lg font-semibold ${tone('profit', c.profit)}`}>{money(c.profit, currency)}</span><span className="text-sm text-muted">{show('roas', c.roas, currency)}</span></span>
                       <span className="mt-3 grid grid-cols-3 gap-2 text-sm tabular-nums">{small.map((m) => <span key={m} className="min-w-0"><span className="block truncate text-xs text-muted">{METRICS[m]!.label}</span><span className={`block truncate ${tone(m, c[m])}`}>{show(m, c[m], currency)}</span></span>)}</span>
@@ -222,6 +240,7 @@ export default function CreativesPage() {
             {opened && (
               <section ref={panel} className="card sticky bottom-20 z-10 max-h-[70dvh] overflow-y-auto p-4 shadow-2xl md:bottom-4 md:p-5" aria-label={opened.name}>
                 <div className="mb-4 flex items-start gap-3"><div className="min-w-0 flex-1"><h3 className="truncate font-semibold">{opened.name}</h3><p className="text-sm text-muted">{summary(opened)}</p></div><button onClick={() => setOpen('')} aria-label="Fechar" className="btn px-2.5"><Icon name="close" /></button></div>
+                {editor(opened)}
                 {detail(opened)}
               </section>
             )}
@@ -241,13 +260,13 @@ export default function CreativesPage() {
                       <td className={`sticky left-0 z-10 px-4 py-2.5 shadow-[1px_0_0_var(--line)] transition-colors duration-150 ease-out group-hover:bg-panel-2 ${open === c.key ? 'bg-panel-2' : 'bg-panel'}`}><button aria-expanded={open === c.key} onClick={(e) => { e.stopPropagation(); toggle(c.key) }} className="flex w-48 items-center md:w-64 gap-3 text-left">
                         <Icon name="chevron" className={`h-4 w-4 text-muted transition-transform ${open === c.key ? 'rotate-180' : ''}`} /><span className="w-5 text-muted">{i + 1}</span>
                         <Thumb media={c.media} small className="h-10 w-10 shrink-0 rounded-md" />
-                        <span className="min-w-0"><span className="block truncate font-medium" title={c.name}>{c.name}{tired[c.key] && <span className="ml-2 rounded bg-warn/15 px-1.5 py-0.5 text-xs font-medium text-warn" title={tired[c.key]}>Fadiga</span>}</span><span className="block truncate text-xs text-muted">{summary(c)}</span></span>
+                        <span className="min-w-0"><span className="block truncate font-medium" title={c.name}>{c.name}{tired[c.key] && <span className="ml-2 rounded bg-warn/15 px-1.5 py-0.5 text-xs font-medium text-warn" title={tired[c.key]}>Fadiga</span>}</span><span className="block truncate text-xs text-muted">{summary(c)}</span><TagChips tags={tags[c.key] ?? []} /></span>
                       </button></td>
                       {columns.map((m) => <td key={m} className={`whitespace-nowrap px-3 text-right ${m === 'profit' ? 'font-semibold' : ''} ${tone(m, c[m])}`}>{show(m, c[m], currency)}</td>)}
                       <td className="px-3"><Trend days={c.days} /></td>
                       <td className="px-4 py-2"><span data-ad-text className="block w-56 text-xs">{c.media?.title && <span className="block truncate font-medium">{c.media.title}</span>}<span className="line-clamp-2 text-muted">{c.media?.body || (c.media?.title ? '' : '—')}</span></span></td>
                     </tr>
-                    {open === c.key && <tr className="border-b border-line"><td colSpan={columns.length + 3} className="p-0"><div className="sticky left-0 w-[100cqw] bg-ink p-4 md:p-5">{detail(c)}</div></td></tr>}
+                    {open === c.key && <tr className="border-b border-line"><td colSpan={columns.length + 3} className="p-0"><div className="sticky left-0 w-[100cqw] bg-ink p-4 md:p-5">{editor(c)}{detail(c)}</div></td></tr>}
                   </Fragment>
                 ))}
               </tbody>
@@ -255,6 +274,7 @@ export default function CreativesPage() {
           </div>
         )}
       {rows.length > limit && <button onClick={() => setLimit(limit + 24)} className="btn mx-auto flex">Mostrar mais {num(Math.min(24, rows.length - limit))}</button>}
+      <TagRanking rows={tagRows} currency={currency} />
       <p className="text-xs text-muted">Toque em um criativo para ver a evolução e as alterações. Anúncios com a mesma imagem ou vídeo aparecem juntos. Vendas sem anúncio identificado não entram nesta tela.</p>
     </div>
   )

@@ -417,6 +417,40 @@
     .catch(function () {})
     .then(pageView)
 
+  /* ---------------- metricas leves da pagina ---------------- */
+
+  // TTFB, LCP, scroll maximo e tempo na pagina: um envio so, quando a pessoa sai.
+  var lcp = null, maxScroll = 0, t0 = Date.now(), metricsSent = false
+  try {
+    new PerformanceObserver(function (l) {
+      var e = l.getEntries()
+      if (e.length) lcp = Math.round(e[e.length - 1].startTime)
+    }).observe({ type: 'largest-contentful-paint', buffered: true })
+  } catch (e) {}
+  function onScroll() {
+    var d = document.documentElement
+    var h = Math.max(d.scrollHeight - window.innerHeight, 1)
+    var p = Math.round(((window.pageYOffset || d.scrollTop || 0) / h) * 100)
+    if (p > maxScroll) maxScroll = Math.min(p, 100)
+  }
+  window.addEventListener('scroll', onScroll, { passive: true })
+  function sendMetrics() {
+    if (metricsSent) return
+    metricsSent = true
+    try {
+      onScroll()
+      var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0]
+      var json = JSON.stringify({
+        dashboardId: DASHBOARD, offerId: OFFER || null, visitorId: visitorId, sessionId: sessionId, url: location.href,
+        utmContent: attr.utm_content || null, ttfb: nav ? Math.round(nav.responseStart) : null, lcp: lcp,
+        scroll: maxScroll, time: Date.now() - t0,
+      })
+      navigator.sendBeacon(ENDPOINT + '/api/collect/metrics', new Blob([json], { type: 'text/plain' }))
+    } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') sendMetrics() })
+  window.addEventListener('pagehide', sendMetrics)
+
   /** "https://www.pay.x.com/ABC/?off=1" -> "pay.x.com/abc": os parametros mudam a cada visita. */
   function linkKey(href) {
     try {

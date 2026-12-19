@@ -41,6 +41,87 @@ function elapsed(hours: number | null) {
   return hours < 48 ? `${Math.round(hours)} h` : `${Math.round(hours / 24)} dias`
 }
 
+const secs = (ms: number | null) => (ms == null ? '—' : `${(ms / 1000).toFixed(1).replace('.', ',')} s`)
+
+function Quality() {
+  const query = useQuery()
+  const { dashboardId } = usePanel()
+  const [q, setQ] = useState<any>(null)
+  const [days, setDays] = useState<'7' | '30'>('7')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+
+  const load = () => fetch(`/api/metrics/quality?${query}`).then((r) => r.json()).then(setQ).catch(() => {})
+  useEffect(() => { if (query) load() }, [query])
+
+  async function requeue() {
+    setBusy(true); setNote('')
+    try {
+      const r = await fetch('/api/capi/requeue', { method: 'POST', body: JSON.stringify({ dashboardId }) })
+      const j = await r.json()
+      setNote(r.ok ? `${num(j.requeued)} eventos voltaram para a fila.` : j.error || 'Não foi possível reenfileirar.')
+      load()
+    } catch { setNote('Não foi possível reenfileirar.') } finally { setBusy(false) }
+  }
+
+  if (!q || q.error) return null
+  const rows: any[] = q.quality[days]
+  const page = q.page
+  const mobile = page.devices.find((d: any) => d.device === 'mobile')
+  const tips = q.fields.filter((f: any) => rows.some((r) => r.rates[f.key] < 0.7)).slice(0, 4)
+
+  return (
+    <>
+      <Section title="Qualidade do pixel (EMQ estimado)" hint="% das compras enviadas à Meta com cada dado de identificação. A nota é uma estimativa de 0 a 10 com pesos aproximados; a nota oficial está no Gerenciador de Eventos.">
+        <div className="mb-3 flex gap-2">
+          {(['7', '30'] as const).map((d) => <button key={d} onClick={() => setDays(d)} className={`btn ${days === d ? 'border-fg' : ''}`}>{d} dias</button>)}
+        </div>
+        <Table rows={rows} empty="Nenhuma compra enviada nesse período." columns={[
+          { key: 'pixel', label: 'Pixel', render: (r) => <span>{r.pixel}{r.offer ? <span className="text-muted"> · {r.offer}</span> : null}</span> },
+          { key: 'total', label: 'Compras', align: 'right', render: (r) => num(r.total) },
+          ...q.fields.map((f: any) => ({ key: f.key, label: f.label, align: 'right' as const, render: (r: any) => pct(r.rates[f.key], 0) })),
+          { key: 'emq', label: 'EMQ est.', align: 'right', render: (r) => <span className={`font-semibold ${r.emq >= 6 ? 'text-good' : r.emq >= 4 ? 'text-warn' : 'text-bad'}`}>{r.emq.toFixed(1).replace('.', ',')}</span> },
+        ]} />
+        {tips.length > 0 && (
+          <ul className="mt-3 space-y-1 text-xs text-muted">
+            {tips.map((f: any) => <li key={f.key}><span className="text-fg">{f.label}:</span> {f.tip}</li>)}
+          </ul>
+        )}
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button onClick={requeue} disabled={busy || !q.failed} className="btn">{busy ? 'Reenfileirando…' : `Reenfileirar falhas (< 7 dias): ${num(q.failed)}`}</button>
+          <span className="text-xs text-muted">A Meta recusa eventos com mais de 7 dias, por isso só as falhas recentes voltam.</span>
+          {note && <span role="status" className="text-xs">{note}</span>}
+        </div>
+      </Section>
+
+      <Section title="Desempenho da página" hint="Medido pelo t.js nos visitantes reais: LCP (carregamento do conteúdo principal), scroll e tempo.">
+        {page.total ? (
+          <div className="space-y-4">
+            <CardGroup className="grid-cols-2 xl:grid-cols-4">
+              <Card label="LCP celular (p50 / p75)" value={`${secs(mobile?.p50)} / ${secs(mobile?.p75)}`} hint={`${num(mobile?.lcpSamples)} medições`} />
+              <Card label="Celular com LCP > 4 s" value={pct(mobile?.slow, 0)} tone={mobile?.slow > 0.25 ? 'bad' : 'neutral'} hint="Acima de 4 s a pessoa tende a desistir" />
+              <Card label="Tempo mediano na página" value={secs(page.medianTimeMs)} hint={`${num(page.total)} visitas medidas`} />
+              <Card label="Rolou até o fim" value={pct(page.scroll[3].share, 0)} hint={page.scroll.map((s: any) => `${s.at}%: ${pct(s.share, 0)}`).join(' · ')} />
+            </CardGroup>
+            <Table rows={page.devices} columns={[
+              { key: 'device', label: 'Aparelho', render: (r) => (r.device === 'mobile' ? 'Celular' : 'Computador') },
+              { key: 'views', label: 'Visitas', align: 'right', render: (r) => num(r.views) },
+              { key: 'p50', label: 'LCP p50', align: 'right', render: (r) => secs(r.p50) },
+              { key: 'p75', label: 'LCP p75', align: 'right', render: (r) => secs(r.p75) },
+              { key: 'slow', label: '> 4 s', align: 'right', render: (r) => pct(r.slow, 0) },
+            ]} />
+            <Table rows={page.ads} empty="Poucas visitas por anúncio (mínimo de 10)." columns={[
+              { key: 'name', label: 'Anúncio: saiu em menos de 3 s sem rolar', render: (r) => <span className="block max-w-[320px] truncate" title={r.name}>{r.name}</span> },
+              { key: 'views', label: 'Visitas', align: 'right', render: (r) => num(r.views) },
+              { key: 'quickExit', label: 'Saída rápida', align: 'right', render: (r) => <span className={r.quickExit > 0.5 ? 'text-bad' : ''}>{pct(r.quickExit, 0)}</span> },
+            ]} />
+          </div>
+        ) : <p className="text-sm text-muted">Sem medições ainda. Elas aparecem quando o t.js atualizado estiver nas páginas.</p>}
+      </Section>
+    </>
+  )
+}
+
 const share = (part: number, total: number) => (total ? part / total : null)
 
 function Clones({ dashboardId }: { dashboardId: string }) {
@@ -149,6 +230,8 @@ export default function TrackingPage() {
           { key: 'revenue', label: 'Receita', align: 'right', render: (r) => money(r.revenue, currency) },
         ]} />
       </Section>
+
+      <Quality />
 
       <Section title="Envios para a Meta" hint="Eventos enviados pelo servidor (API de Conversões).">
         <Table rows={data.queue} empty="Nenhum evento enviado nesse período." columns={[

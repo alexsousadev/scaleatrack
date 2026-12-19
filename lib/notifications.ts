@@ -4,6 +4,7 @@ import { db, initDb } from './db'
 import { parseBase } from './integration-url'
 import { seal, unseal } from './secret-box'
 import { buildRange, getSummary } from './metrics'
+import { dispatchOutbound } from './outbound'
 import { cleanSettings, dueSummaryHour, isQuiet, type NotificationSettings } from './notification-settings'
 
 export async function getSettings(): Promise<NotificationSettings> {
@@ -35,6 +36,8 @@ async function vapidKeys(): Promise<{ publicKey: string; privateKey: string }> {
 }
 
 export const pushPublicKey = async () => (await vapidKeys()).publicKey
+
+export { dispatchOutbound }
 
 type Message = { title: string; body: string; url?: string; tag?: string; amount?: string }
 
@@ -119,7 +122,10 @@ export async function notifyOrder(dashboardId: string, platform: string, order: 
   }
   const quiet = isQuiet(settings, op.hour)
   const key = `${platform}-${order.externalId}-${order.status}`
-  if (await record(dashboardId, key, type.kind, message, quiet) && !quiet) await sendPush({ ...message, tag: key })
+  if (await record(dashboardId, key, type.kind, message, quiet)) {
+    if (type.kind !== 'pending') dispatchOutbound(dashboardId, type.kind === 'sale' ? 'venda_aprovada' : 'reembolso', { title: message.title, body: message.body, amount, platform, orderId: order.externalId, status: order.status })
+    if (!quiet) await sendPush({ ...message, tag: key })
+  }
 }
 
 /** Regra que agiu (ou falhou) na Meta. */
@@ -128,7 +134,10 @@ export async function notifyRule(dashboardId: string, key: string, title: string
   if (!settings.enabled || !op) return
   const message: Message = { title, body: [body, op.label].filter(Boolean).join(' · '), url }
   const quiet = isQuiet(settings, op.hour)
-  if (await record(dashboardId, key, 'rule', message, quiet) && !quiet) await sendPush({ ...message, tag: key })
+  if (await record(dashboardId, key, 'rule', message, quiet)) {
+    dispatchOutbound(dashboardId, key.startsWith('stoploss-') ? 'stop_loss' : 'regra_executada', { title: message.title, body: message.body })
+    if (!quiet) await sendPush({ ...message, tag: key })
+  }
 }
 
 /** Resumo do dia. Pode ser chamado a vontade: cada horario sai uma vez por operacao. */

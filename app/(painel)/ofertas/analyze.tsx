@@ -21,6 +21,7 @@ const fmt = (n: unknown, digits = 2) => (n == null || Number.isNaN(Number(n)) ? 
 const cash = (cents: unknown) => (cents == null || Number.isNaN(Number(cents)) ? '—' : fmt(Number(cents) / 100))
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : '—')
 
+type Page = { total: number; devices: any[]; scroll: any[]; medianTimeMs: number | null; ads: any[] } | null
 type Detail = { currency: string; result: any; visitors: number; checkouts: number; events: any[]; errors: any[] }
 
 function line(label: string, d: Detail) {
@@ -28,7 +29,22 @@ function line(label: string, d: Detail) {
   return `| ${label} | ${d.visitors} | ${d.checkouts} | ${r.sales ?? 0} | ${pct(d.checkouts, d.visitors)} | ${pct(r.sales ?? 0, d.visitors)} | ${cash(r.spend)} | ${cash(r.revenue)} | ${cash(r.profit)} | ${r.roas == null ? '—' : fmt(r.roas)} |`
 }
 
-function buildPrompt(offer: OfferRow, total: Detail, days: [string, Detail][]) {
+const sec = (ms: unknown) => (ms == null ? '—' : `${(Number(ms) / 1000).toFixed(1)} s`)
+const share = (v: unknown) => (v == null ? '—' : `${(Number(v) * 100).toFixed(0)}%`)
+
+function pageSection(p: Page) {
+  if (!p || !p.total) return ''
+  const dev = p.devices.map((d) => `${d.device === 'mobile' ? 'celular' : 'desktop'}: ${d.views} visitas, LCP p50 ${sec(d.p50)} / p75 ${sec(d.p75)}, ${share(d.slow)} acima de 4 s`).join('; ')
+  const ads = p.ads.slice(0, 5).map((a) => `${a.name} (${share(a.quickExit)} de ${a.views})`).join('; ') || 'poucos dados'
+  return `
+## Medições reais da página (t.js do ScaleTrack)
+- ${p.total} visitas medidas. ${dev}
+- Scroll: ${p.scroll.map((s) => `${s.at}%: ${share(s.share)}`).join(', ')} chegaram. Tempo mediano: ${sec(p.medianTimeMs)}
+- Anúncios com mais saída em menos de 3 s sem rolar: ${ads}
+`
+}
+
+function buildPrompt(offer: OfferRow, total: Detail, days: [string, Detail][], page: Page = null, notes = '') {
   const from = days[0][0], to = days[days.length - 1][0]
   const events = total.events.map((e) => `${e.event_name}: ${e.sent} enviados, ${e.failed} falharam`).join('; ') || 'nenhum'
   const errors = total.errors.map((e) => `${e.error} (${e.total}x)`).join('; ') || 'nenhum'
@@ -48,9 +64,10 @@ ${line('Total', total)}
 
 Eventos enviados à Meta (CAPI): ${events}
 Erros de envio: ${errors}
-
+${pageSection(page)}
+${notes}
 ## Clarity
-Use o Microsoft Clarity (se tiver acesso pela integração) para a URL ${offer.pageUrl || offer.adLanding || 'da página'} no mesmo período: scroll até o preço/CTA, rage clicks, dead clicks, quick backs, erros de JS, diferença celular x desktop. Assista a algumas gravações de quem chegou ao checkout e não comprou. Se não tiver acesso, diga quais números do Clarity eu devo te mandar.
+Use as medições acima como base e o Microsoft Clarity (se tiver acesso pela integração) para a URL ${offer.pageUrl || offer.adLanding || 'da página'} no mesmo período: scroll até o preço/CTA, rage clicks, dead clicks, quick backs, erros de JS, diferença celular x desktop. Assista a algumas gravações de quem chegou ao checkout e não comprou. Se não tiver acesso, diga quais números do Clarity eu devo te mandar.
 
 ## O que quero
 1. Diagnóstico: onde o funil está vazando (anúncio, página, checkout ou pós-checkout) e por quê, com base nos números.
@@ -109,7 +126,11 @@ export default function AnalyzeOffer({ offer }: { offer: OfferRow }) {
     const dates = Array.from({ length: DAYS }, (_, i) => day(DAYS - 1 - i))
     const load = (from: string, to: string) => loadDetail(dashboardId, offer.id, from, to)
     const [total, ...perDay] = await Promise.all([load(dates[0], dates[DAYS - 1]), ...dates.map((d) => load(d, d))])
-    return buildPrompt(offer, total, dates.map((d, i) => [d, perDay[i]]))
+    const page = await fetch(`/api/metrics/quality?dashboardId=${dashboardId}&from=${dates[0]}&to=${dates[DAYS - 1]}&offer=${offer.id}`)
+      .then((r) => (r.ok ? r.json() : null)).then((j) => j?.page ?? null).catch(() => null)
+    const notes = await fetch(`/api/offers/notes?dashboardId=${dashboardId}&offerId=${offer.id}&from=${dates[0]}&to=${dates[DAYS - 1]}`)
+      .then((r) => (r.ok ? r.json() : null)).then((j) => j?.text ?? '').catch(() => '')
+    return buildPrompt(offer, total, dates.map((d, i) => [d, perDay[i]]), page, notes)
   }
   return <AiButtons build={build} label={(ai) => `Analisar no ${ai}`} hint={`Analisa os últimos ${DAYS} dias desta oferta`} />
 }

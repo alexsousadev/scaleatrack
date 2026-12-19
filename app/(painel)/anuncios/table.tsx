@@ -184,6 +184,7 @@ export default function MetaTable({ offer }: { offer: string }) {
   const [changed, setChanged] = useState<Record<string, Record<string, any>>>({})
   const [switching, setSwitching] = useState<Set<string>>(new Set())
   const [asking, setAsking] = useState<any>(null)
+  const [copying, setCopying] = useState<any>(null)
   const [notice, setNotice] = useState<{ text: string; bad?: boolean; undo?: any } | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [pausing, setPausing] = useState(false)
@@ -333,6 +334,17 @@ export default function MetaTable({ offer }: { offer: string }) {
       setNotice({ text: `${row.name}: ${on ? 'ligado' : 'desligado'} na Meta.`, undo: on ? undefined : row })
     } else setNotice({ bad: true, text: `${row.name}: nada mudou. ${[j?.error || 'A Meta não respondeu.', j?.help].filter(Boolean).join(' ')}` })
     setSwitching((s) => { const next = new Set(s); next.delete(row.id); return next })
+  }
+
+  async function duplicate(row: any, budget: string, mode: 'paused' | 'tomorrow') {
+    const cents = budget.trim() ? Math.round(Number(budget.replace(',', '.')) * 100) : null
+    if (cents != null && !(cents > 0)) { setNotice({ bad: true, text: 'Orçamento inválido.' }); return }
+    setCopying(null)
+    setNotice({ text: `Duplicando ${row.name}...` })
+    const res = await fetch('/api/ads/duplicate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, id: row.id, budgetCents: cents, mode }) }).catch(() => null)
+    const j = await res?.json().catch(() => null)
+    if (res?.ok && j) setNotice({ text: `${row.name} duplicado${mode === 'tomorrow' ? ' e agendado para 00:00 de amanhã' : ' (pausado)'}.${j.budget === 'failed' ? ' A cópia foi criada, mas o orçamento não pôde ser alterado.' : ''} Aparece na tabela após a próxima sincronização.` })
+    else setNotice({ bad: true, text: `${row.name}: não duplicou. ${[j?.error || 'A Meta não respondeu.', j?.help].filter(Boolean).join(' ')}` })
   }
 
   const parseCents = (text: string) => {
@@ -655,6 +667,7 @@ export default function MetaTable({ offer }: { offer: string }) {
                             {Number(media[r.id]?.total) > 1 && <span className="absolute -bottom-1 -right-1.5 rounded-full bg-accent px-1.5 text-[11px] font-medium leading-4 tabular-nums text-white">{media[r.id].total}</span>}
                           </button>
                         )}
+                        {(level === 'campaign' || level === 'adset') && <button type="button" onClick={(e) => { e.stopPropagation(); setCopying(r) }} aria-label={`Duplicar ${r.name}`} title="Duplicar" disabled={['ARCHIVED', 'DELETED'].includes(r.status)} className="-my-1 hidden h-9 w-9 shrink-0 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg disabled:opacity-40 md:grid"><Icon name="copy" /></button>}
                         {level !== 'account' && <button type="button" onClick={(e) => { e.stopPropagation(); open(r) }} aria-label={`Ver anúncio de ${r.name}`} title="Ver anúncio" className="-my-1 hidden h-9 w-9 shrink-0 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg md:grid"><Icon name="eye" /></button>}
                       </div>
                     </td>
@@ -753,6 +766,7 @@ export default function MetaTable({ offer }: { offer: string }) {
           </form>
         </Modal>
       )}
+      {copying && <DuplicateModal key={copying.id} row={copying} level={level} currency={copying.accountCurrency || currency} onClose={() => setCopying(null)} onSubmit={duplicate} />}
       {preview && <AdPreview key={preview.id} target={preview} onClose={() => setPreview(null)} />}
       {modalOpen && (
         <Modal title="Personalizar colunas" description="Escolha quais métricas aparecem na tabela." onClose={() => setModalOpen(false)}
@@ -788,6 +802,26 @@ function Power({ on, live, busy, locked, name, onToggle }: { on: boolean; live: 
         <span className={`block h-3.5 w-3.5 rounded-full transition-transform ${on ? 'translate-x-4 bg-white' : 'bg-muted'} ${busy ? 'animate-pulse' : ''}`} />
       </span>
     </button>
+  )
+}
+
+function DuplicateModal({ row, level, currency, onClose, onSubmit }: { row: any; level: string; currency: string; onClose: () => void; onSubmit: (row: any, budget: string, mode: 'paused' | 'tomorrow') => void }) {
+  const [budget, setBudget] = useState('')
+  const [mode, setMode] = useState<'paused' | 'tomorrow'>('paused')
+  return (
+    <Modal title={`Duplicar ${level === 'campaign' ? 'campanha' : 'conjunto'}`} description={row.name} onClose={onClose}
+           footer={<><button type="button" onClick={onClose} className="btn">Cancelar</button><button type="button" onClick={() => onSubmit(row, budget, mode)} className="btn btn-primary">Duplicar</button></>}>
+      <label className="block space-y-2"><span className="block text-xs text-muted">Novo orçamento diário ({currency}, opcional)</span>
+        <input inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="Manter o mesmo" className="field w-full" />
+        <span className="block text-xs text-muted">Só vale se o orçamento ficar neste nível.</span></label>
+      <div role="radiogroup" aria-label="Início" className="grid gap-2">
+        {([['paused', 'Iniciar pausado', 'A cópia fica desligada até você ligar.'], ['tomorrow', 'Agendar para 00:00 de amanhã', 'A cópia liga sozinha na virada do dia.']] as const).map(([id, label, hint]) => (
+          <button key={id} type="button" role="radio" aria-checked={mode === id} onClick={() => setMode(id)} className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${mode === id ? 'border-brand bg-brand/10' : 'border-line hover:bg-panel-2'}`}>
+            <span className="block text-sm font-medium">{label}</span><span className="block text-xs text-muted">{hint}</span>
+          </button>
+        ))}
+      </div>
+    </Modal>
   )
 }
 

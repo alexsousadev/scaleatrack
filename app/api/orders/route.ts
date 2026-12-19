@@ -38,6 +38,7 @@ export async function GET(req: NextRequest) {
                           AND q.event_name = 'Purchase'
                           AND q.event_id = o.platform || '-' || o.external_id
                         ORDER BY q.created_at DESC LIMIT 1) AS capi_status,
+                      (SELECT COUNT(*) FROM orders p WHERE p.dashboard_id = o.dashboard_id AND p.id <> o.id AND o.customer_email IS NOT NULL AND o.customer_email <> '' AND lower(p.customer_email) = lower(o.customer_email) AND p.status IN ('refunded', 'chargedback')) AS prior_refunds,
                       (SELECT group_concat(step || '|' || created_at) FROM recovery_emails r WHERE r.order_id = o.id AND r.status = 'sent') AS recovery_sent
                FROM orders o
                WHERE o.dashboard_id = ? AND o.created_at BETWEEN ? AND ?`
@@ -60,6 +61,12 @@ export async function GET(req: NextRequest) {
     if (product) {
       sql += ` AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.product_name = ?)`
       args.push(product)
+    }
+    const search = (req.nextUrl.searchParams.get('q') || '').trim().slice(0, 100)
+    if (search) {
+      const like = `%${search.replace(/[\\%_]/g, '\\$&')}%`
+      sql += ` AND (o.customer_name LIKE ? ESCAPE '\\' OR o.customer_email LIKE ? ESCAPE '\\' OR o.customer_phone LIKE ? ESCAPE '\\' OR o.external_id LIKE ? ESCAPE '\\')`
+      args.push(like, like, like, like)
     }
     sql += ` ORDER BY o.created_at DESC LIMIT ?`
     args.push(limit)

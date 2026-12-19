@@ -51,6 +51,9 @@ export default function PedidosPage() {
   const [product, setProduct] = useState('')
   const [platform, setPlatform] = useState('')
   const [campaign, setCampaign] = useState('')
+  const [search, setSearch] = useState('')
+  const [term, setTerm] = useState('')
+  useEffect(() => { const t = window.setTimeout(() => setTerm(search.trim()), 350); return () => window.clearTimeout(t) }, [search])
   const [expanded, setExpanded] = useState<string | null>(null)
   const [rows, setRows] = useState<any[]>([])
   const [options, setOptions] = useState<any>({ products: [], platforms: [], campaigns: [], origins: [] })
@@ -73,6 +76,7 @@ export default function PedidosPage() {
     if (product) params.set('product', product)
     if (platform) params.set('platform', platform)
     if (campaign) params.set('campaign', campaign)
+    if (term) params.set('q', term)
     params.set('limit', '300')
 
     let active = true
@@ -96,7 +100,7 @@ export default function PedidosPage() {
       window.removeEventListener('scaletrack:meta-sync', refresh)
       window.removeEventListener('focus', refresh)
     }
-  }, [query, status, origin, product, platform, campaign])
+  }, [query, status, origin, product, platform, campaign, term])
 
   const title = useMemo(() => {
     if (status === 'paid') return `${num(rows.length)} vendas no período`
@@ -149,6 +153,7 @@ export default function PedidosPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar nome, e-mail, telefone ou código" aria-label="Buscar pedidos" className="field w-full sm:w-72" />
         <Filter value={origin} onChange={setOrigin} label="Origem" values={options.origins} />
         <Filter value={product} onChange={setProduct} label="Produto" values={options.products} />
         <Filter value={platform} onChange={setPlatform} label="Plataforma" values={options.platforms} />
@@ -284,6 +289,7 @@ function SaleDetails({ row, currency, onLink }: { row: any; currency: string; on
       <div className="space-y-2">
         <div className="font-medium">Cliente</div>
         <div>{row.customer_name || '-'}</div>
+        {Number(row.prior_refunds) > 0 && <div><span className="tag bg-bad/15 text-bad">{Number(row.prior_refunds)} {Number(row.prior_refunds) === 1 ? 'reembolso/chargeback anterior' : 'reembolsos/chargebacks anteriores'}</span></div>}
         <div className="text-muted">{row.customer_email || '-'}</div>
         <div className="text-muted">{row.customer_phone || '-'}</div>
         <div className="text-muted">{row.customer_country || '-'}</div>
@@ -311,6 +317,7 @@ function SaleDetails({ row, currency, onLink }: { row: any; currency: string; on
         <Detail label="Taxa" value={money(row.gateway_fee_cents, currency)} />
         <Detail label="FBP" value={short(row.fbp, 34)} />
         <Detail label="FBC" value={short(row.fbc, 34)} />
+        <OrderInspector id={row.id} />
       </div>
     </div>
   )
@@ -320,6 +327,46 @@ function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div className="text-muted">
       {label}: <span className="text-fg">{value}</span>
+    </div>
+  )
+}
+
+function OrderInspector({ id }: { id: string }) {
+  const { dashboardId } = usePanel()
+  const [raw, setRaw] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  async function show() {
+    if (raw !== null) return setRaw(null)
+    const res = await fetch(`/api/orders/inspect?dashboardId=${dashboardId}&id=${id}`).catch(() => null)
+    const j = await res?.json().catch(() => null)
+    if (!res?.ok) return setNote(j?.error || 'Não foi possível carregar.')
+    setRaw(j.raw || '(vazio)')
+  }
+  async function reprocess() {
+    setBusy(true)
+    setNote('')
+    const res = await fetch('/api/orders/inspect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, id }) }).catch(() => null)
+    const j = await res?.json().catch(() => null)
+    setBusy(false)
+    setNote(res?.ok ? 'Reprocessado. Atualize a lista para ver a atribuição.' : j?.error || 'Não foi possível reprocessar.')
+    if (res?.ok) window.dispatchEvent(new Event('scaletrack:meta-sync'))
+  }
+  return (
+    <div className="space-y-2 pt-2">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={show} className="btn">{raw === null ? 'Ver JSON original' : 'Ocultar JSON'}</button>
+        <button type="button" disabled={busy} onClick={reprocess} className="btn">{busy ? 'Reprocessando...' : 'Reprocessar'}</button>
+      </div>
+      {note && <p role="status" className="text-xs text-muted">{note}</p>}
+      {raw !== null && (
+        <div className="space-y-1">
+          <button type="button" onClick={() => { void navigator.clipboard.writeText(raw).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500) }) }} className="btn">{copied ? 'Copiado' : 'Copiar'}</button>
+          <pre className="max-h-72 overflow-auto rounded-md bg-ink p-2 text-xs">{raw}</pre>
+        </div>
+      )}
     </div>
   )
 }

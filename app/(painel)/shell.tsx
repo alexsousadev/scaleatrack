@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useRef } from 'react'
+import CommandPalette from '../components/command-palette'
 import MetaRefresh from '../components/meta-refresh'
 import Logo from '../components/logo'
 import Icon, { type IconName } from '../components/icons'
@@ -105,6 +106,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </main>
 
+        <CommandPalette links={[...NAV, SETTINGS].map((n) => ({ href: n.href, label: n.label }))} />
         <SaleNotifier />
         <PrivateMode />
 

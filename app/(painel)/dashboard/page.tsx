@@ -12,6 +12,7 @@ import LinkLoose from '../../components/link-loose'
 import LinkOffer from '../../components/link-offer'
 import AudiencePanel from '../../components/audience-panel'
 import Balances from './balances'
+import ShareCard from './share-card'
 import { Delta, GoalPanel, Heatmap, deltaLabel } from './insights'
 import { CardGroup, decimal, Empty, Loading, money, num, pct, ratio, todayLocal, usePanel } from '../../components/ui'
 
@@ -119,6 +120,7 @@ export default function DashboardPage() {
       {createPortal(
         <button onClick={exportSummaryCsv} className="btn h-11 md:h-11" aria-label="Exportar"><Icon name="download" /><span className="hidden sm:inline">Exportar</span></button>,
         document.getElementById('header-actions')!)}
+      <ShareCard data={data} from={from} to={to} currency={currency} />
 
       {empty && <PrimeiroUso />}
 

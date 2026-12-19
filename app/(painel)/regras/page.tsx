@@ -8,6 +8,7 @@ import { actionText, conditionsText, LEVELS, PERIODS, ruleSentence, whenText } f
 import BudgetCap from './cap'
 import RuleForm, { Preview, usePreview } from './form'
 import History from './history'
+import StopLosses from './stop-loss'
 import type { Offer, Rule } from './types'
 
 const ago = (iso: string) => {
@@ -104,6 +105,7 @@ export default function RulesPage() {
         </div>
       )}
 
+      <StopLosses offers={data.offers} />
       </>}
 
       {capOpen && <BudgetCap onClose={() => setCapOpen(false)} />}

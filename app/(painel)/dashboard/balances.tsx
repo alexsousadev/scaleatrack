@@ -5,6 +5,7 @@ import Icon from '../../components/icons'
 import { money, num } from '../../components/ui'
 import type { LiveAccount } from '@/lib/offers'
 import AccountDetail from './account-detail'
+import Cashflow from './cashflow'
 
 export type Account = {
   id: string; accountId: string; name: string | null; currency: string | null; enabled: boolean; prepaid: boolean; balance: number; low: boolean
@@ -41,6 +42,7 @@ export default function Balances({ accounts, currency, reload }: { accounts: Acc
           {!hide && <ul className={`mt-2.5 ${grid}`}>{rest.map((a) => <AccountCard key={a.id} account={a} currency={currency} reload={reload} />)}</ul>}
         </div>
       )}
+      <Cashflow bill={accounts.filter((a) => a.enabled && !a.prepaid).reduce((s, a) => s + a.balance, 0)} prepaid={accounts.filter((a) => a.enabled && a.prepaid).reduce((s, a) => s + a.balance, 0)} currency={currency} />
     </div>
   )
 }

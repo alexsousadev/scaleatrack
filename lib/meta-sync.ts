@@ -1,6 +1,7 @@
 import { unseal } from './secret-box'
 import { db, initDb } from './db'
 import { countActiveMetaCampaigns, discoverMetaAccounts, syncMetaHourly, syncMetaInsights, syncMetaStatuses } from './meta'
+import { syncMetaCountry } from './meta-country'
 import { converter } from './fx'
 import { repairCurrency } from './orders'
 
@@ -118,6 +119,7 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
         const done = await syncMetaInsights({ ...target, since, until, convert })
         const recent = new Date(now.getTime() - 2 * 864e5).toISOString().slice(0, 10)
         await syncMetaHourly({ ...target, since: recent, until, convert }).catch((e: any) => console.warn('Gasto por hora:', e?.message))
+        await syncMetaCountry({ ...target, since, until, convert }).catch((e: any) => console.warn('Gasto por pais:', e?.message))
         return done
       }
       const r = await insights().catch((e: any) => {

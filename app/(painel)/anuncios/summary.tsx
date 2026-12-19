@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Breakdown from './breakdown'
 import Icon from '../../components/icons'
 import { decimal, money, num, pct, ratio } from '../../components/ui'
 
@@ -73,6 +74,8 @@ export default function Summary({ data }: { data: any }) {
           )}
         </Block>
       </div>
+
+      <Breakdown currency={currency} />
     </div>
   )
 }

@@ -8,6 +8,7 @@ import { NoticeCard } from '../../components/sale-notifier'
 import { Loading, Modal, Switch, usePanel } from '../../components/ui'
 import { DETAILS, SOUNDS, SUMMARY_HOURS, type NotificationSettings } from '@/lib/notification-settings'
 import { playSound } from '@/lib/sale-sound'
+import Hooks from './hooks'
 import Recovery from './recovery'
 import ConfigPack from './pack'
 
@@ -18,8 +19,8 @@ export default function SettingsPage() {
 function Settings() {
   const router = useRouter()
   const aba = useSearchParams().get('aba')
-  const tab = aba === 'operacoes' || aba === 'recuperacao' ? aba : 'avisos'
-  const tabs: [string, string, IconName][] = [['avisos', 'Avisos de venda', 'bell'], ['recuperacao', 'Recuperação', 'money'], ['operacoes', 'Operações', 'dashboard']]
+  const tab = aba === 'operacoes' || aba === 'recuperacao' || aba === 'destinos' ? aba : 'avisos'
+  const tabs: [string, string, IconName][] = [['avisos', 'Avisos de venda', 'bell'], ['recuperacao', 'Recuperação', 'money'], ['destinos', 'Webhooks', 'bell'], ['operacoes', 'Operações', 'dashboard']]
   return (
     <div className="max-w-3xl space-y-5">
       <div className="segmented" role="tablist" aria-label="Configurações">
@@ -27,7 +28,7 @@ function Settings() {
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => router.replace(`/configuracoes?aba=${id}`)} className="segment"><Icon name={icon} /> {label}</button>
         ))}
       </div>
-      {tab === 'avisos' ? <Notifications /> : tab === 'recuperacao' ? <Recovery /> : <Operations />}
+      {tab === 'avisos' ? <Notifications /> : tab === 'recuperacao' ? <Recovery /> : tab === 'destinos' ? <Hooks /> : <Operations />}
     </div>
   )
 }

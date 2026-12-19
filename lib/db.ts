@@ -584,6 +584,84 @@ const SCHEMA = [
     subscription TEXT NOT NULL,
     created_at   TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  `CREATE TABLE IF NOT EXISTS ad_country (
+    dashboard_id TEXT NOT NULL,
+    ad_account_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    country TEXT NOT NULL,
+    spend_cents INTEGER NOT NULL DEFAULT 0,
+    impressions INTEGER NOT NULL DEFAULT 0,
+    clicks INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (ad_account_id, date, country)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_ad_country_dash ON ad_country (dashboard_id, date)`,
+  /* Diario de bordo: mudancas fora da Meta (VSL, preco, checkout) marcadas nos graficos e no prompt da IA. */
+  `CREATE TABLE IF NOT EXISTS offer_notes (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    offer_id     TEXT,
+    date         TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_offer_notes ON offer_notes (dashboard_id, offer_id, date)`,
+  /* Etiquetas de angulo/formato por criativo. */
+  `CREATE TABLE IF NOT EXISTS creative_tags (
+    dashboard_id TEXT NOT NULL,
+    creative_key TEXT NOT NULL,
+    tag          TEXT NOT NULL,
+    PRIMARY KEY (dashboard_id, creative_key, tag)
+  )`,
+  /* Metricas leves de pagina enviadas pelo t.js no pagehide. */
+  `CREATE TABLE IF NOT EXISTS page_metrics (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    offer_id     TEXT,
+    visitor_id   TEXT,
+    session_id   TEXT,
+    ad_id        TEXT,
+    utm_content  TEXT,
+    path         TEXT,
+    device       TEXT,
+    ttfb_ms      INTEGER,
+    lcp_ms       INTEGER,
+    max_scroll   INTEGER,
+    time_ms      INTEGER,
+    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_page_metrics ON page_metrics (dashboard_id, created_at)`,
+  /* Webhooks de saida (Telegram, Discord, Slack, n8n). */
+  `CREATE TABLE IF NOT EXISTS outbound_hooks (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    kind         TEXT NOT NULL,
+    name         TEXT,
+    url          TEXT NOT NULL,
+    chat_id      TEXT,
+    events       TEXT NOT NULL DEFAULT '[]',
+    active       INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  /* Stop-loss global por oferta ou conta. */
+  `CREATE TABLE IF NOT EXISTS stop_losses (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    scope        TEXT NOT NULL,
+    target_id    TEXT NOT NULL,
+    max_loss_cents INTEGER NOT NULL,
+    action       TEXT NOT NULL DEFAULT 'pause',
+    active       INTEGER NOT NULL DEFAULT 1,
+    last_fired_on TEXT,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  /* Prazo de liberacao por plataforma/meio para a previsao de caixa. */
+  `CREATE TABLE IF NOT EXISTS payout_terms (
+    dashboard_id   TEXT NOT NULL,
+    platform       TEXT NOT NULL,
+    payment_method TEXT NOT NULL DEFAULT '*',
+    days           INTEGER NOT NULL,
+    PRIMARY KEY (dashboard_id, platform, payment_method)
+  )`,
 ]
 
 let ready: Promise<void> | null = null
@@ -704,6 +782,10 @@ async function migrate() {
       await addColumn('rule_runs', 'rule_name', 'TEXT')
       // Teste A/B dos e-mails de recuperacao: variante sorteada por pedido.
       await addColumn('recovery_emails', 'variant', `TEXT NOT NULL DEFAULT 'A'`)
+      /* Custos da oferta para break-even: % gateway, % imposto, custo fixo por venda. */
+      await addColumn('offers', 'fee_percent', 'REAL')
+      await addColumn('offers', 'tax_percent', 'REAL')
+      await addColumn('offers', 'unit_cost_cents', 'INTEGER')
 }
 
 /**

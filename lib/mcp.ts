@@ -10,6 +10,7 @@ import { buildRange, getAdObjects, getSummary, type Range } from './metrics'
 import { listOffers, nameKey, type Offer } from './offer-config'
 import { offerDetail } from './offer-detail'
 import { getOffers, offerScope } from './offers'
+import { getOfferNotes } from './offer-notes'
 import { conditionsText, ACTIONS, LEVELS, PERIODS, whenText } from './rule-config'
 import { SUGGEST_TOOLS } from './mcp-suggest'
 import { listRules } from './rules'
@@ -115,6 +116,16 @@ const TOOLS: Tool[] = [
         eventos_meta: total.events.map((e: any) => ({ evento: e.event_name, enviados: Number(e.sent), na_fila: Number(e.pending), falharam: Number(e.failed), ultimo: e.last })),
         erros_meta: total.errors,
       }
+    },
+  },
+  {
+    name: 'diario_oferta',
+    description: 'Diário de bordo de uma oferta: anotações de mudanças feitas fora da Meta (VSL, preço, checkout, página) com a data. Use para explicar variações nos resultados.',
+    inputSchema: { type: 'object', properties: { ...OFFER_PROP, ...PERIOD_PROPS } },
+    async run(ctx, a) {
+      const offer = await findOffer(ctx, a.oferta)
+      const notes = await getOfferNotes(ctx.dashboardId, offer.id, DATE.test(a.de ?? '') ? a.de : undefined, DATE.test(a.ate ?? '') ? a.ate : undefined)
+      return { oferta: offer.name, anotacoes: notes.map((n) => ({ data: n.date, texto: n.text })) }
     },
   },
   {
