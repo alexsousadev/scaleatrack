@@ -61,3 +61,20 @@ test('Schedules respect the local time of the dashboard', () => {
   assert.deepEqual(periodDays('today', -3, Date.parse('2026-12-17T01:00:00Z')), ['2026-12-16', '2026-12-16'])
   assert.deepEqual(periodDays('last7', -3, now), ['2026-12-10', '2026-12-16'])
 })
+
+test('Checkout, CPC and CTR metrics: zero checkouts is a number, missing ratios never match', () => {
+  const none = { sales: 0, spend: 2500, cpa: null, roas: null, ic: 0, cost_per_ic: null, cpc: 150, ctr: 0.8 }
+  const cut = cleanRule({ ...base, conditions: [{ metric: 'spend', op: 'gte', value: 2500 }, { metric: 'ic', op: 'eq', value: 0 }] })
+  assert.equal(matches(cut.conditions, none), true)
+  assert.equal(matches(cut.conditions, { ...none, ic: 2 }), false)
+  assert.equal(matches([{ metric: 'cost_per_ic', op: 'gt', value: 1000 }], none), false)
+  assert.equal(matches([{ metric: 'cost_per_ic', op: 'gt', value: 1000 }], { ...none, ic: 2, cost_per_ic: 1250 }), true)
+  assert.equal(matches([{ metric: 'ctr', op: 'lt', value: 1 }], none), true)
+  assert.equal(matches([{ metric: 'ctr', op: 'lt', value: 1 }], { ...none, ctr: null }), false)
+  assert.equal(matches([{ metric: 'cpc', op: 'gt', value: 100 }], { ...none, cpc: null }), false)
+  assert.equal(matches([{ metric: 'ic', op: 'eq', value: 0 }], { sales: 0, spend: 0, cpa: null, roas: null }), false)
+  const c = cleanRule({ ...base, conditions: [{ metric: 'cpc', op: 'gt', value: '1.5' }, { metric: 'ctr', op: 'lt', value: '1.2' }] })
+  assert.equal(c.conditions[0].value, 2)
+  assert.equal(c.conditions[1].value, 1.2)
+  assert.match(ruleSentence(cut, 'BRL', []), /gasto ≥ R\$\s25,00 e checkouts iniciados = 0/)
+})

@@ -3,12 +3,11 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../../components/icons'
 import { Field, Modal, money, num, usePanel } from '../../components/ui'
-import { ACTIONS, changesAmount, cleanRule, FREQUENCIES, groupsOf, isCut, LEVELS, levelsFor, LIMITS, METRICS, OPS, PERIODS, ruleSentence, type Action, type Level, type Metric } from '@/lib/rule-config'
+import { ACTIONS, changesAmount, cleanRule, FREQUENCIES, groupsOf, isCut, isMoney, readsSales as readsSalesOf, LEVELS, levelsFor, LIMITS, METRICS, OPS, PERIODS, ruleSentence, type Action, type Level, type Metric } from '@/lib/rule-config'
 import Picker from './picker'
 import type { Campaign, Offer, Rule, Verdict } from './types'
 
 type Draft = { key: number; metric: Metric; op: keyof typeof OPS; text: string; or?: boolean }
-const isMoney = (m: Metric) => m === 'spend' || m === 'cpa'
 const toText = (cents: number) => (cents ? (cents / 100).toFixed(2).replace('.', ',') : '')
 /** "1.250,50", "1250.50" e "15" sao aceitos. */
 const toNumber = (t: string) => { const v = t.trim(); return v ? Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v) : NaN }
@@ -101,7 +100,7 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
   const clean = cleanRule(draft)
   const ready = typeof clean !== 'string' && offerId !== null && only !== null
   const up = f.action.endsWith('_up')
-  const readsSales = conditions.some((x) => x.metric !== 'spend')
+  const readsSales = readsSalesOf(conditions)
   const eager = isCut(f.action) && groupsOf(conditions).some((g) => g.every((x) => x.metric === 'sales')) && f.period === 'today'
   const options = (map: object) => Object.entries(map).map(([v, t]) => <option key={v} value={v}>{t as string}</option>)
 
@@ -168,7 +167,7 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
                       <div className="grid grid-cols-[5rem_minmax(0,1fr)_2.25rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)_2.25rem]">
                         <select aria-label="Métrica" value={x.metric} onChange={(e) => edit(x.key, { metric: e.target.value as Metric, text: '' })} className="field col-span-3 min-w-0 sm:col-span-1">{options(METRICS)}</select>
                         <select aria-label="Comparação" value={x.op} onChange={(e) => edit(x.key, { op: e.target.value as Draft['op'] })} className="field min-w-0">{options(OPS)}</select>
-                        <input aria-label={`Valor de ${METRICS[x.metric]}`} inputMode="decimal" value={x.text} onChange={(e) => edit(x.key, { text: e.target.value })} placeholder={isMoney(x.metric) ? `${currency} 15,00` : x.metric === 'roas' ? '1,5' : '0'} className="field min-w-0" />
+                        <input aria-label={`Valor de ${METRICS[x.metric]}`} inputMode="decimal" value={x.text} onChange={(e) => edit(x.key, { text: e.target.value })} placeholder={isMoney(x.metric) ? `${currency} 15,00` : x.metric === 'roas' ? '1,5' : x.metric === 'ctr' ? '1,2' : '0'} className="field min-w-0" />
                         <button type="button" aria-label="Remover condição" disabled={conditions.length === 1} onClick={() => { remove(x.key) }} className="grid h-9 w-9 place-items-center rounded-md text-muted hover:text-bad disabled:opacity-30"><Icon name="close" /></button>
                       </div>
                     </div>

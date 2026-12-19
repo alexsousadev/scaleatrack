@@ -627,6 +627,9 @@ async function migrate() {
       await addColumn('orders', 'manual_link', 'TEXT')
       /* Pedido principal de um order bump. */
       await addColumn('orders', 'parent_id', 'TEXT')
+      /* Despesas: categoria e fim da recorrencia mensal. */
+      await addColumn('expenses', 'category', `TEXT NOT NULL DEFAULT 'outros'`)
+      await addColumn('expenses', 'end_date', 'TEXT')
       /* Moeda da conexao quando a plataforma nao informa. NULL = real. */
       await addColumn('api_tokens', 'currency', 'TEXT')
       await addColumn('webhooks', 'currency', 'TEXT')

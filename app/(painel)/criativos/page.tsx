@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { cachedJson } from '../../components/cached-json'
 import Thumb, { type Media } from '../../components/ad-thumb'
 import Icon from '../../components/icons'
+import ScaleButton from '../../components/scale-button'
 import { Loading, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui'
 import Detail from './detail'
 import Picker, { type Option } from './picker'
@@ -65,6 +66,7 @@ export default function CreativesPage() {
   const [error, setError] = useState('')
   const [mediaError, setMediaError] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [tired, setTired] = useState<Record<string, string>>({})
   const [offer, setOffer] = useState('')
   const [campaign, setCampaign] = useState('')
   const [adset, setAdset] = useState('')
@@ -107,6 +109,14 @@ export default function CreativesPage() {
     window.addEventListener('scaletrack:meta-sync', load)
     return () => { run = -1; window.removeEventListener('scaletrack:meta-sync', load) }
   }, [query, offer, dashboardId])
+  useEffect(() => {
+    if (!dashboardId) return
+    let live = true
+    fetch(`/api/creatives/fatigue?dashboardId=${encodeURIComponent(dashboardId)}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (live) setTired(Object.fromEntries(((j?.fatigue ?? []) as { key: string; detail: string }[]).map((f) => [f.key, f.detail])))
+    }).catch(() => {})
+    return () => { live = false }
+  }, [dashboardId])
   useEffect(() => { setOpen(''); setLimit(24) }, [query, offer, campaign, adset, ad, kind])
   useEffect(() => { if (open && view === 'grid') panel.current?.scrollIntoView({ block: 'nearest' }) }, [open, view])
 
@@ -138,7 +148,16 @@ export default function CreativesPage() {
     const sets = new Set(c.ads.map((a) => a.adsetId)).size
     return `${num(c.ads.length)} ${c.ads.length === 1 ? 'anúncio' : 'anúncios'} · ${num(sets)} ${sets === 1 ? 'conjunto' : 'conjuntos'}${c.media?.kind ? ` · ${c.media.kind === 'video' ? 'vídeo' : 'imagem'}` : ''}`
   }
-  const detail = (c: Creative) => <Detail ads={c.ads.map((a) => a.id)} currency={currency} title={c.media?.title} body={c.media?.body} />
+  const detail = (c: Creative) => {
+    // Mesmo corte do Testes: ROAS acima de 2 com venda. Escala o anuncio que mais gastou entre os que venderam.
+    const best = c.roas != null && c.roas >= 2 && c.sales > 0 ? [...c.ads].filter((a) => a.sales > 0).sort((x, y) => y.spend - x.spend)[0] : null
+    return (
+      <div className="space-y-4">
+        {best && <ScaleButton adId={best.id} className="btn btn-primary" />}
+        <Detail ads={c.ads.map((a) => a.id)} currency={currency} title={c.media?.title} body={c.media?.body} />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-5" aria-busy={loading}>
@@ -169,6 +188,14 @@ export default function CreativesPage() {
         <Toggle label="Exibição" value={view} onChange={(v) => setView(v as typeof view)} items={[['grid', 'Grade', 'grid'], ['list', 'Lista', 'list']]} />
         <Toggle label="Tipo" value={kind} onChange={(v) => setKind(v as typeof kind)} items={[['', 'Todos'], ['video', 'Vídeo'], ['image', 'Imagem']]} />
       </div>
+      {rows.some((c) => tired[c.key]) && (
+        <section className="card border-warn/40 p-4 text-sm" aria-label="Criativos com fadiga">
+          <div className="font-medium text-warn">Hora de subir criativos novos</div>
+          <ul className="mt-2 space-y-1 text-muted">
+            {rows.filter((c) => tired[c.key]).slice(0, 5).map((c) => <li key={c.key}><span className="text-fg">{c.name}</span> · {tired[c.key]}</li>)}
+          </ul>
+        </section>
+      )}
       {mediaError && <p className="text-sm text-warn">A Meta limitou as consultas e algumas imagens não carregaram. Os números estão corretos. Abra a tela de novo em alguns minutos.</p>}
 
       {rows.length === 0 ? <div className="card px-6 py-12 text-center text-sm text-muted">{all.length ? 'Nenhum criativo com esses filtros.' : 'Nenhum anúncio com gasto ou venda no período.'}</div>
@@ -181,6 +208,7 @@ export default function CreativesPage() {
                     <Thumb media={c.media} className="aspect-square w-full" />
                     <span className="block p-4">
                       <span className="block truncate font-medium" title={c.name}>{c.name}</span>
+                      {tired[c.key] && <span className="mt-1 inline-block rounded bg-warn/15 px-1.5 py-0.5 text-xs font-medium text-warn" title={tired[c.key]}>Fadiga</span>}
                       <span className="mt-1 flex items-baseline justify-between gap-3 tabular-nums"><span className={`text-lg font-semibold ${tone('profit', c.profit)}`}>{money(c.profit, currency)}</span><span className="text-sm text-muted">{show('roas', c.roas, currency)}</span></span>
                       <span className="mt-3 grid grid-cols-3 gap-2 text-sm tabular-nums">{small.map((m) => <span key={m} className="min-w-0"><span className="block truncate text-xs text-muted">{METRICS[m]!.label}</span><span className={`block truncate ${tone(m, c[m])}`}>{show(m, c[m], currency)}</span></span>)}</span>
                     </span>
@@ -210,7 +238,7 @@ export default function CreativesPage() {
                       <td className="px-4 py-2.5"><button aria-expanded={open === c.key} onClick={(e) => { e.stopPropagation(); toggle(c.key) }} className="flex w-64 items-center gap-3 text-left">
                         <Icon name="chevron" className={`h-4 w-4 text-muted transition-transform ${open === c.key ? 'rotate-180' : ''}`} /><span className="w-5 text-muted">{i + 1}</span>
                         <Thumb media={c.media} small className="h-10 w-10 shrink-0 rounded-md" />
-                        <span className="min-w-0"><span className="block truncate font-medium" title={c.name}>{c.name}</span><span className="block truncate text-xs text-muted">{summary(c)}</span></span>
+                        <span className="min-w-0"><span className="block truncate font-medium" title={c.name}>{c.name}{tired[c.key] && <span className="ml-2 rounded bg-warn/15 px-1.5 py-0.5 text-xs font-medium text-warn" title={tired[c.key]}>Fadiga</span>}</span><span className="block truncate text-xs text-muted">{summary(c)}</span></span>
                       </button></td>
                       {columns.map((m) => <td key={m} className={`whitespace-nowrap px-3 text-right ${m === 'profit' ? 'font-semibold' : ''} ${tone(m, c[m])}`}>{show(m, c[m], currency)}</td>)}
                       <td className="px-3"><Trend days={c.days} /></td>

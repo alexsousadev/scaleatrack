@@ -6,7 +6,7 @@ import { buildRange, getAdObjects } from './metrics'
 import { notifyRule } from './notifications'
 import { listOffers, offerIds } from './offer-config'
 import { offerResolver } from './offers'
-import { changesAmount, cleanRule, conditionsText, isCut, isDue, LEVELS, matches, nextAmount, periodDays, type RuleConfig, type Values } from './rule-config'
+import { changesAmount, cleanRule, conditionsText, isCut, isDue, LEVELS, matches, nextAmount, periodDays, readsSales as readsSalesOf, type RuleConfig, type Values } from './rule-config'
 
 /** offerId: ids separados por virgula; vazio = todas as ofertas. */
 export const ruleOffers = (offerId: string) => offerId.split(',').filter(Boolean)
@@ -94,11 +94,11 @@ export async function evaluateRule(dashboardId: string, offerId: string, c: Rule
   const only = asked.length ? new Set(offers.filter((o) => offerIds(o).some((id) => asked.includes(id))).map((o) => o.name)) : null
   if (only && !only.size) throw new Error('A oferta desta regra foi removida. Edite a regra e escolha outra.')
 
-  const values = new Map(rows.map((r) => [r.id, { sales: r.approvedOrders, spend: r.spend, cpa: r.cpa, roas: r.roas } as Values]))
+  const values = new Map(rows.map((r) => [r.id, { sales: r.approvedOrders, spend: r.spend, cpa: r.cpa, roas: r.roas, ic: r.ic, cost_per_ic: r.costPerIc, cpc: r.cpc, ctr: r.ctr == null ? null : r.ctr * 100 } as Values]))
   const used = new Map((counts.rows as any[]).map((r) => [String(r.object_id), Number(r.total)]))
   const byRule = new Set(((paused?.rows ?? []) as any[]).filter((r) => r.action === 'pause').map((r) => String(r.object_id)))
   const currencies = new Map((enabledAccounts.rows as any[]).map((r) => [String(r.account_id), String(r.currency || currency)]))
-  const readsSales = c.conditions.some((x) => x.metric !== 'spend')
+  const readsSales = readsSalesOf(c.conditions)
   const lost = c.guard && isCut(c.action) && readsSales ? await unidentified(dashboardId, c.level, range, resolver.ofOrder) : null
   const chosen = c.campaigns?.length ? new Set(c.campaigns.map((x) => x.id)) : null
   const rates = new Map<string, number>()
@@ -112,7 +112,7 @@ export async function evaluateRule(dashboardId: string, offerId: string, c: Rule
     if (c.nameFilter && !same(String(o.name)).includes(same(c.nameFilter))) continue
     const own = resolver.ofCampaign(c.level === 'campaign' ? id : o.campaign_id) ?? null
     if (only && !(own && only.has(own))) continue
-    const v = values.get(id) ?? { sales: 0, spend: 0, cpa: null, roas: null }
+    const v = values.get(id) ?? { sales: 0, spend: 0, cpa: null, roas: null, ic: 0, cost_per_ic: null, cpc: null, ctr: null }
     if (!matches(c.conditions, v)) continue
 
     const item = { id, name: String(o.name), accountId, offer: own, values: v }

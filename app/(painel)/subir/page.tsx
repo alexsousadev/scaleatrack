@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PRESETS, emptyLaunch, type LaunchConfig } from '@/lib/launch'
 import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
@@ -36,6 +36,19 @@ export default function LaunchPage() {
     }
   }, [dashboardId])
   useEffect(() => { setOpen(null); void load() }, [load])
+
+  // Vindo de "Escalar no Subir" (?id=): abre o rascunho criado e limpa o endereco.
+  const asked = useRef('')
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('id')
+    if (!id || !data || data.for !== dashboardId || asked.current === id) return
+    asked.current = id
+    window.history.replaceState(window.history.state, '', window.location.pathname)
+    fetch(`/api/launch?${new URLSearchParams({ dashboardId, id })}`).then((r) => (r.ok ? r.json() : null)).then((full: Launch | null) => {
+      if (full) setOpen({ id: full.id, launch: full, filled: true, key: Date.now(), config: { ...emptyLaunch(), ...full.config } })
+      else setError('Não foi possível abrir o rascunho. Recarregue a página.')
+    }).catch(() => setError('Não foi possível abrir o rascunho. Recarregue a página.'))
+  }, [data, dashboardId])
 
   if (error) return <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</p>
   if (!data || data.for !== dashboardId) return <Loading rows={4} />

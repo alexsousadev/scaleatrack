@@ -4,7 +4,7 @@ export const ACTIONS = {
   pause: 'Pausar', activate: 'Ativar', budget_up: 'Aumentar orçamento', budget_down: 'Diminuir orçamento',
   bid_up: 'Aumentar lance (bid cap)', bid_down: 'Diminuir lance (bid cap)',
 } as const
-export const METRICS = { sales: 'Vendas', spend: 'Gasto', cpa: 'CPA', roas: 'ROAS' } as const
+export const METRICS = { sales: 'Vendas', spend: 'Gasto', cpa: 'CPA', roas: 'ROAS', ic: 'Checkouts iniciados', cost_per_ic: 'Custo por checkout', cpc: 'CPC', ctr: 'CTR (%)' } as const
 export const OPS = { lt: '<', lte: '≤', gt: '>', gte: '≥', eq: '=' } as const
 export const PERIODS = { today: 'Hoje', yesterday: 'Ontem', last3: 'Últimos 3 dias', last7: 'Últimos 7 dias' } as const
 export const FREQUENCIES: Record<number, string> = { 30: 'A cada 30 minutos', 60: 'A cada hora', 120: 'A cada 2 horas', 180: 'A cada 3 horas', 360: 'A cada 6 horas', 720: 'A cada 12 horas' }
@@ -22,7 +22,8 @@ export type RuleConfig = {
   conditions: Condition[]; period: keyof typeof PERIODS
   when: 'interval' | 'daily'; everyMin: number; hour: number; maxPerDay: number; guard: boolean
 }
-export type Values = { sales: number; spend: number; cpa: number | null; roas: number | null }
+/** ic pode ser 0 (valor valido); custo por checkout e CPC sem base e CTR sem impressao ficam nulos e nunca casam. ctr em %. */
+export type Values = { sales: number; spend: number; cpa: number | null; roas: number | null; ic?: number | null; cost_per_ic?: number | null; cpc?: number | null; ctr?: number | null }
 
 export const changesAmount = (a: Action) => a.startsWith('budget') || a.startsWith('bid')
 /** Niveis em que a Meta guarda cada coisa: anuncio nao tem orcamento, e o lance fica no conjunto. */
@@ -34,7 +35,9 @@ export function groupsOf<T extends { or?: boolean }>(list: T[]): T[][] {
   for (const c of list) if (!out.length || c.or) out.push([c]); else out[out.length - 1].push(c)
   return out
 }
-const isMoney = (m: Metric) => m === 'spend' || m === 'cpa'
+export const isMoney = (m: Metric) => m === 'spend' || m === 'cpa' || m === 'cost_per_ic' || m === 'cpc'
+/** So estas metricas dependem de vendas atribuidas (a protecao de venda sem origem so importa nelas). */
+export const readsSales = (list: Pick<Condition, 'metric'>[]) => list.some((x) => x.metric === 'sales' || x.metric === 'cpa' || x.metric === 'roas')
 const has = (o: object, k: unknown) => typeof k === 'string' && Object.hasOwn(o, k)
 
 /** Confere tudo o que chega da tela. Devolve a regra limpa ou o motivo da recusa. */
@@ -73,7 +76,7 @@ const OPERATORS: Record<keyof typeof OPS, (a: number, b: number) => boolean> = {
 export function matches(conditions: Condition[], v: Values): boolean {
   return groupsOf(conditions).some((group) => group.every((c) => {
     const got = v[c.metric]
-    return got != null && OPERATORS[c.op](c.metric === 'roas' ? Math.round(got * 100) / 100 : got, c.value)
+    return got != null && OPERATORS[c.op](c.metric === 'roas' || c.metric === 'ctr' ? Math.round(got * 100) / 100 : got, c.value)
   }))
 }
 
@@ -101,7 +104,7 @@ export function periodDays(period: RuleConfig['period'], tz: number, now = Date.
 const cash = (cents: number, currency: string) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency })
 const plain = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 export const conditionText = (c: Condition, currency: string) =>
-  `${METRICS[c.metric].replace(/^(Vendas|Gasto)$/, (m) => m.toLowerCase())} ${OPS[c.op]} ${isMoney(c.metric) ? cash(c.value, currency) : plain(c.value)}`
+  `${METRICS[c.metric].replace(/^(Vendas|Gasto|Checkouts iniciados|Custo por checkout)$/, (m) => m.toLowerCase())} ${OPS[c.op]} ${isMoney(c.metric) ? cash(c.value, currency) : plain(c.value)}`
 export const conditionsText = (c: RuleConfig, currency: string) => {
   const groups = groupsOf(c.conditions)
   return groups.map((g) => { const t = g.map((x) => conditionText(x, currency)).join(' e '); return groups.length > 1 && g.length > 1 ? `(${t})` : t }).join(' ou ')
