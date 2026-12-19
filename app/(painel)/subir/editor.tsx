@@ -327,8 +327,16 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                           <span>ID <span className="font-mono text-fg">{c.pixelId}</span></span>
                           <button type="button" onClick={() => { void navigator.clipboard.writeText(c.pixelId); setCopied('pixel'); setTimeout(() => setCopied(''), 1400) }} className="inline-flex items-center gap-1 hover:text-fg"><Icon name={copied === 'pixel' ? 'check' : 'copy'} className="h-3.5 w-3.5" />{copied === 'pixel' ? 'Copiado' : 'Copiar ID'}</button>
+                          <button type="button" onClick={() => { void navigator.clipboard.writeText(pixelCode(c.pixelId)); setCopied('code'); setTimeout(() => setCopied(''), 1400) }} className="inline-flex items-center gap-1 hover:text-fg"><Icon name={copied === 'code' ? 'check' : 'copy'} className="h-3.5 w-3.5" />{copied === 'code' ? 'Copiado' : 'Copiar código para o <head>'}</button>
                           <a href={`https://business.facebook.com/events_manager2/list/dataset/${c.pixelId}/settings`} target="_blank" rel="noreferrer" className="underline hover:text-fg">Gerar token da API de Conversões</a>
                         </div>
+                      )}
+                      {/^\d+$/.test(c.pixelId) && (
+                        <details className="text-xs">
+                          <summary className="cursor-pointer text-muted hover:text-fg">Ver código do pixel</summary>
+                          <p className="mt-2 text-muted">Cole dentro do &lt;head&gt; da página de vendas. No checkout, cole só o ID no campo de pixel do produto.</p>
+                          <pre className="mt-2 max-h-56 overflow-auto rounded-md border border-line bg-ink p-3 font-mono text-[11px] leading-relaxed text-fg">{pixelCode(c.pixelId)}</pre>
+                        </details>
                       )}
                     </div>
                     <Field label="Otimizar para">
@@ -636,6 +644,24 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
     </div>
   )
 }
+
+/** Codigo base do Meta Pixel: so muda o ID. */
+const pixelCode = (id: string) => `<!-- Meta Pixel Code -->
+<script>
+!function(f,b,e,v,n,t,s)
+{if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+n.queue=[];t=b.createElement(e);t.async=!0;
+t.src=v;s=b.getElementsByTagName(e)[0];
+s.parentNode.insertBefore(t,s)}(window, document,'script',
+'https://connect.facebook.net/en_US/fbevents.js');
+fbq('init', '${id}');
+fbq('track', 'PageView');
+</script>
+<noscript><img height="1" width="1" style="display:none"
+src="https://www.facebook.com/tr?id=${id}&ev=PageView&noscript=1"/></noscript>
+<!-- End Meta Pixel Code -->`
 
 const ages = (from: number) => Array.from({ length: 66 - from }, (_, i) => from + i)
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
