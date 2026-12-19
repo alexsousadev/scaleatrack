@@ -6,7 +6,7 @@ import AccountList, { type Account } from './accounts'
 import { Field, Loading, Modal, Switch, usePanel } from '../../components/ui'
 
 const URL_TEMPLATE =
-  'utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}&utm_term={{placement}}'
+  'utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}&utm_term={{placement}}&src={{site_source_name}}'
 
 const TABS: readonly (readonly [string, string, IconName])[] = [
   ['vendas', 'Plataformas de venda', 'cart'],

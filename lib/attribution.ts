@@ -85,6 +85,9 @@ export function domainAllowed(allowed: string | null | undefined, url: string | 
     const slash = rule.indexOf('/')
     const host = slash >= 0 ? rule.slice(0, slash) : rule
     const path = slash >= 0 ? rule.slice(slash) : ''
-    return (parsed.hostname === host || parsed.hostname.endsWith(`.${host}`)) && (!path || parsed.pathname.toLowerCase().startsWith(path))
+    // "/curso" libera /curso e /curso/..., nao /curso-2
+    const base = path.replace(/\/+$/, '')
+    const pathname = parsed.pathname.toLowerCase()
+    return (parsed.hostname === host || parsed.hostname.endsWith(`.${host}`)) && (!base || pathname === base || pathname.startsWith(`${base}/`))
   })
 }

@@ -663,7 +663,7 @@ function PixelKit({ id }: { id: string }) {
   return (
     <div className="divide-y divide-line rounded-lg border border-line bg-ink/40 text-sm">
       <div className="flex items-center gap-3 px-3 py-2.5">
-        <span className="min-w-0 flex-1"><span className="block text-xs text-muted">ID do pixel · vai no checkout</span><span className="block truncate font-mono tabular-nums">{id}</span></span>
+        <span className="min-w-0 flex-1"><span className="block text-xs text-muted">ID do pixel · no checkout, desligue o evento de compra (a compra vai pela API)</span><span className="block truncate font-mono tabular-nums">{id}</span></span>
         <CopyButton text={id} label="Copiar ID" />
       </div>
       <div className="px-3 py-2.5">

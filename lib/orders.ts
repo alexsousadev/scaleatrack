@@ -148,7 +148,28 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
     clickIds = { fbclid: row.fbclid, gclid: row.gclid, ttclid: row.ttclid }
   }
 
-  const ref = await resolveAdRef(dashboardId, utms, clickIds)
+  let ref = await resolveAdRef(dashboardId, utms, clickIds)
+  // UTM parcial do checkout ("campanha" sem ID, utm_content cortado): a visita casada completa
+  // campo a campo e, se identificar melhor o anuncio, vale ela.
+  if (!empty && visit && !ref.adId) {
+    const row: any = visit
+    const fromVisit = dropMacros({
+      src: row.src, sck: row.sck, utm_source: row.utm_source, utm_medium: row.utm_medium,
+      utm_campaign: row.utm_campaign, utm_content: row.utm_content, utm_term: row.utm_term,
+    })
+    const merged: typeof utms = { ...utms }
+    for (const k of Object.keys(fromVisit) as (keyof typeof utms)[]) {
+      const own = merged[k]
+      if (!own || (!splitNameId(own).id && splitNameId(fromVisit[k]).id)) merged[k] = fromVisit[k]
+    }
+    const mergedClicks = { fbclid: clickIds.fbclid || row.fbclid, gclid: clickIds.gclid || row.gclid, ttclid: clickIds.ttclid || row.ttclid }
+    const better = await resolveAdRef(dashboardId, merged, mergedClicks)
+    if (better.adId || (better.campaignId && !ref.campaignId)) {
+      ref = better
+      utms = merged
+      clickIds = mergedClicks
+    }
+  }
   const { accountId, campaignId, adsetId, adId } = ref
 
   // Custo do produto e imposto cadastrados na aba de custos.

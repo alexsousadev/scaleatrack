@@ -16,7 +16,7 @@ import PageLink from '../../components/page-link'
 import { OfferForm, STEPS, doneCount, sendOffer, stepDone, type OfferRow, type OffersData, type StepId } from './shared'
 
 const URL_TEMPLATE =
-  'utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}&utm_term={{placement}}'
+  'utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}&utm_term={{placement}}&src={{site_source_name}}'
 const PLATFORMS = [['hotmart', 'Hotmart'], ['wiapy', 'Wiapy'], ['lowify', 'Lowify'], ['kirvano', 'Kirvano'], ['cakto', 'Cakto'], ['generic', 'Outra']]
 const EVENT_LABELS: Record<string, string> = { PageView: 'Visita', InitiateCheckout: 'Checkout iniciado', Purchase: 'Compra', Lead: 'Lead', AddToCart: 'Carrinho' }
 

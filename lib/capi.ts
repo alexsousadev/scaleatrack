@@ -5,6 +5,18 @@ import { db, initDb, newId } from './db'
 const VERSION = process.env.META_API_VERSION || 'v21.0'
 
 const sha256 = (v: string) => createHash('sha256').update(v.trim().toLowerCase()).digest('hex')
+/** "João" e "joao" precisam dar o mesmo hash: a Meta casa nomes sem acento e sem espaco. */
+const nameKey = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '')
+
+/** Telefone com DDI, so digitos. BR sem DDI (10-11 digitos) ganha 55. */
+export function normalizePhone(phone: string, country?: string | null, currency?: string | null): string | null {
+  let d = phone.replace(/\D/g, '').replace(/^0+/, '')
+  if (!d) return null
+  const c = (country || '').trim().toUpperCase()
+  const br = c === 'BR' || c === 'BRA' || c === 'BRASIL' || c === 'BRAZIL' || (!c && (currency || 'BRL').toUpperCase() === 'BRL')
+  if (br && (d.length === 10 || d.length === 11)) d = '55' + d
+  return d.length >= 8 ? d : null
+}
 
 export type CapiEvent = {
   eventName: 'Purchase' | 'InitiateCheckout' | 'Lead' | 'AddToCart' | 'PageView' | 'ViewContent'
@@ -16,6 +28,7 @@ export type CapiEvent = {
   email?: string | null
   phone?: string | null
   firstName?: string | null
+  lastName?: string | null
   country?: string | null
   ip?: string | null
   userAgent?: string | null
@@ -39,8 +52,12 @@ export async function enqueueCapi(dashboardId: string, pixelId: string, event: C
 export function buildPayload(e: CapiEvent, sendIpRule: string) {
   const user: Record<string, unknown> = {}
   if (e.email) user.em = [sha256(e.email)]
-  if (e.phone) user.ph = [sha256(e.phone.replace(/\D/g, ''))]
-  if (e.firstName) user.fn = [sha256(e.firstName)]
+  const ph = e.phone ? normalizePhone(e.phone, e.country, e.currency) : null
+  if (ph) user.ph = [sha256(ph)]
+  const fn = e.firstName ? nameKey(e.firstName) : ''
+  if (fn) user.fn = [sha256(fn)]
+  const ln = e.lastName ? nameKey(e.lastName) : ''
+  if (ln) user.ln = [sha256(ln)]
   if (e.country) user.country = [sha256(e.country)]
   // O mesmo external_id em todos os eventos liga a visita a compra.
   const externalIds = [e.visitorId, e.email].filter(Boolean).map((v) => sha256(v!))
@@ -65,7 +82,8 @@ export function buildPayload(e: CapiEvent, sendIpRule: string) {
 
   return {
     event_name: e.eventName,
-    event_time: e.eventTime,
+    // Relogio do gateway adiantado: a Meta recusa evento no futuro.
+    event_time: Math.min(e.eventTime, Math.floor(Date.now() / 1000)),
     event_id: e.eventId, // dedupe com o pixel do navegador
     event_source_url: e.sourceUrl || undefined,
     action_source: 'website',

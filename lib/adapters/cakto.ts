@@ -11,7 +11,7 @@ const STATUS: Record<string, OrderStatus> = {
   CHARGEBACK: 'chargedback',
   WAITING_PAYMENT: 'waiting_payment',
   PENDING: 'waiting_payment',
-  ABANDONED_CART: 'waiting_payment',
+  // Carrinho abandonado nao e pedido: sem boleto/Pix gerado, nao entra como pendente nem vira Purchase.
 }
 
 export function normalizeCakto(payload: any): NormalizedOrder | null {

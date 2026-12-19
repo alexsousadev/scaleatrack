@@ -83,8 +83,11 @@
     var d = new Date()
     d.setTime(d.getTime() + days * 864e5)
     var base = name + '=' + encodeURIComponent(value) + ';expires=' + d.toUTCString() + ';path=/;SameSite=Lax'
+    // Um cookie so, no dominio raiz: o de host antigo mascarava o valor novo entre lp. e checkout.
+    document.cookie = name + '=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/'
     document.cookie = base + ';domain=.' + rootDomain()
-    document.cookie = base
+    // localhost, *.vercel.app e afins recusam o dominio raiz: ai fica no host.
+    if (getCookie(name) !== String(value)) document.cookie = base
   }
 
   function getCookie(name) {
@@ -217,7 +220,7 @@
       // Nao sobrescreve: outro rastreador da pagina pode ja ter preenchido.
       if (!u.searchParams.get('sck')) u.searchParams.set('sck', trackingCode())
       if (!u.searchParams.get('xcod')) u.searchParams.set('xcod', trackingCode())
-    } else if (/wiap|lowify/.test(host)) {
+    } else if (/wiap|lowify|kirvano|cakto/.test(host)) {
       var term = u.searchParams.get('utm_term') || ''
       if (term.indexOf('::') === -1) u.searchParams.set('utm_term', term + '::rt-' + visitorId.replace(/-/g, ''))
     }
@@ -281,6 +284,8 @@
   var lastSent = {}
 
   function send(type, extra) {
+    // Instalacao antiga (data-id = ID do pixel): so da pra enviar depois que a config troca pelo painel.
+    if (legacyId && !configLoaded) { waiting.push([type, extra]); return }
     // clique duplo no botao nao vira dois checkouts
     if (type !== 'page_view' && lastSent[type] && Date.now() - lastSent[type] < 10000) return
     lastSent[type] = Date.now()
@@ -311,7 +316,8 @@
     }
     if (extra) for (var k in extra) body[k] = extra[k]
 
-    if (type === 'page_view' && pagePixel) body.skipCapi = true
+    // Antes da config, um fbq na pagina so pode ser o pixel proprio dela: o PageView dela ja vale.
+    if (type === 'page_view' && (pagePixel || (!configLoaded && window.fbq))) body.skipCapi = true
     else firePixel(type, body.eventId)
 
     var json = JSON.stringify(body)
@@ -392,19 +398,30 @@
       var slash = allowed.indexOf('/')
       var h = slash >= 0 ? allowed.slice(0, slash) : allowed
       var p = slash >= 0 ? allowed.slice(slash) : ''
-      return (host === h || host.slice(-(h.length + 1)) === '.' + h) && (!p || path.indexOf(p) === 0)
+      // "/curso" libera /curso e /curso/..., nao /curso-2
+      var base = p.replace(/\/+$/, '')
+      return (host === h || host.slice(-(h.length + 1)) === '.' + h) && (!base || path === base || path.indexOf(base + '/') === 0)
     })
   }
 
-  // O page_view espera a config (pro pixel sair com o mesmo id), mas nunca mais que 1,5s
+  // O page_view espera a config (pro pixel sair com o mesmo id), mas nunca mais que 4s
   // e sai na hora se a pessoa deixar a pagina.
+  var configLoaded = false
+  var legacyId = /^\d{8,}$/.test(DASHBOARD)
+  var waiting = []
+  function configDone() {
+    configLoaded = true
+    var q = waiting
+    waiting = []
+    q.forEach(function (w) { send(w[0], w[1]) })
+  }
   var viewed = false
   function pageView() {
     if (viewed) return
     viewed = true
     send('page_view')
   }
-  setTimeout(pageView, 1500)
+  setTimeout(pageView, 4000)
   window.addEventListener('pagehide', pageView)
 
   fetch(ENDPOINT + '/api/pixel-config?id=' + encodeURIComponent(DASHBOARD) + (OFFER ? '&offer=' + encodeURIComponent(OFFER) : ''))
@@ -415,7 +432,10 @@
       setupPixel()
     })
     .catch(function () {})
-    .then(pageView)
+    .then(function () {
+      configDone()
+      pageView()
+    })
 
   /* ---------------- metricas leves da pagina ---------------- */
 
@@ -435,6 +455,7 @@
   }
   window.addEventListener('scroll', onScroll, { passive: true })
   function sendMetrics() {
+    if (legacyId && !configLoaded) return
     if (metricsSent) return
     metricsSent = true
     try {
@@ -461,10 +482,16 @@
     }
   }
 
+  /** Botao de construtor de pagina que redireciona por JS: tira a URL de dentro do onclick. */
+  function onclickUrl(el) {
+    var m = String((el.getAttribute && el.getAttribute('onclick')) || '').match(/https?:\/\/[^'"\s)]+/)
+    return m ? m[0] : null
+  }
+
   function matches(el, rule) {
     if (!rule || !rule.type || !rule.value) return false
     if (rule.type === 'checkout_links') {
-      var target = el.getAttribute && (el.getAttribute('href') || el.getAttribute('data-href') || el.getAttribute('action'))
+      var target = el.getAttribute && (el.getAttribute('href') || el.getAttribute('data-href') || el.getAttribute('action') || onclickUrl(el))
       var key = target && !/^(#|javascript:)/i.test(target) && linkKey(target)
       return !!key && rule.value.some(function (link) { return linkKey(link) === key })
     }

@@ -147,7 +147,8 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
       currency: order.currency || 'BRL',
       email: order.customerEmail,
       phone: order.customerPhone,
-      firstName: order.customerName?.split(' ')[0] ?? null,
+      firstName: order.customerName?.trim().split(/\s+/)[0] || null,
+      lastName: order.customerName?.trim().split(/\s+/).slice(1).join(' ') || null,
       country: order.customerCountry,
       // IP e navegador precisam ser do mesmo aparelho: ou os dois da visita, ou os dois do checkout.
       ip: visit?.user_agent ? visit.ip : order.customerIp,
