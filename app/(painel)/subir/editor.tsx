@@ -35,7 +35,6 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   const [uploads, setUploads] = useState<Upload[]>([])
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState<Notice | null>(opened.launch?.result.error ? { tone: 'bad', text: opened.launch.result.error } : null)
-  const [copied, setCopied] = useState('')
   const [dialog, setDialog] = useState<'publish' | 'template' | 'pixel' | null>(null)
   const [base, setBase] = useState('')
   const [step, setStep] = useState<StepId>(opened.launch && opened.launch.status !== 'draft' ? 'revisao' : 'destino')
@@ -323,21 +322,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                         </select>
                         <button type="button" disabled={!options} onClick={() => setDialog('pixel')} className="btn"><Icon name="plus" /> Criar</button>
                       </div>
-                      {/^\d+$/.test(c.pixelId) && (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                          <span>ID <span className="font-mono text-fg">{c.pixelId}</span></span>
-                          <button type="button" onClick={() => { void navigator.clipboard.writeText(c.pixelId); setCopied('pixel'); setTimeout(() => setCopied(''), 1400) }} className="inline-flex items-center gap-1 hover:text-fg"><Icon name={copied === 'pixel' ? 'check' : 'copy'} className="h-3.5 w-3.5" />{copied === 'pixel' ? 'Copiado' : 'Copiar ID'}</button>
-                          <button type="button" onClick={() => { void navigator.clipboard.writeText(pixelCode(c.pixelId)); setCopied('code'); setTimeout(() => setCopied(''), 1400) }} className="inline-flex items-center gap-1 hover:text-fg"><Icon name={copied === 'code' ? 'check' : 'copy'} className="h-3.5 w-3.5" />{copied === 'code' ? 'Copiado' : 'Copiar código para o <head>'}</button>
-                          <a href={`https://business.facebook.com/events_manager2/list/dataset/${c.pixelId}/settings`} target="_blank" rel="noreferrer" className="underline hover:text-fg">Gerar token da API de Conversões</a>
-                        </div>
-                      )}
-                      {/^\d+$/.test(c.pixelId) && (
-                        <details className="text-xs">
-                          <summary className="cursor-pointer text-muted hover:text-fg">Ver código do pixel</summary>
-                          <p className="mt-2 text-muted">Cole dentro do &lt;head&gt; da página de vendas. No checkout, cole só o ID no campo de pixel do produto.</p>
-                          <pre className="mt-2 max-h-56 overflow-auto rounded-md border border-line bg-ink p-3 font-mono text-[11px] leading-relaxed text-fg">{pixelCode(c.pixelId)}</pre>
-                        </details>
-                      )}
+                      {/^\d+$/.test(c.pixelId) && <PixelKit id={c.pixelId} />}
                     </div>
                     <Field label="Otimizar para">
                       <select value={c.event} onChange={(e) => set({ event: e.target.value })} className="field w-full">
@@ -662,6 +647,44 @@ fbq('track', 'PageView');
 <noscript><img height="1" width="1" style="display:none"
 src="https://www.facebook.com/tr?id=${id}&ev=PageView&noscript=1"/></noscript>
 <!-- End Meta Pixel Code -->`
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <button type="button" onClick={() => { void navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1400) }}
+            className={`btn h-8 shrink-0 px-2.5 text-xs transition-colors ${done ? 'border-good/50 text-good' : ''}`}>
+      <Icon name={done ? 'check' : 'copy'} className="h-3.5 w-3.5" />{done ? 'Copiado' : label}
+    </button>
+  )
+}
+
+/** ID, codigo do <head> e token da API de Conversoes do pixel escolhido. */
+function PixelKit({ id }: { id: string }) {
+  const [open, setOpen] = useState(false)
+  const code = pixelCode(id)
+  return (
+    <div className="divide-y divide-line rounded-lg border border-line bg-ink/40 text-sm">
+      <div className="flex items-center gap-3 px-3 py-2.5">
+        <span className="min-w-0 flex-1"><span className="block text-xs text-muted">ID do pixel · vai no checkout</span><span className="block truncate font-mono tabular-nums">{id}</span></span>
+        <CopyButton text={id} label="Copiar ID" />
+      </div>
+      <div className="px-3 py-2.5">
+        <div className="flex items-center gap-3">
+          <span className="min-w-0 flex-1"><span className="block text-xs text-muted">Código do pixel · vai no &lt;head&gt; da página</span>
+            <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="text-xs text-brand hover:underline">{open ? 'Esconder código' : 'Ver código'}</button></span>
+          <CopyButton text={code} label="Copiar código" />
+        </div>
+        <div className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${open ? 'mt-2 grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
+          <pre className="overflow-hidden rounded-md border border-line bg-ink p-3 font-mono text-[11px] leading-relaxed text-fg"><code className="block max-h-56 overflow-auto">{code}</code></pre>
+        </div>
+      </div>
+      <div className="flex items-center gap-3 px-3 py-2.5">
+        <span className="min-w-0 flex-1"><span className="block text-xs text-muted">Token da API de Conversões</span><span className="block text-xs">Gerado no Gerenciador de Eventos. Depois, cadastre em Ofertas.</span></span>
+        <a href={`https://business.facebook.com/events_manager2/list/dataset/${id}/settings`} target="_blank" rel="noreferrer" className="btn h-8 shrink-0 px-2.5 text-xs">Gerar token</a>
+      </div>
+    </div>
+  )
+}
 
 const ages = (from: number) => Array.from({ length: 66 - from }, (_, i) => from + i)
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
