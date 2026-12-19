@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { after, NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { sendDueSummaries } from '@/lib/notifications'
@@ -10,6 +11,7 @@ export const maxDuration = 60
 
 /** Sem "after", devolve so a posicao atual: quem abre o painel nao recebe avisos antigos. */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     await initDb()
     const cursor = req.nextUrl.searchParams.get('after')

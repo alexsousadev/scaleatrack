@@ -80,7 +80,9 @@ export async function convertOrder(dashboardId: string, order: NormalizedOrder, 
 export async function repairCurrency(dashboardId?: string) {
   const rows = (await db.execute({
     sql: `SELECT o.id, o.dashboard_id, o.net_cents, o.tax_cents, o.raw FROM orders o JOIN dashboards d ON d.id = o.dashboard_id
-          WHERE o.platform = 'hotmart' AND o.currency <> d.currency AND json_valid(o.raw)${dashboardId ? ' AND o.dashboard_id = ?' : ''} LIMIT 50`,
+          WHERE o.currency <> d.currency AND json_valid(o.raw)
+            -- Hotmart pela URL padrao (api_tokens) grava platform = 'generic': reconhece pelo formato do aviso.
+            AND (o.platform = 'hotmart' OR (o.platform = 'generic' AND json_extract(o.raw, '$.data.purchase.transaction') IS NOT NULL))${dashboardId ? ' AND o.dashboard_id = ?' : ''} LIMIT 50`,
     args: dashboardId ? [dashboardId] : [],
   })).rows as any[]
   let fixed = 0

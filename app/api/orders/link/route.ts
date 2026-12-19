@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { offerResolver } from '@/lib/offers'
@@ -9,6 +10,7 @@ export const dynamic = 'force-dynamic'
 
 /** Campanhas para escolher: primeiro as da mesma oferta, depois as que gastaram no dia da venda. */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const q = req.nextUrl.searchParams
     const dashboardId = q.get('dashboardId') || '', orderId = q.get('orderId') || ''
@@ -43,6 +45,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const b = await req.json()
     await initDb()

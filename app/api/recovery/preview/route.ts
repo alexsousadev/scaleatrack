@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { buildEmail, cleanRecovery } from '@/lib/recovery-plan'
 import { getRecovery } from '@/lib/recovery'
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic'
 
 /** Previa com dados de exemplo, usando o texto ainda nao salvo que a tela mandar. */
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const body = await req.json().catch(() => ({}))
     const saved = await getRecovery()

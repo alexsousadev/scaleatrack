@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { getCreatives } from '@/lib/creatives'
 import { getOffers } from '@/lib/offers'
@@ -7,6 +8,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, range, filters, currency, tzOffset } = await readContext(req)
     const [offers, creatives] = await Promise.all([

@@ -55,6 +55,9 @@ export function validRedirect(uri: string) {
 export async function registerClient(name: string, redirectUris: string[]) {
   await initDb()
   const id = `client_${newId()}${newId()}`
+  // Cliente registrado ha mais de 24h que nunca chegou a ter codigo nem token: lixo de registro.
+  await db.execute(`DELETE FROM mcp_clients WHERE created_at < datetime('now', '-1 day')
+    AND id NOT IN (SELECT client_id FROM mcp_codes) AND id NOT IN (SELECT client_id FROM mcp_tokens)`)
   await db.execute({ sql: `INSERT INTO mcp_clients (id, name, redirect_uris) VALUES (?,?,?)`, args: [id, name.slice(0, 80) || 'IA', JSON.stringify(redirectUris)] })
   return id
 }
@@ -69,8 +72,10 @@ export async function getClient(id: string) {
 /** Nome amigavel: o cliente escolhe o proprio nome, entao a URL de retorno desempata. */
 export function clientLabel(name: string, redirectUri: string) {
   const host = (() => { try { return new URL(redirectUri).hostname } catch { return '' } })()
-  if (host.endsWith('claude.ai') || host.endsWith('claude.com')) return 'Claude'
-  if (host.endsWith('chatgpt.com') || host.endsWith('openai.com')) return 'ChatGPT'
+  // Fronteira de rotulo DNS: evil-claude.ai nao vira "Claude".
+  const isDomain = (d: string) => host === d || host.endsWith('.' + d)
+  if (isDomain('claude.ai') || isDomain('claude.com')) return 'Claude'
+  if (isDomain('chatgpt.com') || isDomain('openai.com')) return 'ChatGPT'
   return name || host || 'IA'
 }
 
@@ -118,7 +123,7 @@ export async function refreshToken(refresh: string, clientId: string) {
   await initDb()
   const r = await db.execute({ sql: `SELECT id, dashboard_id, client_id, client_name FROM mcp_tokens WHERE refresh_hash = ?`, args: [hash(refresh)] })
   const row: any = r.rows[0]
-  if (!row || (clientId && row.client_id !== clientId)) throw new OAuthError('invalid_grant', 'Conexão revogada. Conecte de novo.')
+  if (!row || !clientId || row.client_id !== clientId) throw new OAuthError('invalid_grant', 'Conexão revogada. Conecte de novo.')
   return issue(String(row.dashboard_id), String(row.client_id), String(row.client_name), String(row.id))
 }
 

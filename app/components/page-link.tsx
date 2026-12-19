@@ -18,7 +18,7 @@ export default function PageLink({ url, fallback = '', className = '' }: { url: 
       </a>
       <button type="button" aria-label={copied ? 'Link copiado' : 'Copiar link da página'} title={copied ? 'Copiado' : 'Copiar link'}
               onClick={() => { void navigator.clipboard.writeText(href); setCopied(true); setTimeout(() => setCopied(false), 1400) }}
-              className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted hover:bg-panel-2 hover:text-fg">
+              className="grid h-10 w-10 shrink-0 md:h-7 md:w-7 place-items-center rounded-md text-muted hover:bg-panel-2 hover:text-fg">
         <Icon name={copied ? 'check' : 'copy'} className={`h-3.5 w-3.5 ${copied ? 'text-good' : ''}`} />
       </button>
     </span>

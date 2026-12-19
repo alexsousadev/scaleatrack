@@ -85,6 +85,15 @@ export function normalizeLaunch(raw: any): LaunchConfig {
     if (k === 'regional') base.regional = { categories: Array.isArray(v.categories) ? v.categories.map(String) : [], identities: v.identities && typeof v.identities === 'object' ? v.identities : {} }
     else if (Array.isArray(base[k]) ? Array.isArray(v) : typeof v === typeof base[k]) base[k] = v
   }
+  // Enums e listas tipadas: valor fora do esperado volta ao padrao (um item nao-texto derrubava targetingOf).
+  const oneOf = <T,>(v: unknown, list: readonly T[], fallback: T): T => (list.includes(v as T) ? (v as T) : fallback)
+  base.structure = oneOf(base.structure, ['single', 'adsets', 'campaigns'] as const, 'single')
+  base.budgetLevel = oneOf(base.budgetLevel, ['campaign', 'adset'] as const, 'campaign')
+  base.bid = oneOf(base.bid, ['volume', 'cap'] as const, 'volume')
+  base.gender = oneOf(base.gender, [0, 1, 2] as const, 0)
+  for (const k of ['countries', 'excluded', 'placements', 'extras']) base[k] = base[k].filter((x: unknown) => typeof x === 'string')
+  base.locales = base.locales.filter((x: unknown) => typeof x === 'number' && Number.isFinite(x))
+  if (base.startAt && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(base.startAt)) base.startAt = ''
   const thumbOf = (t: unknown) => (typeof t === 'string' && t.startsWith('data:image/') && t.length < 60000 ? t : undefined)
   const media = (a: any) => ({
     id: String(a.id), kind: a.kind === 'video' ? 'video' as const : 'image' as const,

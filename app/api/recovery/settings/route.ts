@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { emailReady, getRecovery, methodsSeen, recoveryClicks, recoveryStats, saveRecovery } from '@/lib/recovery'
 import { errorResponse } from '@/lib/request'
@@ -6,6 +7,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const settings = await getRecovery()
     const dashboardId = req.nextUrl.searchParams.get('dashboardId')
@@ -23,6 +25,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     return NextResponse.json({ settings: await saveRecovery(await req.json()) })
   } catch (e) {

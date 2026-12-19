@@ -1,3 +1,4 @@
+import { unseal } from './secret-box'
 import { db, initDb } from './db'
 import { countActiveMetaCampaigns, discoverMetaAccounts, syncMetaHourly, syncMetaInsights, syncMetaStatuses } from './meta'
 import { converter } from './fx'
@@ -22,7 +23,7 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
   // Uma conta so: pula a busca de contas novas e o aviso das desligadas.
   for (const t of accountId ? [] : tokens.rows as any[]) {
     try {
-      await discoverMetaAccounts(t.dashboard_id, t.access_token)
+      await discoverMetaAccounts(t.dashboard_id, unseal(t.access_token))
     } catch (e: any) {
       warnings.push(`Buscar contas novas: ${e?.message || 'falha'}`)
     }
@@ -52,7 +53,7 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
     const since = new Date(now.getTime() - (span - 1) * 864e5).toISOString().slice(0, 10)
 
     try {
-      const token = a.access_token || process.env.META_ACCESS_TOKEN
+      const token = unseal(a.access_token) || process.env.META_ACCESS_TOKEN
       if (!token) throw new Error('sem token')
       // Sincroniza saldo disponível da conta e informações de cobrança
       let balanceError: string | undefined
@@ -72,9 +73,13 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
           if (isPrepay) {
             // Em conta pré-paga, saldo disponível vem em display_string ou spend_cap - amount_spent
             if (display) {
-              const m = display.match(/R\$\s*([\d.,]+)/i)
+              // R$ 1.234,56 / US$1,234.56 / €12,50: o ultimo separador com 2 casas e o decimal.
+              const m = display.match(/(?:R\$|US\$|\$|€|£|[A-Z]{3})\s*([\d.,]+)/i)
               if (m) {
-                const numStr = m[1].replace(/\./g, '').replace(',', '.')
+                const raw = m[1]
+                const cut = Math.max(raw.lastIndexOf('.'), raw.lastIndexOf(','))
+                const decimal = cut >= 0 && raw.length - cut - 1 <= 2
+                const numStr = decimal ? `${raw.slice(0, cut).replace(/[.,]/g, '')}.${raw.slice(cut + 1)}` : raw.replace(/[.,]/g, '')
                 const val = parseFloat(numStr)
                 if (!isNaN(val)) balanceCents = Math.round(val * 100)
               }
@@ -144,7 +149,7 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
   await Promise.all(Array.from({ length: 3 }, async () => {
     for (let a; (a = idle.shift()); ) {
       try {
-        checked.push({ account: a.account_id, name: a.name, activeCampaigns: await countActiveMetaCampaigns(a.account_id, a.access_token) })
+        checked.push({ account: a.account_id, name: a.name, activeCampaigns: await countActiveMetaCampaigns(a.account_id, unseal(a.access_token)) })
       } catch (e: any) {
         warnings.push(`${a.name || a.account_id}: ${e?.message || 'falha'}`)
       }

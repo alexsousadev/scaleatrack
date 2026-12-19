@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { findOffer, listOffers, offerIds } from '@/lib/offer-config'
@@ -9,6 +10,7 @@ export const dynamic = 'force-dynamic'
 
 /** Campanhas com a oferta de cada uma e de onde veio o vinculo. */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
@@ -46,6 +48,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, offerId, objectId, objectIds, level, on } = await req.json()
     const ids = [...new Set((Array.isArray(objectIds) ? objectIds : [objectId]).filter(Boolean).map(String))].slice(0, 500)

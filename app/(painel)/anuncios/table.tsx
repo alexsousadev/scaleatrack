@@ -1,5 +1,6 @@
 'use client'
 
+import { toCsv } from '@/lib/csv'
 import Link from 'next/link'
 import { cachedJson } from '../../components/cached-json'
 import Thumb, { type Media } from '../../components/ad-thumb'
@@ -436,7 +437,7 @@ export default function MetaTable({ offer }: { offer: string }) {
       })
       return line
     })
-    const csv = [headers, ...body].map((line) => line.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n')
+    const csv = toCsv([headers, ...body])
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -488,7 +489,7 @@ export default function MetaTable({ offer }: { offer: string }) {
         </p>
       </div>
 
-      <div role="radiogroup" aria-label="Status" className="-mx-4 flex gap-2 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
+      <div role="radiogroup" aria-label="Status" className="scroll-fade -mx-4 flex gap-2 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
         {STATUS_OPTIONS.map((o) => (
           <button key={o.id} role="radio" aria-checked={status === o.id} onClick={() => setStatus(o.id)}
                   className={`h-9 shrink-0 rounded-full border px-3 text-sm transition-colors md:h-8 ${status === o.id ? 'border-brand bg-brand/15 text-fg' : 'border-line text-muted hover:text-fg'}`}>{o.label}</button>

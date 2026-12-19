@@ -13,7 +13,7 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (col
   return (
     <div role="radiogroup" aria-label="Cor" className="flex gap-1">
       {COLORS.map((c, i) => (
-        <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={`Cor ${i + 1}`} onClick={() => onChange(c)} className="rounded-full p-1.5">
+        <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={`Cor ${i + 1}`} onClick={() => onChange(c)} className="rounded-full p-2.5 md:p-1.5">
           <span className={`block h-6 w-6 rounded-full ${value === c ? 'ring-2 ring-fg ring-offset-2 ring-offset-panel' : ''}`} style={{ background: c }} />
         </button>
       ))}

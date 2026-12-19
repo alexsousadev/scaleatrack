@@ -605,6 +605,9 @@ async function migrate() {
       await addColumn('capi_queue', 'next_attempt_at', 'TEXT')
       // A Meta so deduplica por 48h; a Hotmart reenvia a mesma venda dias depois (COMPLETE).
       await db.execute(`CREATE UNIQUE INDEX IF NOT EXISTS idx_capi_event ON capi_queue (pixel_id, event_name, event_id)`)
+      // Pedidos consultam a fila pelo event_id; linhas antigas so tinham o id dentro do payload.
+      await db.execute(`UPDATE OR IGNORE capi_queue SET event_id = json_extract(payload, '$.eventId') WHERE event_id IS NULL AND json_valid(payload)`)
+      await db.execute(`CREATE INDEX IF NOT EXISTS idx_capi_event_id ON capi_queue (event_id)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_dash_date ON visits (dashboard_id, created_at)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_fbclid ON visits (dashboard_id, fbclid)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_fbp ON visits (dashboard_id, fbp)`)
@@ -647,7 +650,14 @@ export function initDb() {
         await db.execute({ sql: `INSERT OR REPLACE INTO settings (key, value) VALUES (?, datetime('now'))`, args: [mark] })
       }
       // Manutencao de vendas antigas: nenhuma tela precisa esperar por ela.
-      void linkBumps().then(() => db.execute(ORDER_INTEGRATION_BACKFILL)).catch((e) => console.error('Manutencao das vendas:', e?.message))
+      // Roda no maximo a cada 6h (marca em settings), nao a cada instancia nova.
+      void (async () => {
+        const claim = await db.execute(`INSERT INTO settings (key, value) VALUES ('maintenance:orders', datetime('now'))
+          ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE settings.value < datetime('now', '-6 hours')`)
+        if (!claim.rowsAffected) return
+        await linkBumps()
+        await db.execute(ORDER_INTEGRATION_BACKFILL)
+      })().catch((e) => console.error('Manutencao das vendas:', e?.message))
     })().catch((e) => {
       ready = null
       throw e
@@ -679,4 +689,9 @@ export async function dashboardExists(id: string): Promise<boolean> {
   const r = await db.execute({ sql: `SELECT 1 FROM dashboards WHERE id = ? LIMIT 1`, args: [id] })
   if (r.rows.length) { if (existing.size > 500) existing.clear(); existing.set(id, Date.now() + 120e3) }
   return r.rows.length > 0
+}
+
+/** Operacao excluida: para de responder como existente na hora, sem esperar o cache vencer. */
+export function forgetDashboardExists(id: string) {
+  existing.delete(id)
 }

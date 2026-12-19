@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { offerResolver } from '@/lib/offers'
@@ -10,6 +11,7 @@ const PAGE = 50
 
 /** Historico das regras: o que cada uma fez e em qual conta, campanha e conjunto. `id`: so de uma regra; `before`: pagina seguinte. */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const q = req.nextUrl.searchParams
     const dashboardId = q.get('dashboardId') || ''

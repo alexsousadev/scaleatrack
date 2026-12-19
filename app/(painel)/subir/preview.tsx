@@ -29,7 +29,7 @@ export default function AdPreview({ c, pageName, selected, onSelect }: { c: Laun
       <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <h2 className="text-sm font-semibold">Prévia</h2>
         <div role="group" aria-label="Formato da prévia" className="flex gap-0.5">
-          {([['feed', 'Feed'], ['story', 'Stories']] as const).map(([k, label]) => <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)} className="chip h-7 px-2.5">{label}</button>)}
+          {([['feed', 'Feed'], ['story', 'Stories']] as const).map(([k, label]) => <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)} className="chip h-10 px-2.5 md:h-7">{label}</button>)}
         </div>
       </div>
       <div className="grid place-items-center bg-ink px-4 py-5">

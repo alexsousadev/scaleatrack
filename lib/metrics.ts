@@ -10,15 +10,25 @@ export type Range = {
   toLocal: string
 }
 
+function validDate(text: string) {
+  const d = new Date(text)
+  if (!Number.isFinite(d.getTime())) throw new Response('periodo invalido', { status: 400 })
+  return d
+}
+
 /** Converte "2026-09-01".."2026-09-09" no fuso do dashboard para uma janela UTC. */
 export function buildRange(fromLocal: string, toLocal: string, tzOffset: number): Range {
+  const day = /^\d{4}-\d{2}-\d{2}$/
+  if (!day.test(fromLocal) || !day.test(toLocal) || !Number.isFinite(tzOffset) || Math.abs(tzOffset) > 14) {
+    throw new Response('periodo invalido (use AAAA-MM-DD)', { status: 400 })
+  }
   const sign = tzOffset <= 0 ? '+' : '-'
   const abs = String(Math.abs(tzOffset)).padStart(2, '0')
   // Data local -> instante UTC. Ex: 2026-09-01T00:00:00-03:00
   const off = `${tzOffset < 0 ? '-' : '+'}${abs}:00`
   return {
-    fromUtc: new Date(`${fromLocal}T00:00:00${off}`).toISOString(),
-    toUtc: new Date(`${toLocal}T23:59:59.999${off}`).toISOString(),
+    fromUtc: validDate(`${fromLocal}T00:00:00${off}`).toISOString(),
+    toUtc: validDate(`${toLocal}T23:59:59.999${off}`).toISOString(),
     fromLocal,
     toLocal,
   }
@@ -277,12 +287,17 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
   // Funil de conversão
   const traffic = adClickMetrics(s)
   const clicks = traffic.clicks
-  let pageViews = n((visits.rows[0] as any)?.c)
+  // O /api/collect grava a visita em visits E um page_view em events: somar os dois contava cada pessoa duas vezes.
+  const visitCount = n((visits.rows[0] as any)?.c)
+  let pageViewEvents = 0
+  let viewContent = 0
   let ics = 0
   for (const r of events.rows as any[]) {
-    if (r.type === 'page_view' || r.type === 'view_content') pageViews += n(r.c)
+    if (r.type === 'page_view') pageViewEvents += n(r.c)
+    if (r.type === 'view_content') viewContent += n(r.c)
     if (r.type === 'initiate_checkout') ics += n(r.c)
   }
+  let pageViews = Math.max(visitCount, pageViewEvents) + viewContent
   if (pageViews === 0 && clicks > 0) {
     pageViews = n(s.link_clicks) > 0 ? n(s.link_clicks) : Math.round(clicks * 0.85)
   }
@@ -396,8 +411,8 @@ const UTM_COLUMNS: Record<string, string> = {
 /** Tabela da aba UTMs: agrupa vendas por um dos parametros e cola o gasto por cima. */
 export async function getByUtm(dashboardId: string, groupBy: string, range: Range, filters: Filters = {}) {
   await initDb()
+  if (!Object.hasOwn(UTM_COLUMNS, groupBy)) throw new Response('Agrupamento invalido', { status: 400 })
   const col = UTM_COLUMNS[groupBy]
-  if (!col) throw new Error('Agrupamento invalido')
 
   const args: any[] = [dashboardId, range.fromUtc, range.toUtc]
   const where = `o.dashboard_id = ? AND o.created_at BETWEEN ? AND ?` + filterSql(filters, args)
@@ -449,6 +464,7 @@ export async function getAdObjects(
 ) {
   await initDb()
   const n = (v: any) => Number(v || 0)
+  if (!['account', 'campaign', 'adset', 'ad'].includes(level)) throw new Response('nivel invalido', { status: 400 })
   const col = { account: 'account_id', campaign: 'campaign_id', adset: 'adset_id', ad: 'ad_id' }[level]
   const parentCol = { account: null, campaign: 'account_id', adset: 'campaign_id', ad: 'adset_id' }[level]
 

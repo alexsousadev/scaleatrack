@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { offerResolver } from '@/lib/offers'
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic'
 
 /** Campanhas que gastaram no periodo e nao pertencem a nenhuma oferta. */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, range, currency } = await readContext(req)
     const [resolver, spend] = await Promise.all([

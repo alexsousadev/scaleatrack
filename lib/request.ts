@@ -4,6 +4,7 @@ import { buildRange, type Filters, type Range } from './metrics'
 
 // Fuso e moeda nao mudam depois de criada a operacao.
 const known = new Map<string, { row: any; at: number }>()
+export const forgetDashboardContext = (id: string) => known.delete(id)
 
 /** Le dashboardId + periodo + filtros da querystring. */
 export async function readContext(req: NextRequest): Promise<{ dashboardId: string; range: Range; filters: Filters; tzOffset: number; currency: string }> {
@@ -43,9 +44,14 @@ export async function readContext(req: NextRequest): Promise<{ dashboardId: stri
   }
 }
 
+/** Mensagem do proprio app (Error/LaunchError) vai para a tela; erro de banco ou de runtime fica so no log. */
 export function errorResponse(e: unknown) {
   if (e instanceof Response) return e
-  return new Response(JSON.stringify({ error: (e as Error)?.message || 'erro' }), {
+  const err = e as Error
+  const internal = !err?.message || /libsql|sqlite/i.test(`${err.name} ${(err as any).code ?? ''} ${err.message}`) ||
+    e instanceof TypeError || e instanceof RangeError || e instanceof SyntaxError || e instanceof ReferenceError
+  console.error('[api]', e)
+  return new Response(JSON.stringify({ error: internal ? 'erro interno' : err.message }), {
     status: 500,
     headers: { 'Content-Type': 'application/json' },
   })

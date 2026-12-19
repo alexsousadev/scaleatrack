@@ -15,8 +15,12 @@ type WebhookPayload = {
   invalidJson: boolean
 }
 
+const MAX_WEBHOOK_BYTES = 256 * 1024
+
 async function readWebhookPayload(req: NextRequest): Promise<WebhookPayload> {
+  if (Number(req.headers.get('content-length') || 0) > MAX_WEBHOOK_BYTES) return { payload: null, validationOnly: false, invalidJson: true }
   const raw = await req.text()
+  if (raw.length > MAX_WEBHOOK_BYTES) return { payload: null, validationOnly: false, invalidJson: true }
   if (!raw.trim()) return { payload: null, validationOnly: true, invalidJson: false }
 
   const contentType = req.headers.get('content-type') || ''

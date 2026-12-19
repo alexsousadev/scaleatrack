@@ -1,3 +1,5 @@
+import { seal, secretSuffix } from '@/lib/secret-box'
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { findOffer, listOffers, nameKey, offerIds, offerOfProduct } from '@/lib/offer-config'
@@ -14,6 +16,7 @@ const strings = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.m
 const isUrl = (v: string) => { try { return /^https?:$/.test(new URL(v).protocol) } catch { return false } }
 
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
@@ -21,7 +24,7 @@ export async function GET(req: NextRequest) {
       listOffers(dashboardId),
       db.execute({
         sql: `SELECT p.offer_id, t.platform_pixel_id, t.test_code,
-                     CASE WHEN t.capi_token <> '' THEN substr(t.capi_token, -4) END AS suffix
+                     t.capi_token AS token_raw
               FROM pixels p JOIN pixel_targets t ON t.pixel_id = p.id WHERE p.dashboard_id = ? AND p.offer_id IS NOT NULL`,
         args: [dashboardId],
       }),
@@ -63,7 +66,7 @@ export async function GET(req: NextRequest) {
           linked: o.products.filter((p) => nameKey(p) !== nameKey(o.name)),
           products: [...new Set([...o.products, ...sold.filter((p) => offerOfProduct(offers, p)?.id === o.id)])],
           // O token nunca sai daqui, so o final dele.
-          pixel: p ? { id: String(p.platform_pixel_id), tokenSuffix: p.suffix ?? null, testCode: p.test_code || '' } : null,
+          pixel: p ? { id: String(p.platform_pixel_id), tokenSuffix: secretSuffix(p.token_raw, 4), testCode: p.test_code || '' } : null,
           adLanding: adLanding(o.name),
           visits: (visits.rows as any[]).filter((x) => offerIds(o).includes(String(x.offer_id))).reduce((sum, x) => sum + Number(x.total), 0),
         }
@@ -78,6 +81,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, name, products, pageUrl } = await req.json()
     const clean = String(name || '').trim().slice(0, 120)
@@ -99,6 +103,7 @@ export async function POST(req: NextRequest) {
 
 /** Atualiza so o que veio: cada etapa salva a propria parte. */
 export async function PATCH(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const b = await req.json()
     await initDb()
@@ -166,13 +171,13 @@ export async function PATCH(req: NextRequest) {
       if (current) {
         await db.execute({
           sql: `UPDATE pixel_targets SET platform_pixel_id = ?, test_code = ?, capi_token = COALESCE(?, capi_token) WHERE id = ?`,
-          args: [metaId, testCode, token || null, current.target],
+          args: [metaId, testCode, token ? seal(token) : null, current.target],
         })
       } else {
         const id = newId()
         await db.batch([
           { sql: `INSERT INTO pixels (id, dashboard_id, offer_id, name, send_initiate_checkout, ic_detection_type, ic_detection_value) VALUES (?,?,?,?,1,'button_url_match','checkout')`, args: [id, b.dashboardId, offer.id, offer.name] },
-          { sql: `INSERT INTO pixel_targets (id, pixel_id, platform_pixel_id, name, capi_token, test_code) VALUES (?,?,?,?,?,?)`, args: [newId(), id, metaId, offer.name, token, testCode] },
+          { sql: `INSERT INTO pixel_targets (id, pixel_id, platform_pixel_id, name, capi_token, test_code) VALUES (?,?,?,?,?,?)`, args: [newId(), id, metaId, offer.name, seal(token), testCode] },
         ], 'write')
       }
     }
@@ -193,6 +198,7 @@ async function removePixel(offerId: string) {
 
 /** Apaga o cadastro e o pixel. Vendas e visitas continuam. */
 export async function DELETE(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const q = req.nextUrl.searchParams
     await initDb()

@@ -124,7 +124,7 @@ export default function TestsPage() {
             <table className="w-full min-w-[1000px] text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted [&>th]:px-3 [&>th]:py-2 [&>th]:font-medium">
-                  <th className="!pl-4 md:!pl-5">Criativo</th><th>Veredito</th>
+                  <th className="sticky left-0 z-10 bg-panel shadow-[1px_0_0_var(--line)] !pl-4 md:!pl-5">Criativo</th><th>Veredito</th>
                   <th className="text-right">Gasto</th><th className="text-right">Vendas</th><th className="text-right">ROAS</th>
                   <th className="text-right">CPV</th><th className="text-right">IC</th><th className="text-right">Custo checkout</th><th className="text-right">Conjuntos c/ venda</th><th className="text-right">CTR</th><th className="text-right">CPC</th>
                 </tr>
@@ -132,7 +132,7 @@ export default function TestsPage() {
               <tbody>
                 {c.creatives.map((x) => (
                   <tr key={x.name} className={`border-t border-line align-top [&>td]:px-3 [&>td]:py-2.5 ${x.active ? '' : '[&>td:not(:first-child)]:opacity-50'}`}>
-                    <td className="!pl-4 md:!pl-5"><div className="flex items-start gap-3"><span className={busy.has(`${c.id}:${x.name}`) ? 'pointer-events-none opacity-50' : ''}><Switch checked={x.active} onChange={(on) => turnCreative(c, x, on)} label={`${x.active ? 'Desligar' : 'Ligar'} criativo ${x.name}`} /></span><div className="min-w-0"><div className="max-w-64 truncate font-medium" title={x.name}>{x.name}</div>{!x.active && <div className="text-xs text-muted">pausado</div>}</div></div></td>
+                    <td className="sticky left-0 z-10 bg-panel shadow-[1px_0_0_var(--line)] !pl-4 md:!pl-5"><div className="flex items-start gap-3"><span className={busy.has(`${c.id}:${x.name}`) ? 'pointer-events-none opacity-50' : ''}><Switch checked={x.active} onChange={(on) => turnCreative(c, x, on)} label={`${x.active ? 'Desligar' : 'Ligar'} criativo ${x.name}`} /></span><div className="min-w-0"><div className="max-w-64 truncate font-medium" title={x.name}>{x.name}</div>{!x.active && <div className="text-xs text-muted">pausado</div>}</div></div></td>
                     <td className="min-w-56">
                       <span className={`inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${VERDICTS[x.verdict].tone}`}>{VERDICTS[x.verdict].label}</span>
                       <div className="mt-1 text-xs text-muted">{x.reason}</div>

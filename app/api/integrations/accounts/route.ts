@@ -1,3 +1,5 @@
+import { seal } from '@/lib/secret-box'
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { liveAccounts } from '@/lib/offers'
@@ -8,6 +10,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
@@ -26,6 +29,7 @@ export async function GET(req: NextRequest) {
 
 /** Conecta um token e importa as contas de anuncio dele. */
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, accessToken, profileName, copyFrom } = await req.json()
     // Operacao nova aproveita a conexao de outra, sem colar o token de novo. Entra tudo desligado.
@@ -67,7 +71,7 @@ export async function POST(req: NextRequest) {
                 access_token = excluded.access_token`,
         args: [
           newId(), dashboardId, profileName ?? null, a.businessId, a.businessName,
-          a.accountId, a.name, a.currency, a.accountStatus, token,
+          a.accountId, a.name, a.currency, a.accountStatus, seal(token),
         ],
       })
     }
@@ -79,6 +83,7 @@ export async function POST(req: NextRequest) {
 
 /** Liga/desliga a conta, define moeda e imposto do gasto ou define o limite de faturamento (threshold). */
 export async function PATCH(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { id, enabled, billingThresholdCents, spendCurrency, taxPercent } = await req.json()
     await initDb()

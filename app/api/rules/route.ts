@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { listOffers, offerIds } from '@/lib/offer-config'
@@ -8,6 +9,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     const [rules, offers] = await Promise.all([listRules(dashboardId), listOffers(dashboardId)])
@@ -24,6 +26,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, ...rule } = await req.json()
     const r = await saveRule(String(dashboardId || ''), rule)
@@ -35,6 +38,7 @@ export async function POST(req: NextRequest) {
 
 /** Liga, desliga e troca entre simular e agir de verdade. */
 export async function PATCH(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, id, enabled, live } = await req.json()
     if (typeof enabled !== 'boolean' && typeof live !== 'boolean') return NextResponse.json({ error: 'Nada para mudar.' }, { status: 400 })
@@ -53,6 +57,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { dashboardId, id } = await req.json()
     await initDb()

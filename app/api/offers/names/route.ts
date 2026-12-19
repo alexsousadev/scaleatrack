@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { listOffers, withMerged } from '@/lib/offer-config'
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic'
 
 /** Nomes de ofertas, produtos e paginas que o olho do cabecalho borra. */
 export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()

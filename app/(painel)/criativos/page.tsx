@@ -199,15 +199,15 @@ export default function CreativesPage() {
           <div className="card overflow-x-auto [container-type:inline-size]">
             <table className="w-full min-w-[1080px] text-sm tabular-nums">
               <thead className="text-xs text-muted"><tr className="border-b border-line">
-                <th className="px-4 py-3 text-left font-normal">Criativo</th>
+                <th className="sticky left-0 z-10 bg-panel px-4 py-3 text-left shadow-[1px_0_0_var(--line)] font-normal">Criativo</th>
                 {columns.map((m) => <th key={m} aria-sort={sort === m ? (low ? 'ascending' : 'descending') : undefined} className="px-3 py-3 text-right font-normal"><button title={METRICS[m]!.hint} onClick={() => setSort(m)} className={`hover:text-fg ${sort === m ? 'font-semibold text-fg' : ''}`}>{METRICS[m]!.label}</button></th>)}
                 <th className="px-3 py-3 text-left font-normal">Tendência</th><th className="px-4 py-3 text-left font-normal">Texto</th>
               </tr></thead>
               <tbody>
                 {shown.map((c, i) => (
                   <Fragment key={c.key}>
-                    <tr onClick={() => toggle(c.key)} className={`cursor-pointer border-b border-line/60 hover:bg-panel-2 ${open === c.key ? 'bg-panel-2' : ''}`}>
-                      <td className="px-4 py-2.5"><button aria-expanded={open === c.key} onClick={(e) => { e.stopPropagation(); toggle(c.key) }} className="flex w-64 items-center gap-3 text-left">
+                    <tr onClick={() => toggle(c.key)} className={`group cursor-pointer border-b border-line/60 hover:bg-panel-2 ${open === c.key ? 'bg-panel-2' : ''}`}>
+                      <td className={`sticky left-0 z-10 px-4 py-2.5 shadow-[1px_0_0_var(--line)] transition-colors duration-150 ease-out group-hover:bg-panel-2 ${open === c.key ? 'bg-panel-2' : 'bg-panel'}`}><button aria-expanded={open === c.key} onClick={(e) => { e.stopPropagation(); toggle(c.key) }} className="flex w-48 items-center md:w-64 gap-3 text-left">
                         <Icon name="chevron" className={`h-4 w-4 text-muted transition-transform ${open === c.key ? 'rotate-180' : ''}`} /><span className="w-5 text-muted">{i + 1}</span>
                         <Thumb media={c.media} small className="h-10 w-10 shrink-0 rounded-md" />
                         <span className="min-w-0"><span className="block truncate font-medium" title={c.name}>{c.name}</span><span className="block truncate text-xs text-muted">{summary(c)}</span></span>

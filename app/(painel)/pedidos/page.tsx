@@ -1,5 +1,6 @@
 'use client'
 
+import { toCsv } from '@/lib/csv'
 import { useEffect, useMemo, useState } from 'react'
 import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
@@ -123,7 +124,7 @@ export default function PedidosPage() {
       r.utm_campaign || '',
       r.status || '',
     ])
-    const csv = [headers, ...body].map((line) => line.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n')
+    const csv = toCsv([headers, ...body])
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')

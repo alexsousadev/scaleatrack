@@ -1,6 +1,8 @@
 import { generateVAPIDKeys, sendNotification } from 'web-push'
 import type { NormalizedOrder } from './adapters'
 import { db, initDb } from './db'
+import { parseBase } from './integration-url'
+import { seal, unseal } from './secret-box'
 import { buildRange, getSummary } from './metrics'
 import { cleanSettings, dueSummaryHour, isQuiet, type NotificationSettings } from './notification-settings'
 
@@ -26,10 +28,10 @@ async function vapidKeys(): Promise<{ publicKey: string; privateKey: string }> {
   const read = async () => (await db.execute(`SELECT value FROM settings WHERE key = 'vapid'`)).rows[0] as any
   let row = await read()
   if (!row) {
-    await db.execute({ sql: `INSERT INTO settings (key, value) VALUES ('vapid', ?) ON CONFLICT (key) DO NOTHING`, args: [JSON.stringify(generateVAPIDKeys())] })
+    await db.execute({ sql: `INSERT INTO settings (key, value) VALUES ('vapid', ?) ON CONFLICT (key) DO NOTHING`, args: [seal(JSON.stringify(generateVAPIDKeys()))] })
     row = await read()
   }
-  return JSON.parse(String(row.value))
+  return JSON.parse(unseal(row.value))
 }
 
 export const pushPublicKey = async () => (await vapidKeys()).publicKey
@@ -44,7 +46,8 @@ export async function sendPush(message: Message, endpoint?: string) {
     : `SELECT endpoint, subscription FROM push_subscriptions`)
   if (!subs.rows.length) return { sent: 0, failed: 0 }
   const keys = await vapidKeys()
-  const subject = /^https:\/\//.test(process.env.APP_URL || '') ? process.env.APP_URL!.trim() : 'mailto:painel@example.com'
+  const app = parseBase(process.env.APP_URL)
+  const subject = app?.protocol === 'https:' ? app.origin : 'mailto:painel@example.com'
   let sent = 0
   let failed = 0
   await Promise.all((subs.rows as any[]).map(async (s) => {

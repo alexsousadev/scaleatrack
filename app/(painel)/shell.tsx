@@ -63,7 +63,7 @@ function Header({ title, hint, comPeriodo, comMeta }: { title: string; hint?: st
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const current = [...NAV, SETTINGS].find((n) => n.href === pathname)
+  const current = [...NAV, SETTINGS].find((n) => n.href === pathname) ?? [...NAV, SETTINGS].find((n) => pathname.startsWith(n.href + '/'))
 
   return (
     <PanelProvider>
@@ -71,6 +71,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r border-line p-3 md:flex">
           <div className="px-2 pb-5 pt-2"><Logo /></div>
           <div className="mb-4"><OperationSwitcher /></div>
+          <div className="-mx-3 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3">
           <nav aria-label="Principal" className="space-y-0.5">
             {NAV.map((n) => (
               <Link key={n.href} href={n.href} aria-current={pathname === n.href ? 'page' : undefined}
@@ -87,6 +88,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <button onClick={logout} className="flex h-10 items-center gap-3 rounded-lg px-3 text-sm text-muted transition-colors hover:bg-panel hover:text-fg">
             <Icon name="logout" className="h-[18px] w-[18px]" /> Sair
           </button>
+          </div>
         </aside>
 
         <main className="min-w-0 flex-1 p-4 pb-24 md:px-8 md:py-6">
@@ -113,7 +115,7 @@ function MobileNav({ pathname }: { pathname: string }) {
   const fixed = NAV.filter((n) => MOBILE.includes(n.href))
   const rest = [...NAV.filter((n) => !MOBILE.includes(n.href)), { ...SETTINGS, icon: 'settings' as IconName }]
   const inRest = rest.some((n) => n.href === pathname)
-  const item = (active: boolean) => `flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] ${active ? 'font-medium text-fg' : 'text-muted'}`
+  const item = (active: boolean) => `flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs ${active ? 'font-medium text-fg' : 'text-muted'}`
   const row = 'flex h-12 w-full items-center gap-3 rounded-lg px-3 text-base'
 
   return (

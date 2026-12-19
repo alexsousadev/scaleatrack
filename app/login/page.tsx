@@ -3,8 +3,13 @@
 import { useState } from 'react'
 import Logo from '../components/logo'
 
+// Resolve com o mesmo parser do navegador: \t, \n e \r somem antes e nao contornam a checagem.
 function safeRedirectPath(value: string) {
-  return value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\') ? value : '/dashboard'
+  try {
+    const u = new URL(value, window.location.origin)
+    if (u.origin === window.location.origin && value.trim().startsWith('/')) return u.pathname + u.search + u.hash
+  } catch { /* cai no padrao */ }
+  return '/dashboard'
 }
 
 export default function LoginPage() {

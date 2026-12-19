@@ -124,10 +124,10 @@ export default function LinkCampaigns({ offer, fixed = false, onChange }: { offe
         {linked.length > 0 && (
           <ul aria-label="Vinculadas a esta oferta" className="flex max-h-28 flex-wrap gap-2 overflow-y-auto">
             {linked.map((l) => (
-              <li key={l.id} className="flex max-w-full items-center gap-1.5 rounded-full bg-panel-2 py-0.5 pl-3 pr-1 text-xs">
+              <li key={l.id} className="flex max-w-full items-center gap-1.5 rounded-full bg-panel-2 py-0 pl-3 pr-1 text-xs md:py-0.5">
                 <span className="text-muted">{l.level === 'account' ? 'conta' : 'campanha'}</span>
                 <span className="min-w-0 truncate font-medium">{l.name}</span>
-                <button type="button" onClick={() => toggle(l.id, l.level, false)} aria-label={`Desvincular ${l.name}`} className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-muted hover:bg-line hover:text-fg"><Icon name="close" className="h-3 w-3" /></button>
+                <button type="button" onClick={() => toggle(l.id, l.level, false)} aria-label={`Desvincular ${l.name}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-full md:h-6 md:w-6 text-muted hover:bg-line hover:text-fg"><Icon name="close" className="h-3 w-3" /></button>
               </li>
             ))}
           </ul>

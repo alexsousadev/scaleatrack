@@ -1,4 +1,7 @@
-import { createHmac } from 'crypto'
+import { createHmac, timingSafeEqual } from 'crypto'
+import { lookup } from 'dns/promises'
+import { isIP } from 'net'
+import { parseBase } from './integration-url'
 import { db, initDb } from './db'
 import { listOffers, offerOfProduct, type Offer } from './offer-config'
 import {
@@ -25,15 +28,39 @@ export async function saveRecovery(input: unknown) {
   return settings
 }
 
+function safeEqual(a: string, b: string) {
+  const x = Buffer.from(a), y = Buffer.from(b)
+  return x.length === y.length && timingSafeEqual(x, y)
+}
+
+/** IP de rede interna, loopback, link-local ou metadata: o servidor nunca deve falar com eles por conta de dado externo. */
+export function privateIp(ip: string) {
+  const v = ip.toLowerCase().replace(/^::ffff:/, '')
+  if (isIP(v) === 4) {
+    const [a, b] = v.split('.').map(Number)
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224
+  }
+  if (isIP(v) === 6) return v === '::' || v === '::1' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v)
+  return true
+}
+
+async function publicHost(host: string) {
+  try {
+    const all = await lookup(host, { all: true })
+    return all.length > 0 && all.every((a) => !privateIp(a.address))
+  } catch { return false }
+}
+
 const secret = () => process.env.RECOVERY_SECRET || process.env.CRON_SECRET || process.env.PANEL_PASSWORD || ''
-const baseUrl = (origin: string) => (process.env.APP_URL || origin).replace(/\/$/, '')
+const baseUrl = (origin: string) => (parseBase(process.env.APP_URL)?.origin || origin).replace(/\/$/, '')
 /* Link inteligente: o botao do e-mail passa pela ScaleTrack, que decide o destino na hora do clique. */
 const linkSig = (orderId: string) => createHmac('sha256', secret()).update(`pagar:${orderId}`).digest('base64url').slice(0, 16)
 export const smartUrl = (origin: string, orderId: string, step: number) => `${baseUrl(origin)}/pagar/${orderId}-${linkSig(orderId)}?p=${step}`
 function openToken(token: string) {
   const t = String(token), cut = t.indexOf('-')
   const id = t.slice(0, cut), sig = t.slice(cut + 1)
-  if (cut < 1 || !sig || !secret() || sig !== linkSig(id)) return null
+  if (cut < 1 || !sig || !secret() || !safeEqual(sig, linkSig(id))) return null
   return id
 }
 
@@ -275,7 +302,7 @@ export async function pixState(code: string, now = new Date()): Promise<PixState
   let state: PixState = 'unknown'
   const loc = pixLocation(code)
   // So endereco de banco com nome (nunca IP ou rede interna): o codigo veio de fora.
-  if (loc && /^[a-z0-9.-]+\.[a-z]{2,}\//i.test(loc) && !/^(localhost|[\d.]+)(\/|:)/i.test(loc)) {
+  if (loc && /^[a-z0-9.-]+\.[a-z]{2,}\//i.test(loc) && !/^(localhost|[\d.]+)(\/|:)/i.test(loc) && await publicHost(loc.split('/')[0])) {
     try {
       const res = await fetch(`https://${loc}`, { signal: AbortSignal.timeout(3500), redirect: 'error', headers: { Accept: 'application/jose, text/plain' } })
       if (res.ok) state = pixStateFromJws((await res.text()).slice(0, 20000), now)

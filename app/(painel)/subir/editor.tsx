@@ -190,9 +190,8 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
       throw new Error('O vídeo está demorando para ser processado. Tente de novo em alguns minutos.')
     } finally {
       // Um envio interrompido no meio trava a edicao: o que ja foi criado nao muda.
-      const fresh = await fetch(`/api/launch?dashboardId=${dashboardId}`).then((r) => r.json()).catch(() => null)
-      const mine = fresh?.launches?.find((l: any) => l.id === launchId)
-      if (mine) { setStatus(mine.status); setResult(mine.result) }
+      const mine = await fetch(`/api/launch?dashboardId=${dashboardId}&id=${encodeURIComponent(launchId)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      if (mine?.id === launchId) { setStatus(mine.status); setResult(mine.result) }
     }
   }
 
@@ -478,7 +477,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                               </button>
                               {a.kind === 'video' && <span className="tag pointer-events-none absolute bottom-1.5 left-1.5 bg-black/70 text-white"><Icon name="play" className="h-3 w-3" /> Vídeo</span>}
                               {a.kind === 'carousel' && <span className="tag pointer-events-none absolute bottom-1.5 left-1.5 bg-black/70 text-white">Carrossel · {a.cards?.length}</span>}
-                              <button type="button" onClick={() => set({ ads: c.ads.filter((x) => x.id !== a.id) })} aria-label={`Remover ${a.name}`} className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-md bg-black/70 text-white hover:text-bad"><Icon name="close" /></button>
+                              <button type="button" onClick={() => set({ ads: c.ads.filter((x) => x.id !== a.id) })} aria-label={`Remover ${a.name}`} className="absolute right-1.5 top-1.5 grid h-10 w-10 place-items-center rounded-md bg-black/70 md:h-8 md:w-8 text-white hover:text-bad"><Icon name="close" /></button>
                             </div>
                             <input aria-label="Nome do anúncio" value={a.name} maxLength={100} onFocus={() => setShown(a.id)} onChange={(e) => editAd(a.id, { name: e.target.value })} className="field w-full rounded-none border-0 bg-transparent" />
                           </li>
@@ -692,7 +691,8 @@ function TreeRow({ depth, icon, thumb, name, meta, action, strong, active, onCli
       {onClick ? <button type="button" onClick={(e) => { e.stopPropagation(); onClick() }} aria-current={active ? 'true' : undefined} className={`min-w-0 flex-1 truncate text-left ${strong ? 'font-medium' : ''}`} title={name}>{name}</button>
                : <span className={`min-w-0 flex-1 truncate ${strong ? 'font-medium' : ''}`} title={name}>{name}</span>}
       {meta && <span className="shrink-0 text-xs tabular-nums text-muted">{meta}</span>}
-      {action}
+      {/* Remover / + Criativo nao podem abrir a etapa da linha. */}
+      {action && <span className="contents" onClick={(e) => e.stopPropagation()}>{action}</span>}
     </div>
   )
 }

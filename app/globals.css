@@ -133,13 +133,36 @@ details[open] > :not(summary) { animation: notice-in var(--dur) var(--ease-out);
 
 @layer components {
   @media (max-width: 767px) {
-    .btn, .field { height: 2.5rem; }
+    .btn, .field, .chip { height: 2.5rem; }
     textarea.field { height: auto; }
     /* Abas cabem sem icone; o nome e o que importa. */
     .segmented > .segment > svg { display: none; }
   }
 }
 
+/* Faixas que rolam de lado: a borda esmaece enquanto ainda ha itens escondidos. */
+@property --fl { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fr { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.tabs { scroll-padding-inline: 24px; }
+@supports (animation-timeline: scroll()) {
+  .tabs, .scroll-fade {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+    animation: edge-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+  @keyframes edge-fade {
+    from { --fl: 0px; --fr: 24px; }
+    10%  { --fl: 24px; }
+    90%  { --fr: 24px; }
+    to   { --fl: 24px; --fr: 0px; }
+  }
+}
+
+/* Menos movimento: nada desliza nem cresce, mas estados continuam visiveis. */
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after { animation: none !important; transition: none !important; }
+  *, ::before, ::after { transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  .step-in, .sheet[open], dialog:not(.sheet)[open], [role='alert'], [role='status']:not(.skeleton):not([aria-label]), details[open] > :not(summary) { animation: fade-in 120ms ease-out !important; }
+  .animate-spin { animation-duration: 2.5s !important; }
+  .skeleton { animation: pulse 3s ease-in-out infinite !important; }
 }

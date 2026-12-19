@@ -11,4 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - run: curl -fsS --max-time 90 --retry 1 https://scaleatrack.vercel.app/api/cron/rules
+      - run: curl -fsS --max-time 90 --retry 1 -H "Authorization: Bearer $CRON_SECRET" "${APP_URL:?defina a variavel APP_URL (dominio da Hostinger) no GitHub}/api/cron/rules"
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL }}

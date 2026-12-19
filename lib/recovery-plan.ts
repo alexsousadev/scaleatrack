@@ -169,6 +169,8 @@ export function paymentInfo(raw: unknown): PaymentInfo {
   const seen = new Set<unknown>()
   const walk = (v: any, key: string, depth: number) => {
     if (depth > 8 || v == null) return
+    // Dados do comprador e rastreamento vem de fora: nunca servem de codigo Pix ou link de pagamento.
+    if (/^(buyer|customer|client|cliente|comprador|tracking|utm.*|origin|address|endereco)$/i.test(key)) return
     if (typeof v === 'string') {
       const k = key.toLowerCase()
       const s = v.trim()
@@ -177,7 +179,7 @@ export function paymentInfo(raw: unknown): PaymentInfo {
         if (!out.pixUrl && /(pix|qr_?code)/.test(k)) out.pixUrl = s
         else if (!out.paymentUrl && /(boleto|billet|bank_?slip|ticket|payment_?(url|link)|checkout_?url|invoice_?url|voucher|print)/.test(k)) out.paymentUrl = s
       }
-      else if (!out.pixCode && /^000201/.test(s) && s.length > 50) out.pixCode = s
+      else if (!out.pixCode && /(pix|qr_?code|emv|copia|brcode|payload)/.test(k) && /^000201/.test(s) && s.length > 50) out.pixCode = s
       else if (!out.barcode && /(barcode|digitable|linha|line|codigo_?barras|reference|referencia)/.test(k) && /^[\d .]{14,}$/.test(s)) out.barcode = s
       return
     }

@@ -1,3 +1,4 @@
+import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { errorResponse } from '@/lib/request'
@@ -7,6 +8,7 @@ export const dynamic = 'force-dynamic'
 
 /** Cadastra este aparelho para receber push. */
 export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { subscription: s } = await req.json()
     if (!/^https:\/\//.test(String(s?.endpoint || '')) || !s?.keys?.p256dh || !s?.keys?.auth) {
@@ -24,6 +26,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
   try {
     const { endpoint } = await req.json()
     await initDb()
