@@ -160,7 +160,7 @@ export function Modal({ title, description, onClose, children, footer, wide }: {
             <h2 className="font-semibold">{title}</h2>
             {description && <p className="mt-1 text-sm text-muted">{description}</p>}
           </div>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="-m-2 rounded-md p-2 text-muted hover:text-fg"><Icon name="close" /></button>
+          <button type="button" onClick={onClose} aria-label="Fechar" className="-m-2 rounded-md p-2 text-muted transition-colors hover:text-fg"><Icon name="close" /></button>
         </div>
         <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-4">{footer}</div>}

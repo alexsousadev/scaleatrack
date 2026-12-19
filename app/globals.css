@@ -18,6 +18,10 @@
   --good:    #47d18c;
   --bad:     #ff7a6e;
   --warn:    #ffb020;
+
+  /* Movimento: uma duracao e uma curva para tudo */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur: 180ms;
 }
 
 @layer base {
@@ -46,40 +50,47 @@
   .card { @apply rounded-xl border border-line bg-panel; }
 
   .btn {
-    @apply inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-line bg-panel-2 px-3 text-sm font-medium text-fg transition-colors;
+    @apply inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-line bg-panel-2 px-3 text-sm font-medium text-fg transition-[color,background-color,border-color,opacity] duration-150 ease-out;
   }
   .btn:hover { border-color: var(--muted); }
   .btn:active { background: var(--line); }
   .btn:disabled { @apply cursor-not-allowed opacity-50; }
   .btn-primary { @apply border-transparent bg-accent text-white; }
-  .btn-primary:hover { border-color: transparent; background: #2b78ee; }
-  .btn-primary:active { background: #195ac0; }
+  .btn-primary:hover { border-color: transparent; background: color-mix(in srgb, var(--accent) 88%, white); }
+  .btn-primary:active { background: color-mix(in srgb, var(--accent) 82%, black); }
   .btn-danger { @apply text-bad; }
   .btn-danger:hover { border-color: var(--bad); }
 
-  .field { @apply h-9 rounded-md border border-line bg-ink px-3 text-sm text-fg transition-colors; }
+  .field { @apply h-9 rounded-md border border-line bg-ink px-3 text-sm text-fg transition-[color,background-color,border-color] duration-150 ease-out; }
   .field:hover { border-color: var(--muted); }
+  .field:focus-visible { border-color: var(--brand); outline-offset: 0; }
   select.field { @apply pr-8; }
 
   /* Segmentos e filtros rapidos */
-  .chip { @apply inline-flex h-8 shrink-0 items-center rounded-md px-3 text-sm text-muted transition-colors; }
+  .chip { @apply inline-flex h-8 shrink-0 items-center rounded-md px-3 text-sm text-muted transition-colors duration-150 ease-out; }
   .chip:hover { @apply bg-panel-2 text-fg; }
   .chip[aria-pressed='true'] { @apply bg-panel-2 font-medium text-fg; }
 
   /* Rola de lado no celular sem mostrar barra; a linha de baixo fica dentro da caixa. */
   .segmented { @apply flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-line bg-panel p-1; scrollbar-width: none; }
-  .segment { @apply flex h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm text-muted transition-colors; }
+  .segment { @apply flex h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm text-muted transition-colors duration-150 ease-out; }
   .segment:hover { @apply text-fg; }
   .segment[aria-selected='true'] { @apply bg-accent font-medium text-white; }
 
   .tabs { @apply flex gap-6 overflow-x-auto; scrollbar-width: none; box-shadow: inset 0 -1px var(--line); }
-  .tab { @apply shrink-0 border-b-2 border-transparent py-3 text-sm text-muted transition-colors; }
+  .tab { @apply shrink-0 border-b-2 border-transparent py-3 text-sm text-muted transition-colors duration-150 ease-out; }
   .tab:hover { @apply text-fg; }
   .tab[aria-selected='true'] { @apply border-brand font-medium text-fg; }
 
   .tag { @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium; }
 
   .skeleton { @apply rounded-md bg-panel-2; animation: pulse 1.6s ease-in-out infinite; }
+
+  /* Setas e icones de recolher giram suave; a linha de uma tabela acompanha o hover */
+  summary { @apply rounded-md transition-colors duration-150 ease-out; }
+  summary:hover { color: var(--text); }
+  tbody tr { @apply transition-colors duration-150 ease-out; }
+  a, button { transition-property: color, background-color, border-color, opacity, box-shadow; transition-duration: 150ms; transition-timing-function: ease-out; }
 
   dialog::backdrop { background: rgb(4 8 15 / 0.6); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 }
@@ -90,6 +101,17 @@
 
 .sheet[open] { animation: sheet-in 260ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes sheet-in { from { transform: translateY(100%); } }
+
+/* Modal: aparece com fade + leve zoom; o fundo so desfoca. */
+dialog:not(.sheet)[open] { animation: pop-in var(--dur) var(--ease-out); }
+dialog[open]::backdrop { animation: fade-in var(--dur) ease-out; }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.97) translateY(4px); } }
+@keyframes fade-in { from { opacity: 0; } }
+
+/* Avisos e conteudo que abre entram suaves. */
+[role='alert'], [role='status']:not(.skeleton):not([aria-label]) { animation: notice-in var(--dur) var(--ease-out); }
+details[open] > :not(summary) { animation: notice-in var(--dur) var(--ease-out); }
+@keyframes notice-in { from { opacity: 0; transform: translateY(-4px); } }
 
 @keyframes pulse { 50% { opacity: 0.5; } }
 
