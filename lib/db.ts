@@ -119,6 +119,7 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS idx_orders_dash_date ON orders (dashboard_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_orders_dash_source_date ON orders (dashboard_id, traffic_source, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_orders_dash_account_date ON orders (dashboard_id, account_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_orders_visitor ON orders (dashboard_id, visitor_id)`,
   `CREATE INDEX IF NOT EXISTS idx_orders_ad ON orders (dashboard_id, ad_id)`,
   `CREATE INDEX IF NOT EXISTS idx_orders_campaign ON orders (dashboard_id, campaign_id)`,
 
@@ -417,6 +418,19 @@ const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_rule_runs_rule ON rule_runs (rule_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_rule_runs_object ON rule_runs (dashboard_id, object_id)`,
+  /* Sugestoes da IA (MCP): nada vai para a Meta ate a pessoa aprovar. kind: pause|activate|budget|draft; status: pending|approved|rejected|failed. */
+  `CREATE TABLE IF NOT EXISTS ai_suggestions (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    kind         TEXT NOT NULL,
+    object_id    TEXT NOT NULL DEFAULT '',
+    payload      TEXT NOT NULL DEFAULT '{}',
+    reason       TEXT NOT NULL DEFAULT '',
+    status       TEXT NOT NULL DEFAULT 'pending',
+    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    decided_at   TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_ai_suggestions_dash ON ai_suggestions (dashboard_id, status, created_at)`,
   /* Tentativas de login erradas por IP, para valer em todos os servidores. */
   `CREATE TABLE IF NOT EXISTS login_attempts (
     key      TEXT PRIMARY KEY,
@@ -465,6 +479,31 @@ const SCHEMA = [
     expires_at   INTEGER NOT NULL,
     PRIMARY KEY (dashboard_id, ad_id)
   )`,
+  /* Paginas fora dos dominios liberados que carregaram o script: possivel clone. Teto de linhas por operacao. */
+  `CREATE TABLE IF NOT EXISTS clone_hits (
+    dashboard_id TEXT NOT NULL,
+    offer_id     TEXT NOT NULL DEFAULT '',
+    pixel_id     TEXT NOT NULL DEFAULT '',
+    domain       TEXT NOT NULL,
+    url          TEXT NOT NULL,
+    hits         INTEGER NOT NULL DEFAULT 1,
+    first_at     TEXT NOT NULL,
+    last_at      TEXT NOT NULL,
+    PRIMARY KEY (dashboard_id, domain, url)
+  )`,
+  /* Comentarios dos anuncios ja moderados. */
+  `CREATE TABLE IF NOT EXISTS ad_comments (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    ad_id        TEXT NOT NULL,
+    text         TEXT NOT NULL DEFAULT '',
+    author       TEXT NOT NULL DEFAULT '',
+    hidden       INTEGER NOT NULL DEFAULT 0,
+    replied      INTEGER NOT NULL DEFAULT 0,
+    reason       TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_ad_comments_dash ON ad_comments (dashboard_id, created_at)`,
   `CREATE TABLE IF NOT EXISTS fx_rates (
     base  TEXT NOT NULL,
     quote TEXT NOT NULL,
@@ -513,6 +552,33 @@ const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_orders_status_date ON orders (status, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_orders_email ON orders (dashboard_id, lower(customer_email))`,
+  /* Link somente-leitura: guarda so o hash (sha256) do token; o token em si aparece uma vez, ao gerar. */
+  `CREATE TABLE IF NOT EXISTS share_links (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    token_hash   TEXT NOT NULL UNIQUE,
+    kind         TEXT NOT NULL,                 -- dre | offer
+    month        TEXT NOT NULL,                 -- AAAA-MM
+    offer_id     TEXT,
+    hide_name    INTEGER NOT NULL DEFAULT 0,
+    expires_at   TEXT NOT NULL,
+    revoked      INTEGER NOT NULL DEFAULT 0,
+    views        INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_share_links_dash ON share_links (dashboard_id, created_at)`,
+  /* Swipe file: referencias guardadas dentro de cada oferta. */
+  `CREATE TABLE IF NOT EXISTS offer_refs (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    offer_id     TEXT NOT NULL,
+    kind         TEXT NOT NULL,                 -- page | ads_library | hook | idea
+    url          TEXT,
+    body         TEXT NOT NULL DEFAULT '',
+    tags         TEXT NOT NULL DEFAULT '[]',
+    created_at   TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_offer_refs ON offer_refs (dashboard_id, offer_id)`,
   `CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint     TEXT PRIMARY KEY,
     subscription TEXT NOT NULL,
@@ -636,6 +702,8 @@ async function migrate() {
       await addColumn('orders', 'integration_name', 'TEXT')
       // O historico continua dizendo qual regra agiu, mesmo depois de excluida.
       await addColumn('rule_runs', 'rule_name', 'TEXT')
+      // Teste A/B dos e-mails de recuperacao: variante sorteada por pedido.
+      await addColumn('recovery_emails', 'variant', `TEXT NOT NULL DEFAULT 'A'`)
 }
 
 /**

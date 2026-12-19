@@ -13,11 +13,11 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}))
     const saved = await getRecovery()
-    const s = cleanRecovery({ ...saved, templates: body.templates ?? saved.templates }, saved)
+    const s = cleanRecovery({ ...saved, templates: body.templates ?? saved.templates, variants: body.variants ?? saved.variants }, saved)
     const lang = body.lang === 'es' ? 'es' : 'pt'
     const step = [1, 2, 3].includes(Number(body.step)) ? (Number(body.step) as 1 | 2 | 3) : 1
     const mail = buildEmail({
-      step, lang, templates: s.templates, name: lang === 'es' ? 'María López' : 'Maria Silva',
+      step, lang, templates: s.templates, variants: s.variants, variant: body.variant === 'B' ? 'B' : 'A', name: lang === 'es' ? 'María López' : 'Maria Silva',
       product: lang === 'es' ? 'Guía Visual de Hidroponía' : 'Guia Visual de Hidroponia', method: 'pix',
       link: 'https://exemplo.com/checkout', discountLabel: '50% OFF', discountHours: s.discountHours,
       optoutUrl: 'https://exemplo.com/sair', sender: s.fromName || 'Seu nome',

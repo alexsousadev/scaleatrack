@@ -7,7 +7,7 @@ import { ACTIONS, changesAmount, cleanRule, FREQUENCIES, groupsOf, isCut, isMone
 import Picker from './picker'
 import type { Campaign, Offer, Rule, Verdict } from './types'
 
-type Draft = { key: number; metric: Metric; op: keyof typeof OPS; text: string; or?: boolean }
+type Draft = { key: number; metric: Metric; op: keyof typeof OPS; text: string; or?: boolean; period?: keyof typeof PERIODS }
 const toText = (cents: number) => (cents ? (cents / 100).toFixed(2).replace('.', ',') : '')
 /** "1.250,50", "1250.50" e "15" sao aceitos. */
 const toNumber = (t: string) => { const v = t.trim(); return v ? Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v) : NaN }
@@ -88,7 +88,7 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
     level: (c?.level ?? 'campaign') as Level, nameFilter: c?.nameFilter ?? '', action: (c?.action ?? 'pause') as Action, percent: String(c?.percent || 20), limit: toText(c?.limitCents ?? 0),
     period: c?.period ?? 'today', when: c?.when ?? 'interval', everyMin: c?.everyMin ?? 60, hour: c?.hour ?? 9, maxPerDay: c?.maxPerDay ?? 1, guard: c?.guard ?? true,
   })
-  const [conditions, setConditions] = useState<Draft[]>(c ? c.conditions.map((x, i) => ({ key: i, or: x.or, metric: x.metric, op: x.op, text: isMoney(x.metric) ? (x.value ? toText(x.value) : '0') : String(x.value).replace('.', ',') }))
+  const [conditions, setConditions] = useState<Draft[]>(c ? c.conditions.map((x, i) => ({ key: i, or: x.or, period: x.period, metric: x.metric, op: x.op, text: isMoney(x.metric) ? (x.value ? toText(x.value) : '0') : String(x.value).replace('.', ',') }))
     : [{ key: 0, metric: 'spend', op: 'gte', text: '' }, { key: 1, metric: 'sales', op: 'eq', text: '0' }])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -96,7 +96,7 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
   const set = (patch: Partial<typeof f>) => { setF((x) => ({ ...x, ...patch })); preview.reset() }
   const edit = (id: number, patch: Partial<Draft>) => { setConditions((l) => l.map((x) => (x.key === id ? { ...x, ...patch } : x))); preview.reset() }
 
-  const draft = { ...f, campaigns: (only ?? []).map((id) => ({ id, name: nameOf.get(id) ?? id })), percent: toNumber(f.percent), limitCents: Math.round((toNumber(f.limit) || 0) * 100), conditions: conditions.map((x) => ({ or: x.or, metric: x.metric, op: x.op, value: isMoney(x.metric) ? toNumber(x.text) * 100 : toNumber(x.text) })) }
+  const draft = { ...f, campaigns: (only ?? []).map((id) => ({ id, name: nameOf.get(id) ?? id })), percent: toNumber(f.percent), limitCents: Math.round((toNumber(f.limit) || 0) * 100), conditions: conditions.map((x) => ({ or: x.or, period: x.period, metric: x.metric, op: x.op, value: isMoney(x.metric) ? toNumber(x.text) * 100 : toNumber(x.text) })) }
   const clean = cleanRule(draft)
   const ready = typeof clean !== 'string' && offerId !== null && only !== null
   const up = f.action.endsWith('_up')
@@ -170,6 +170,10 @@ export default function RuleForm({ rule, offers, onClose, onSaved }: { rule: Par
                         <input aria-label={`Valor de ${METRICS[x.metric]}`} inputMode="decimal" value={x.text} onChange={(e) => edit(x.key, { text: e.target.value })} placeholder={isMoney(x.metric) ? `${currency} 15,00` : x.metric === 'roas' ? '1,5' : x.metric === 'ctr' ? '1,2' : '0'} className="field min-w-0" />
                         <button type="button" aria-label="Remover condição" disabled={conditions.length === 1} onClick={() => { remove(x.key) }} className="grid h-9 w-9 place-items-center rounded-md text-muted hover:text-bad disabled:opacity-30"><Icon name="close" /></button>
                       </div>
+                      <select aria-label="Período desta condição" value={x.period ?? ''} onChange={(e) => edit(x.key, { period: (e.target.value || undefined) as Draft['period'] })} className="field mt-2 w-full sm:w-64">
+                        <option value="">{`Período da regra (${PERIODS[f.period].toLowerCase()})`}</option>
+                        {Object.entries(PERIODS).filter(([v]) => v !== f.period).map(([v, t]) => <option key={v} value={v}>{`Só esta: ${t.toLowerCase()}`}</option>)}
+                      </select>
                     </div>
                   ))}
                 </div>

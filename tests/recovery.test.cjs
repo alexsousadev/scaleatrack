@@ -6,7 +6,7 @@ const ts = require('typescript')
 const source = fs.readFileSync(path.join(__dirname, '../lib/recovery-plan.ts'), 'utf8')
 const mod = { exports: {} }
 new Function('module', 'exports', 'require', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(mod, mod.exports, require)
-const { reminderLink, methodKind, clickTarget, pixLocation, pixStateFromJws, cleanRecovery, dueStep, canSendNow, detectLang, paymentInfo, optoutToken, validOptout, buildEmail } = mod.exports
+const { reminderLink, methodKind, clickTarget, pixLocation, pixStateFromJws, cleanRecovery, dueStep, canSendNow, detectLang, paymentInfo, optoutToken, validOptout, buildEmail, abVariant, hasVariantB } = mod.exports
 
 const delays = [1, 24, 48]
 const created = '2026-12-17T12:00:00.000Z'
@@ -121,4 +121,18 @@ const es = buildEmail({ step: 1, lang: 'es', templates: tpl, name: null, product
 assert.equal(es.subject, 'Hola, Guía')
 assert.ok(es.html.includes('¡Hola!'))
 assert.ok(es.html.includes('Si ya pagaste'))
+
+// Teste A/B: sorteio fixo por pedido, 50/50 e so vale com variante B preenchida
+const ids = Array.from({ length: 400 }, (_, n) => `order-${n}`)
+const bs = ids.filter((id) => abVariant(id) === 'B').length
+assert.ok(bs > 150 && bs < 250)
+assert.equal(abVariant('order-7'), abVariant('order-7'))
+const vs = cleanRecovery({ variants: { pt: { 3: { subject: 'Última chance: {desconto}', discountLabel: '40% OFF' } }, es: { 1: { subject: 'x'.repeat(500) } } } }).variants
+assert.equal(hasVariantB(vs.pt['3']), true)
+assert.equal(hasVariantB(vs.pt['1']), false)
+assert.equal(vs.es['1'].subject.length, 200)
+const abMail = (variant) => buildEmail({ step: 3, lang: 'pt', variants: vs, variant, name: 'Ana', product: 'Guia', method: 'pix', link: 'https://c.com', discountLabel: '50% OFF', optoutUrl: 'https://s/u', sender: 'Eq' })
+assert.ok(abMail('A').subject.includes('50% OFF') && abMail('A').subject.includes('só por pouco tempo'))
+assert.equal(abMail('B').subject, 'Última chance: 40% OFF')
+assert.ok(abMail('B').text.includes('40% OFF'))
 console.log('recovery ok')

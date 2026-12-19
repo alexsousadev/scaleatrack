@@ -1,6 +1,6 @@
 import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { emailReady, getRecovery, methodsSeen, recoveryClicks, recoveryStats, saveRecovery } from '@/lib/recovery'
+import { emailReady, getRecovery, methodsSeen, recoveryByVariant, recoveryClicks, recoveryStats, saveRecovery } from '@/lib/recovery'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'
@@ -16,6 +16,7 @@ export async function GET(req: NextRequest) {
       hasApiKey: !!process.env.RESEND_API_KEY,
       ready: emailReady(settings),
       stats: dashboardId ? await recoveryStats(dashboardId) : null,
+      variants: dashboardId ? await recoveryByVariant(dashboardId) : [],
       clicks: dashboardId ? await recoveryClicks(dashboardId) : {},
       methods: dashboardId ? await methodsSeen(dashboardId) : [],
     })

@@ -126,7 +126,7 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     spendArgs.push(JSON.stringify(filters.campaignIds))
   }
   const spendQuery = db.execute({
-    sql: `SELECT SUM(spend_cents) AS spend, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(link_clicks) AS link_clicks,
+    sql: `SELECT SUM(spend_cents) AS spend, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(link_clicks) AS link_clicks, SUM(reach) AS reach,
                  SUM(landing_page_views) AS landing_views, SUM(initiate_checkouts) AS ic
           FROM ad_insights WHERE ${spendWhere}`,
     args: spendArgs,
@@ -619,6 +619,8 @@ function decorate(sales: any, spendRow: any) {
     arpu: visits > 0 ? Math.round(revenue / visits) : approved > 0 ? Math.round(revenue / approved) : 0,
     costPerIc: ic > 0 && spend > 0 ? Math.round(spend / ic) : null,
     impressions,
+    reach: n(spendRow?.reach),
+    frequency: n(spendRow?.reach) > 0 ? impressions / n(spendRow?.reach) : null,
     clicks,
     totalClicks: traffic.totalClicks,
     visits,

@@ -36,12 +36,13 @@ export type NotificationSettings = {
   alertAds: boolean
   alertTracking: boolean
   alertFatigue: boolean
+  alertClone: boolean
 }
 
 export const DEFAULT_SETTINGS: NotificationSettings = {
   enabled: true, sound: 'cash', volume: 70, detail: 'product', refunds: false, pending: false,
   quietFrom: null, quietTo: null, summaryHours: [], summaryDashboard: 'all',
-  alertPage: true, alertBalance: true, alertAds: true, alertTracking: true, alertFatigue: true,
+  alertPage: true, alertBalance: true, alertAds: true, alertTracking: true, alertFatigue: true, alertClone: true,
 }
 
 const hourOrNull = (v: unknown) => (Number.isInteger(v) && Number(v) >= 0 && Number(v) <= 23 ? Number(v) : null)
@@ -66,6 +67,7 @@ export function cleanSettings(input: any): NotificationSettings {
     alertAds: !!s.alertAds,
     alertTracking: !!s.alertTracking,
     alertFatigue: !!s.alertFatigue,
+    alertClone: !!s.alertClone,
   }
 }
 

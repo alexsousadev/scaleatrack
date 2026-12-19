@@ -19,3 +19,7 @@ jobs:
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           APP_URL: ${{ vars.APP_URL }}
+      - run: curl -fsS --max-time 60 -H "Authorization: Bearer $CRON_SECRET" "${APP_URL:?defina a variavel APP_URL (dominio da Hostinger) no GitHub}/api/cron/comments"
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL }}

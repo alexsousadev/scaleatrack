@@ -150,6 +150,18 @@ async function fatigueAlerts(d: Dash): Promise<Alert[]> {
   }]
 }
 
+async function cloneAlerts(d: Dash): Promise<Alert[]> {
+  const since = new Date(Date.now() - 6 * 3600 * 1000).toISOString()
+  const r = await db.execute({ sql: `SELECT domain, SUM(hits) AS hits FROM clone_hits WHERE dashboard_id = ? AND last_at >= ? GROUP BY domain ORDER BY hits DESC LIMIT 5`, args: [d.id, since] }).catch(() => null)
+  const rows = (r?.rows ?? []) as any[]
+  if (!rows.length) return []
+  const names = rows.slice(0, 3).map((x) => x.domain).join(', ')
+  return [{
+    flag: 'alertClone', key: `clone:${d.id}:${rows.map((x) => x.domain).sort().join(',')}`, hours: LONG_COOLDOWN_HOURS,
+    title: 'Possível clone da sua página', body: `${d.name}: o script está rodando em ${names}${rows.length > 3 ? '...' : ''}, fora dos domínios liberados.`, url: '/rastreamento',
+  }]
+}
+
 export async function runSentinel() {
   await initDb()
   await db.execute(`CREATE TABLE IF NOT EXISTS sentinel_alerts (key TEXT PRIMARY KEY, sent_at INTEGER NOT NULL)`)
@@ -162,7 +174,7 @@ export async function runSentinel() {
     const today = new Date(Date.now() + d.tz * 3600 * 1000).toISOString().slice(0, 10)
     const checks: [keyof NotificationSettings, () => Promise<Alert[]>][] = [
       ['alertPage', () => pageAlerts(d, today)], ['alertBalance', () => balanceAlerts(d, today)], ['alertAds', () => adAlerts(d, today)],
-      ['alertTracking', () => trackingAlerts(d, today)], ['alertFatigue', () => fatigueAlerts(d)],
+      ['alertTracking', () => trackingAlerts(d, today)], ['alertFatigue', () => fatigueAlerts(d)], ['alertClone', () => cloneAlerts(d)],
     ]
     for (const [flag, run] of checks) {
       if (!settings[flag]) continue

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict'); const fs = require('node:fs'); const test = require('node:test'); const ts = require('typescript')
 require.extensions['.ts'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, f)
-const { cleanRule, matches, nextAmount, isDue, periodDays, ruleSentence } = require('../lib/rule-config.ts')
+const { cleanRule, matches, nextAmount, isDue, periodDays, ruleSentence, resumeDue, isCut, periodsOf, cleanCap, capRoom } = require('../lib/rule-config.ts')
 const base = { level: 'campaign', action: 'pause', period: 'today', conditions: [{ metric: 'spend', op: 'gte', value: 1500 }, { metric: 'sales', op: 'eq', value: 0 }], when: 'interval', everyMin: 60, maxPerDay: 1 }
 
 test('Invalid rules are refused and safe defaults are filled', () => {
@@ -77,4 +77,37 @@ test('Checkout, CPC and CTR metrics: zero checkouts is a number, missing ratios 
   assert.equal(c.conditions[0].value, 2)
   assert.equal(c.conditions[1].value, 1.2)
   assert.match(ruleSentence(cut, 'BRL', []), /gasto ≥ R\$\s25,00 e checkouts iniciados = 0/)
+})
+
+test('Per-condition period lets 7 days and today live in one rule', () => {
+  const c = cleanRule({ ...base, period: 'last7', conditions: [{ metric: 'roas', op: 'gte', value: '1,5'.replace(',', '.') }, { metric: 'roas', op: 'lt', value: 0.8, period: 'today' }, { metric: 'spend', op: 'gt', value: 1, period: 'last7' }] })
+  assert.equal(c.conditions[0].period, undefined)
+  assert.equal(c.conditions[1].period, 'today')
+  assert.equal(c.conditions[2].period, undefined)
+  assert.deepEqual(periodsOf(c), ['last7', 'today'])
+  const week = { sales: 5, spend: 9000, cpa: 1800, roas: 1.8 }
+  assert.equal(matches(c.conditions, week, { today: { sales: 0, spend: 900, cpa: null, roas: 0.5 } }), true)
+  assert.equal(matches(c.conditions, week, { today: { sales: 1, spend: 900, cpa: 900, roas: 1.2 } }), false)
+  assert.match(ruleSentence(c, 'BRL', []), /ROAS < 0,8 \(hoje\)/)
+  assert.match(cleanRule({ ...base, conditions: [{ metric: 'roas', op: 'lt', value: 1, period: 'x' }] }), /inválida/)
+})
+
+test('Pause only today is a cut and resumes after local midnight', () => {
+  const c = cleanRule({ ...base, action: 'pause_today' })
+  assert.equal(c.action, 'pause_today')
+  assert.equal(isCut('pause_today'), true)
+  assert.match(ruleSentence(c, 'BRL', []), /pausar só hoje/)
+  const at = '2026-12-16T20:00:00Z' // 17h em Brasilia
+  assert.equal(resumeDue(at, -3, Date.parse('2026-12-17T02:30:00Z')), false) // 23h30 ainda e dia 16
+  assert.equal(resumeDue(at, -3, Date.parse('2026-12-17T03:01:00Z')), true) // 00:01 do dia 17
+})
+
+test('Daily budget cap limits growth by operation and by account', () => {
+  const cap = cleanCap({ total: 100000, accounts: { a1: 30000, bad: -5, 'x y': 9 } })
+  assert.deepEqual(cap.accounts, { a1: 30000 })
+  assert.equal(capRoom(cleanCap({}), 'a1', 999999, 999999, 1), null)
+  assert.equal(capRoom(cap, 'a2', 90000, 0, 1), 10000)
+  assert.equal(capRoom(cap, 'a1', 50000, 28000, 1), 2000)
+  assert.equal(capRoom(cap, 'a2', 120000, 0, 1), 0)
+  assert.equal(capRoom(cap, 'a2', 90000, 0, 5), 2000)
 })

@@ -5,6 +5,7 @@ import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
 import { Empty, Loading, Modal, Switch, usePanel } from '../../components/ui'
 import { actionText, conditionsText, LEVELS, PERIODS, ruleSentence, whenText } from '@/lib/rule-config'
+import BudgetCap from './cap'
 import RuleForm, { Preview, usePreview } from './form'
 import History from './history'
 import type { Offer, Rule } from './types'
@@ -20,6 +21,7 @@ export default function RulesPage() {
   const [error, setError] = useState('')
   const [tab, setTab] = useState<'rules' | 'history'>('rules')
   const [filters, setFilters] = useState({ offer: '', level: '', status: '' })
+  const [capOpen, setCapOpen] = useState(false)
   const [form, setForm] = useState<Partial<Rule> | null>(null)
   const [dialog, setDialog] = useState<{ kind: 'live' | 'delete' | 'history'; rule: Rule } | null>(null)
 
@@ -62,7 +64,8 @@ export default function RulesPage() {
         {filter('offer', 'Oferta', 'w-full min-w-0 sm:w-72', [['', 'Todas as ofertas'], ...data.offers.map((o) => [o.id, o.name] as [string, string])])}
         {filter('level', 'Nível', 'min-w-0 flex-1 sm:flex-none', [['', 'Níveis'], ...Object.entries(LEVELS)])}
         {filter('status', 'Status', 'min-w-0 flex-1 sm:flex-none', [['', 'Status'], ['live', 'Agindo'], ['sim', 'Simulando'], ['off', 'Desligadas']])}
-        <button type="button" onClick={() => setForm({})} className="btn btn-primary w-full sm:ml-auto sm:w-auto"><Icon name="plus" /> Criar regra</button>
+        <button type="button" onClick={() => setCapOpen(true)} className="btn w-full sm:ml-auto sm:w-auto">Teto diário</button>
+        <button type="button" onClick={() => setForm({})} className="btn btn-primary w-full sm:w-auto"><Icon name="plus" /> Criar regra</button>
       </div>
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</p>}
 
@@ -103,6 +106,7 @@ export default function RulesPage() {
 
       </>}
 
+      {capOpen && <BudgetCap onClose={() => setCapOpen(false)} />}
       {form && <RuleForm rule={form} offers={data.offers} onClose={() => setForm(null)} onSaved={() => { setForm(null); load() }} />}
       {dialog?.kind === 'live' && <GoLive rule={dialog.rule} onClose={() => setDialog(null)} onConfirm={async () => { if (await change('PATCH', { id: dialog.rule.id, live: true })) setDialog(null) }} />}
       {dialog?.kind === 'history' && (

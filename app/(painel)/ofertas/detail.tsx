@@ -7,6 +7,9 @@ import Icon from '../../components/icons'
 import { Card, CardGroup, CopyBox, Field, Loading, Modal, Table, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui'
 import LinkCampaigns from '../anuncios/links'
 import AnalyzeOffer from './analyze'
+import Refs from './refs'
+import ShareModal from '../../components/share-modal'
+import AudiencePanel from '../../components/audience-panel'
 import PageLink from '../../components/page-link'
 import { OfferForm, STEPS, doneCount, sendOffer, stepDone, type OfferRow, type OffersData, type StepId } from './shared'
 
@@ -24,6 +27,7 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
   const complete = done === STEPS.length
   const [tab, setTab] = useState(complete ? 'resumo' : 'config')
   const [editing, setEditing] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [error, setError] = useState('')
   const save = async (patch: Record<string, unknown>) => { await sendOffer('PATCH', { dashboardId, id: offer.id, ...patch }); await reload() }
@@ -37,12 +41,13 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
           <PageLink url={offer.pageUrl} fallback={offer.adLanding} />
         </div>
         <AnalyzeOffer offer={offer} />
+        <button onClick={() => setSharing(true)} className="btn"><Icon name="external" /> Compartilhar</button>
         <Link href="/ofertas" className="btn">Trocar oferta</Link>
         <button onClick={() => setEditing(true)} className="btn"><Icon name="edit" /> Editar oferta</button>
       </section>
 
       <div className="segmented" role="tablist" aria-label="Oferta">
-        {[['config', 'Configuração'], ['campanhas', 'Campanhas'], ['meta', 'Dados enviados à Meta'], ['resumo', 'Resumo']].map(([id, label]) => (
+        {[['config', 'Configuração'], ['campanhas', 'Campanhas'], ['meta', 'Dados enviados à Meta'], ['resumo', 'Resumo'], ['refs', 'Referências']].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} disabled={id === 'resumo' && !complete} title={id === 'resumo' && !complete ? 'Conclua as etapas para liberar' : undefined}
                   onClick={() => setTab(id)} className="segment disabled:cursor-not-allowed disabled:opacity-50">{label}</button>
         ))}
@@ -52,8 +57,9 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
         <Configuration offer={offer} data={data} save={save} done={done} onFinish={setTab} />
       ) : tab === 'campanhas' ? (
         <LinkCampaigns offer={offer} fixed />
-      ) : <Results offer={offer} view={tab} />}
+      ) : tab === 'refs' ? <Refs offer={offer} /> : <Results offer={offer} view={tab} />}
 
+      {sharing && <ShareModal kind="offer" offerId={offer.id} month={new Date().toISOString().slice(0, 7)} onClose={() => setSharing(false)} />}
       {editing && <OfferForm offer={offer} onClose={() => setEditing(false)} onSaved={reload} onDelete={() => { setEditing(false); setRemoving(true) }} />}
       {removing && (
         <Modal title="Excluir esta oferta?" onClose={() => setRemoving(false)}>
@@ -322,6 +328,7 @@ function Results({ offer, view }: { offer: OfferRow; view: string }) {
         ]} />
         {(data.pages || []).length === 1 && <p className="text-xs text-muted">Só uma página recebeu visitas. Mande tráfego para outra versão para comparar.</p>}
       </section>
+      <AudiencePanel offer={offer.id} />
       <section className="space-y-3">
         <div><h3 className="font-semibold">Order bumps</h3><p className="text-sm text-muted">Dos {num(data.bumps?.mainOrders)} pedidos principais aprovados, quantos levaram cada bump.</p></div>
         <CardGroup className="grid-cols-3">

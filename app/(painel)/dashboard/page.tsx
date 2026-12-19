@@ -10,6 +10,7 @@ import { cachedJson } from '../../components/cached-json'
 import Icon, { type IconName } from '../../components/icons'
 import LinkLoose from '../../components/link-loose'
 import LinkOffer from '../../components/link-offer'
+import AudiencePanel from '../../components/audience-panel'
 import Balances from './balances'
 import { Delta, GoalPanel, Heatmap, deltaLabel } from './insights'
 import { CardGroup, decimal, Empty, Loading, money, num, pct, ratio, todayLocal, usePanel } from '../../components/ui'
@@ -193,6 +194,7 @@ export default function DashboardPage() {
       </div>
 
       <Heatmap accounts={selectedAccount !== 'all' ? selectedAccount : undefined} currency={currency} />
+      <AudiencePanel />
 
       <div className="grid gap-5 lg:grid-cols-3">
         <Block title="Taxa de aprovação" hint="Por método de pagamento">

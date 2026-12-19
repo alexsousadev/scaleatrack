@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'crypto'
+import { createHash, createHmac, timingSafeEqual } from 'crypto'
 
 /* Regras da recuperacao de vendas, sem banco: o que mandar, quando e com que texto. */
 
@@ -11,6 +11,13 @@ export type OfferRecovery = { mode: RecoveryMode; lang: OfferLang; discountUrl: 
 export type Lang = 'pt' | 'es'
 export type Template = { subject: string; body: string; cta: string }
 export type Templates = Record<Lang, Record<'1' | '2' | '3', Template>>
+/** Variante B opcional de cada passo: assunto e/ou texto do desconto. Vazio = sem teste naquele campo. */
+export type VariantB = { subject: string; discountLabel: string }
+export type Variants = Record<Lang, Record<'1' | '2' | '3', VariantB>>
+export const EMPTY_VARIANTS: Variants = { pt: { 1: { subject: '', discountLabel: '' }, 2: { subject: '', discountLabel: '' }, 3: { subject: '', discountLabel: '' } }, es: { 1: { subject: '', discountLabel: '' }, 2: { subject: '', discountLabel: '' }, 3: { subject: '', discountLabel: '' } } }
+export const hasVariantB = (v: VariantB | undefined) => !!(v && (v.subject || v.discountLabel))
+/** Sorteio 50/50 fixo por pedido: o mesmo pedido cai sempre na mesma variante, em todos os passos. */
+export const abVariant = (orderId: string): 'A' | 'B' => (createHash('sha256').update(String(orderId)).digest()[0] % 2 === 0 ? 'A' : 'B')
 
 /* Textos padrao. Variaveis: {nome} {produto} {desconto} {horas}. */
 export const DEFAULT_TEMPLATES: Templates = {
@@ -45,6 +52,15 @@ function cleanTemplates(input: any): Templates {
   return out
 }
 
+function cleanVariants(input: any): Variants {
+  const out = {} as Variants
+  for (const lang of ['pt', 'es'] as Lang[]) {
+    out[lang] = {} as Variants[Lang]
+    for (const step of ['1', '2', '3'] as const) { const v = input?.[lang]?.[step] ?? {}; out[lang][step] = { subject: text(v.subject, 200), discountLabel: text(v.discountLabel, 40) } }
+  }
+  return out
+}
+
 export type RecoverySettings = {
   enabled: boolean
   /** Momento em que a recuperacao foi ligada pela primeira vez. Pedidos anteriores nunca recebem nada. */
@@ -58,11 +74,12 @@ export type RecoverySettings = {
   discountHours: number
   offers: Record<string, OfferRecovery>
   templates: Templates
+  variants: Variants
 }
 
 export const DEFAULT_RECOVERY: RecoverySettings = {
   enabled: false, startedAt: null, fromName: '', fromEmail: '', replyTo: '',
-  delays: [1, 24, 48], discountHours: 24, offers: {}, templates: DEFAULT_TEMPLATES,
+  delays: [1, 24, 48], discountHours: 24, offers: {}, templates: DEFAULT_TEMPLATES, variants: EMPTY_VARIANTS,
 }
 
 const text = (v: unknown, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -89,7 +106,7 @@ export function cleanRecovery(input: any, previous?: RecoverySettings | null): R
     enabled,
     startedAt: startedAt ?? (enabled ? new Date().toISOString() : null),
     fromName: text(i.fromName, 80), fromEmail: email(i.fromEmail), replyTo: email(i.replyTo),
-    delays, discountHours: Math.round(hours(i.discountHours, 24)), offers, templates: cleanTemplates(i.templates),
+    delays, discountHours: Math.round(hours(i.discountHours, 24)), offers, templates: cleanTemplates(i.templates), variants: cleanVariants(i.variants),
   }
 }
 
@@ -298,6 +315,8 @@ export type EmailInput = {
   optoutUrl: string
   sender: string
   templates?: Templates
+  variants?: Variants
+  variant?: 'A' | 'B'
 }
 
 /* Partes fixas, fora do texto editavel. */
@@ -316,8 +335,9 @@ export function fillTemplate(tpl: string, v: { nome: string; produto: string; de
 export function buildEmail(i: EmailInput): { subject: string; html: string; text: string } {
   const t = FIXED[i.lang]
   const tpl = (i.templates ?? DEFAULT_TEMPLATES)[i.lang][String(i.step) as '1' | '2' | '3']
-  const vars = { nome: (i.name || '').trim().split(/\s+/)[0] || '', produto: i.product, desconto: i.discountLabel || (i.lang === 'es' ? 'Descuento especial' : 'Desconto especial'), horas: String(i.discountHours ?? 24) }
-  const subject = fillTemplate(tpl.subject, vars).replace(/\s+/g, ' ').trim()
+  const b = i.variant === 'B' ? i.variants?.[i.lang]?.[String(i.step) as '1' | '2' | '3'] : undefined
+  const vars = { nome: (i.name || '').trim().split(/\s+/)[0] || '', produto: i.product, desconto: b?.discountLabel || i.discountLabel || (i.lang === 'es' ? 'Descuento especial' : 'Desconto especial'), horas: String(i.discountHours ?? 24) }
+  const subject = fillTemplate(b?.subject || tpl.subject, vars).replace(/\s+/g, ' ').trim()
   const bodyText = fillTemplate(tpl.body, vars).trim()
   const cta = fillTemplate(tpl.cta, vars)
   const paragraphs = bodyText.split(/\n\s*\n/).map((para) => `<p style="margin:0 0 14px">${esc(para).replace(/\n/g, '<br>')}</p>`).join('')

@@ -123,10 +123,10 @@ export async function notifyOrder(dashboardId: string, platform: string, order: 
 }
 
 /** Regra que agiu (ou falhou) na Meta. */
-export async function notifyRule(dashboardId: string, key: string, title: string, body: string) {
+export async function notifyRule(dashboardId: string, key: string, title: string, body: string, url = '/regras') {
   const [settings, op] = await Promise.all([getSettings(), operation(dashboardId)])
   if (!settings.enabled || !op) return
-  const message: Message = { title, body: [body, op.label].filter(Boolean).join(' · '), url: '/regras' }
+  const message: Message = { title, body: [body, op.label].filter(Boolean).join(' · '), url }
   const quiet = isQuiet(settings, op.hour)
   if (await record(dashboardId, key, 'rule', message, quiet) && !quiet) await sendPush({ ...message, tag: key })
 }
