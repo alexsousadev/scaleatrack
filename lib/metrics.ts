@@ -503,7 +503,7 @@ export async function getAdObjects(
   }
   const spendQuery = db.execute({
     sql: `SELECT ${col} AS object_id, SUM(spend_cents) AS spend, SUM(impressions) AS impressions,
-                 SUM(clicks) AS clicks, SUM(link_clicks) AS link_clicks,
+                 SUM(clicks) AS clicks, SUM(link_clicks) AS link_clicks, SUM(reach) AS reach,
                  SUM(landing_page_views) AS visits,
                  SUM(initiate_checkouts) AS ic,
                  SUM(video_3s) AS video_3s, SUM(thruplays) AS thruplays

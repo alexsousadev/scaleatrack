@@ -19,7 +19,7 @@ const FIELDS = ['spend', 'revenue', 'cost', 'sales', 'pending', 'impressions', '
 function measure(rows: any[]) {
   const t = { spend: 0, revenue: 0, cost: 0, sales: 0, pending: 0, impressions: 0, reach: 0, assisted: 0, clicks: 0, ic: 0, video3s: 0, thruplays: 0, videoImpressions: 0 } as Totals
   for (const r of rows) {
-    for (const f of FIELDS) t[f] += r[f]
+    for (const f of FIELDS) t[f] += Number(r[f] || 0)
     // Imagem nao tem os 3 segundos de video e derrubaria o Hook medio.
     if (r.video3s > 0) t.videoImpressions += r.impressions
   }

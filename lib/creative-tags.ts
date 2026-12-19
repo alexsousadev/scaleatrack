@@ -1,9 +1,6 @@
 import { db, initDb } from './db'
-
-export const PRESET_TAGS = ['UGC', 'Dor', 'Prova Social', 'Estático', 'Hook', 'Depoimento', 'Demonstração']
-export const MAX_TAGS = 2
-
-export const cleanTag = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 24)
+export { PRESET_TAGS, MAX_TAGS, cleanTag } from './creative-tags-config'
+import { MAX_TAGS } from './creative-tags-config'
 
 export async function listTags(dashboardId: string) {
   await initDb()

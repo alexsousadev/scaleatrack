@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import CommandPalette from '../components/command-palette'
 import MetaRefresh from '../components/meta-refresh'
 import Logo from '../components/logo'
@@ -12,37 +12,83 @@ import PrivateMode, { PrivateButton } from '../components/private-mode'
 import SaleNotifier from '../components/sale-notifier'
 import { PanelProvider, RangePicker, usePanel } from '../components/ui'
 
-const NAV: { href: string; label: string; hint: string; short?: string; icon: IconName }[] = [
-  { href: '/dashboard', label: 'Dashboard', hint: 'Receita, investimento, lucro e as ofertas que puxam o resultado.', icon: 'dashboard' },
-  { href: '/ao-vivo', label: 'Ao vivo', hint: 'Visitantes, checkouts e vendas dos últimos minutos.', icon: 'clock' },
-  { href: '/anuncios', label: 'Campanhas', short: 'Anúncios', hint: 'Desempenho por conta, campanha, conjunto e anúncio.', icon: 'campaigns' },
+type NavChild = { href: string; tab: string; title: string; hint: string; icon?: IconName }
+type NavItem = { href: string; label: string; hint: string; short?: string; icon: IconName; children?: NavChild[] }
+
+const NAV: NavItem[] = [
+  {
+    href: '/dashboard', label: 'Dashboard', hint: 'Receita, investimento, lucro e as ofertas que puxam o resultado.', icon: 'dashboard',
+    children: [
+      { href: '/dashboard', tab: 'Visão geral', title: 'Dashboard', hint: 'Receita, investimento, lucro e as ofertas que puxam o resultado.' },
+      { href: '/ao-vivo', tab: 'Ao vivo', title: 'Ao vivo', hint: 'Visitantes, checkouts e vendas dos últimos minutos.', icon: 'clock' },
+    ],
+  },
+  {
+    href: '/anuncios', label: 'Campanhas', short: 'Anúncios', hint: 'Desempenho por conta, campanha, conjunto e anúncio.', icon: 'campaigns',
+    children: [
+      { href: '/anuncios', tab: 'Campanhas', title: 'Campanhas', hint: 'Desempenho por conta, campanha, conjunto e anúncio.' },
+      { href: '/regras', tab: 'Regras', title: 'Regras', hint: 'Confere vendas e gasto e age na Meta por você. Toda regra começa simulando.', icon: 'rules' },
+      { href: '/comentarios', tab: 'Comentários', title: 'Comentários', hint: 'Oculta golpe, links e responde perguntas simples nos anúncios.', icon: 'bell' },
+    ],
+  },
   { href: '/subir', label: 'Subir campanha', short: 'Subir', hint: 'Monte a estrutura aqui e envie para a Meta sem os extras automáticos.', icon: 'launch' },
-  { href: '/criativos', label: 'Criativos', hint: 'Quais imagens e vídeos dão lucro em cada oferta.', icon: 'creatives' },
-  { href: '/testes', label: 'Testes', hint: 'Criativos das campanhas que subiram há pouco, com o veredito de cada um.', icon: 'target' },
-  { href: '/comentarios', label: 'Comentários', hint: 'Oculta golpe, links e responde perguntas simples nos anúncios.', icon: 'bell' },
-  { href: '/regras', label: 'Regras', hint: 'Confere vendas e gasto e age na Meta por você. Toda regra começa simulando.', icon: 'rules' },
+  {
+    href: '/criativos', label: 'Criativos', hint: 'Quais imagens e vídeos dão lucro em cada oferta.', icon: 'creatives',
+    children: [
+      { href: '/criativos', tab: 'Criativos', title: 'Criativos', hint: 'Quais imagens e vídeos dão lucro em cada oferta.' },
+      { href: '/testes', tab: 'Testes', title: 'Testes', hint: 'Criativos das campanhas que subiram há pouco, com o veredito de cada um.', icon: 'target' },
+    ],
+  },
   { href: '/ofertas', label: 'Ofertas', hint: 'Pixel, script, checkout e anúncios de cada oferta.', icon: 'offers' },
-  { href: '/pedidos', label: 'Vendas', hint: 'Pedidos recebidos das plataformas de pagamento.', icon: 'sales' },
-  { href: '/custos', label: 'Custos', hint: 'Despesas fixas e variáveis e custo por produto, descontados do lucro.', icon: 'money' },
-  { href: '/fechamento', label: 'Fechamento', hint: 'DRE do mês, divisão entre sócios e link para compartilhar.', icon: 'chart' },
-  { href: '/utms', label: 'UTMs', hint: 'Resultado agrupado pelos parâmetros do anúncio.', icon: 'utms' },
-  { href: '/rastreamento', label: 'Rastreamento', short: 'Rastreio', hint: 'Vendas identificadas, jornada e envios para a Meta.', icon: 'tracking' },
+  {
+    href: '/pedidos', label: 'Vendas', hint: 'Pedidos recebidos das plataformas de pagamento.', icon: 'sales',
+    children: [
+      { href: '/pedidos', tab: 'Pedidos', title: 'Vendas', hint: 'Pedidos recebidos das plataformas de pagamento.' },
+      { href: '/custos', tab: 'Custos', title: 'Custos', hint: 'Despesas fixas e variáveis e custo por produto, descontados do lucro.', icon: 'money' },
+      { href: '/fechamento', tab: 'Fechamento', title: 'Fechamento', hint: 'DRE do mês, divisão entre sócios e link para compartilhar.', icon: 'chart' },
+    ],
+  },
+  {
+    href: '/rastreamento', label: 'Rastreamento', short: 'Rastreio', hint: 'Vendas identificadas, jornada e envios para a Meta.', icon: 'tracking',
+    children: [
+      { href: '/rastreamento', tab: 'Rastreamento', title: 'Rastreamento', hint: 'Vendas identificadas, jornada e envios para a Meta.' },
+      { href: '/utms', tab: 'UTMs', title: 'UTMs', hint: 'Resultado agrupado pelos parâmetros do anúncio.', icon: 'utms' },
+    ],
+  },
   { href: '/integracoes', label: 'Integrações', short: 'Conexões', hint: 'Contas de anúncio, pixel e webhooks.', icon: 'integrations' },
-  { href: '/sugestoes', label: 'Sugestões da IA', short: 'Sugestões', hint: 'Aprove ou rejeite o que a IA conectada sugeriu. Nada muda na Meta sem você.', icon: 'rules' },
-  { href: '/conectar-ia', label: 'Conectar IA', short: 'IA', hint: 'Use o Claude, o ChatGPT ou outra IA para consultar o painel.', icon: 'code' },
+  {
+    href: '/sugestoes', label: 'IA', short: 'IA', hint: 'Aprove ou rejeite o que a IA conectada sugeriu. Nada muda na Meta sem você.', icon: 'code',
+    children: [
+      { href: '/sugestoes', tab: 'Sugestões', title: 'Sugestões da IA', hint: 'Aprove ou rejeite o que a IA conectada sugeriu. Nada muda na Meta sem você.', icon: 'rules' },
+      { href: '/conectar-ia', tab: 'Conectar IA', title: 'Conectar IA', hint: 'Use o Claude, o ChatGPT ou outra IA para consultar o painel.', icon: 'code' },
+    ],
+  },
 ]
 
 const SETTINGS = { href: '/configuracoes', label: 'Configurações', hint: 'Avisos de venda, resumo do dia e operações.' }
+const NO_PERIOD = new Set(['/integracoes', '/conectar-ia', '/testes', '/subir', '/regras', '/sugestoes', '/comentarios', '/ao-vivo', '/fechamento', '/configuracoes'])
+const NO_META = new Set(['/configuracoes', '/comentarios', '/subir', '/conectar-ia'])
 
 /** Atalhos fixos no celular; o resto fica em "Mais". */
 const MOBILE = ['/dashboard', '/anuncios', '/subir', '/pedidos']
+
+const matchesPath = (pathname: string, href: string) => pathname === href || pathname.startsWith(href + '/')
+
+const ALL_PALETTE_LINKS = Array.from(
+  new Map(
+    [
+      ...NAV.flatMap((g) => (g.children ? g.children.map((c) => ({ href: c.href, label: c.title })) : [{ href: g.href, label: g.label }])),
+      { href: SETTINGS.href, label: SETTINGS.label },
+    ].map((item) => [item.href, item]),
+  ).values(),
+)
 
 async function logout() {
   await fetch('/api/auth/logout', { method: 'POST' })
   window.location.href = '/login'
 }
 
-function Header({ title, hint, comPeriodo, comMeta }: { title: string; hint?: string; comPeriodo: boolean; comMeta: boolean }) {
+function Header({ pathname, title, hint, subtabs, comPeriodo, comMeta }: { pathname: string; title: string; hint?: string; subtabs?: NavChild[]; comPeriodo: boolean; comMeta: boolean }) {
   const { dashboardError } = usePanel()
 
   return (
@@ -56,6 +102,19 @@ function Header({ title, hint, comPeriodo, comMeta }: { title: string; hint?: st
         <PrivateButton />
         {comMeta && <MetaRefresh />}
       </div>
+      {subtabs && subtabs.length > 1 && (
+        <nav aria-label="Subtelas" className="scroll-fade flex gap-5 overflow-x-auto border-t border-line px-4 md:px-5 [scrollbar-width:none]">
+          {subtabs.map((s) => {
+            const active = matchesPath(pathname, s.href)
+            return (
+              <Link key={s.href} href={s.href} aria-current={active ? 'page' : undefined}
+                    className={`shrink-0 border-b-2 py-2.5 text-sm transition-colors ${active ? 'border-brand font-medium text-fg' : 'border-transparent text-muted hover:text-fg'}`}>
+                {s.tab}
+              </Link>
+            )
+          })}
+        </nav>
+      )}
       {comPeriodo && (
         <div className="flex flex-wrap items-center gap-2 border-t border-line p-3 md:px-5">
           <RangePicker />
@@ -69,7 +128,26 @@ function Header({ title, hint, comPeriodo, comMeta }: { title: string; hint?: st
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const current = [...NAV, SETTINGS].find((n) => n.href === pathname) ?? [...NAV, SETTINGS].find((n) => pathname.startsWith(n.href + '/'))
+  const activeGroup = NAV.find((g) => matchesPath(pathname, g.href) || g.children?.some((c) => matchesPath(pathname, c.href)))
+  const activeChild = activeGroup?.children?.find((c) => matchesPath(pathname, c.href))
+  const current = activeChild
+    ? { title: activeChild.title, hint: activeChild.hint }
+    : activeGroup
+      ? { title: activeGroup.label, hint: activeGroup.hint }
+      : matchesPath(pathname, SETTINGS.href)
+        ? { title: SETTINGS.label, hint: SETTINGS.hint }
+        : { title: '', hint: undefined }
+
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
+  useEffect(() => {
+    if (activeGroup?.children && activeGroup.children.length > 1) {
+      setOpenGroups((prev) => (prev[activeGroup.href] ? prev : { ...prev, [activeGroup.href]: true }))
+    }
+  }, [activeGroup?.href, activeGroup?.children])
+
+  const toggleGroup = (href: string, isOpen: boolean) => {
+    setOpenGroups((prev) => ({ ...prev, [href]: !isOpen }))
+  }
 
   return (
     <PanelProvider>
@@ -79,16 +157,47 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <div className="mb-4"><OperationSwitcher /></div>
           <div className="-mx-3 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3">
           <nav aria-label="Principal" className="space-y-0.5">
-            {NAV.map((n) => (
-              <Link key={n.href} href={n.href} aria-current={pathname === n.href ? 'page' : undefined}
-                    className={`flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors ${pathname === n.href ? 'bg-accent font-medium text-white' : 'text-muted hover:bg-panel hover:text-fg'}`}>
-                <Icon name={n.icon} className="h-[18px] w-[18px]" />
-                {n.label}
-              </Link>
-            ))}
+            {NAV.map((g) => {
+              const hasSub = Boolean(g.children && g.children.length > 1)
+              const primaryActive = matchesPath(pathname, g.href)
+              const isGroupActive = activeGroup?.href === g.href
+              const secondaryActive = hasSub && isGroupActive && !primaryActive
+              const isOpen = hasSub && (openGroups[g.href] ?? isGroupActive)
+              const secondary = hasSub ? g.children!.slice(1) : []
+              return (
+                <div key={g.href}>
+                  <div className={`flex h-10 items-center rounded-lg transition-colors ${primaryActive ? 'bg-accent font-medium text-white' : secondaryActive ? 'bg-panel-2/80 font-medium text-fg' : 'text-muted hover:bg-panel hover:text-fg'}`}>
+                    <Link href={g.href} aria-current={primaryActive ? 'page' : undefined} className="flex h-full min-w-0 flex-1 items-center gap-3 px-3 text-sm">
+                      <Icon name={g.icon} className="h-[18px] w-[18px]" />
+                      <span className="truncate">{g.label}</span>
+                    </Link>
+                    {hasSub && (
+                      <button type="button" aria-expanded={isOpen} aria-label={`${isOpen ? 'Recolher' : 'Expandir'} subtelas de ${g.label}`} onClick={() => toggleGroup(g.href, isOpen)}
+                              className="grid h-8 w-8 shrink-0 place-items-center rounded-md opacity-75 transition-opacity hover:opacity-100">
+                        <Icon name="chevron" className={`h-4 w-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                      </button>
+                    )}
+                  </div>
+                  {hasSub && isOpen && (
+                    <div className="ml-4 mt-0.5 space-y-0.5 border-l border-line pl-3">
+                      {secondary.map((c) => {
+                        const active = matchesPath(pathname, c.href)
+                        return (
+                          <Link key={c.href} href={c.href} aria-current={active ? 'page' : undefined}
+                                className={`flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors ${active ? 'bg-accent/15 font-medium text-brand' : 'text-muted hover:bg-panel hover:text-fg'}`}>
+                            {c.icon && <Icon name={c.icon} className="h-4 w-4" />}
+                            <span className="truncate">{c.tab}</span>
+                          </Link>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </nav>
-          <Link href={SETTINGS.href} aria-current={pathname === SETTINGS.href ? 'page' : undefined}
-                className={`mt-auto flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors ${pathname === SETTINGS.href ? 'bg-accent font-medium text-white' : 'text-muted hover:bg-panel hover:text-fg'}`}>
+          <Link href={SETTINGS.href} aria-current={matchesPath(pathname, SETTINGS.href) ? 'page' : undefined}
+                className={`mt-auto flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors ${matchesPath(pathname, SETTINGS.href) ? 'bg-accent font-medium text-white' : 'text-muted hover:bg-panel hover:text-fg'}`}>
             <Icon name="settings" className="h-[18px] w-[18px]" /> {SETTINGS.label}
           </Link>
           <button onClick={logout} className="flex h-10 items-center gap-3 rounded-lg px-3 text-sm text-muted transition-colors hover:bg-panel hover:text-fg">
@@ -100,13 +209,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 flex-1 p-4 pb-24 md:px-8 md:py-6">
           <div className="mx-auto max-w-[1600px]">
             <div className="mb-3 md:hidden"><OperationSwitcher /></div>
-            <Header title={current?.label ?? ''} hint={current?.hint} comPeriodo={pathname !== '/integracoes' && pathname !== '/conectar-ia' && pathname !== '/testes' && pathname !== '/subir' && pathname !== '/regras' && pathname !== '/sugestoes' && pathname !== '/comentarios' && pathname !== '/ao-vivo' && pathname !== '/fechamento' && pathname !== SETTINGS.href} comMeta={pathname !== SETTINGS.href && pathname !== '/comentarios' && pathname !== '/subir' && pathname !== '/conectar-ia'} />
+            <Header pathname={pathname} title={current.title} hint={current.hint} subtabs={activeGroup?.children} comPeriodo={!NO_PERIOD.has(pathname)} comMeta={!NO_META.has(pathname)} />
             <div id="panel-notices" />
             {children}
           </div>
         </main>
 
-        <CommandPalette links={[...NAV, SETTINGS].map((n) => ({ href: n.href, label: n.label }))} />
+        <CommandPalette links={ALL_PALETTE_LINKS} />
         <SaleNotifier />
         <PrivateMode />
 
@@ -119,21 +228,25 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 function MobileNav({ pathname }: { pathname: string }) {
   const sheet = useRef<HTMLDialogElement>(null)
   const close = () => sheet.current?.close()
+  const groupMatches = (g: NavItem) => matchesPath(pathname, g.href) || Boolean(g.children?.some((c) => matchesPath(pathname, c.href)))
   const fixed = NAV.filter((n) => MOBILE.includes(n.href))
-  const rest = [...NAV.filter((n) => !MOBILE.includes(n.href)), { ...SETTINGS, icon: 'settings' as IconName }]
-  const inRest = rest.some((n) => n.href === pathname)
+  const rest = NAV.filter((n) => !MOBILE.includes(n.href))
+  const inRest = rest.some(groupMatches) || matchesPath(pathname, SETTINGS.href)
   const item = (active: boolean) => `flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs ${active ? 'font-medium text-fg' : 'text-muted'}`
   const row = 'flex h-12 w-full items-center gap-3 rounded-lg px-3 text-base'
 
   return (
     <>
       <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
-        {fixed.map((n) => (
-          <Link key={n.href} href={n.href} aria-current={pathname === n.href ? 'page' : undefined} className={item(pathname === n.href)}>
-            <Icon name={n.icon} className={`h-5 w-5 ${pathname === n.href ? 'text-brand' : ''}`} />
-            <span className="max-w-full truncate px-0.5">{n.href === '/subir' ? n.short : n.label}</span>
-          </Link>
-        ))}
+        {fixed.map((n) => {
+          const active = groupMatches(n)
+          return (
+            <Link key={n.href} href={n.href} aria-current={active ? 'page' : undefined} className={item(active)}>
+              <Icon name={n.icon} className={`h-5 w-5 ${active ? 'text-brand' : ''}`} />
+              <span className="max-w-full truncate px-0.5">{n.href === '/subir' ? n.short : n.label}</span>
+            </Link>
+          )
+        })}
         <button type="button" aria-haspopup="dialog" onClick={() => sheet.current?.showModal()} className={item(inRest)}>
           <Icon name="list" className={`h-5 w-5 ${inRest ? 'text-brand' : ''}`} />
           <span>Mais</span>
@@ -146,12 +259,35 @@ function MobileNav({ pathname }: { pathname: string }) {
             <h2 className="font-semibold">Mais telas</h2>
             <button type="button" onClick={close} aria-label="Fechar" className="grid h-11 w-11 place-items-center rounded-lg text-muted"><Icon name="close" /></button>
           </div>
-          {rest.map((n) => (
-            <Link key={n.href} href={n.href} onClick={close} aria-current={pathname === n.href ? 'page' : undefined}
-                  className={`${row} ${pathname === n.href ? 'bg-accent font-medium text-white' : 'active:bg-panel-2'}`}>
-              <Icon name={n.icon} className={`h-5 w-5 ${pathname === n.href ? '' : 'text-muted'}`} />{n.label}
-            </Link>
-          ))}
+          {rest.map((g) => {
+            const primaryActive = matchesPath(pathname, g.href)
+            const secondary = g.children && g.children.length > 1 ? g.children.slice(1) : []
+            return (
+              <div key={g.href}>
+                <Link href={g.href} onClick={close} aria-current={primaryActive ? 'page' : undefined}
+                      className={`${row} ${primaryActive ? 'bg-accent font-medium text-white' : 'active:bg-panel-2'}`}>
+                  <Icon name={g.icon} className={`h-5 w-5 ${primaryActive ? '' : 'text-muted'}`} />{g.label}
+                </Link>
+                {secondary.length > 0 && (
+                  <div className="ml-5 mt-0.5 space-y-0.5 border-l border-line pl-3">
+                    {secondary.map((c) => {
+                      const active = matchesPath(pathname, c.href)
+                      return (
+                        <Link key={c.href} href={c.href} onClick={close} aria-current={active ? 'page' : undefined}
+                              className={`flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sm ${active ? 'bg-accent/15 font-medium text-brand' : 'text-muted active:bg-panel-2'}`}>
+                          {c.icon && <Icon name={c.icon} className="h-4 w-4" />}{c.tab}
+                        </Link>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          <Link href={SETTINGS.href} onClick={close} aria-current={matchesPath(pathname, SETTINGS.href) ? 'page' : undefined}
+                className={`${row} ${matchesPath(pathname, SETTINGS.href) ? 'bg-accent font-medium text-white' : 'active:bg-panel-2'}`}>
+            <Icon name="settings" className={`h-5 w-5 ${matchesPath(pathname, SETTINGS.href) ? '' : 'text-muted'}`} />{SETTINGS.label}
+          </Link>
           <button type="button" onClick={logout} className={`${row} text-muted active:bg-panel-2`}><Icon name="logout" className="h-5 w-5" />Sair</button>
         </div>
       </dialog>
