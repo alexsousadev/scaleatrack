@@ -361,6 +361,36 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                     )
                   })}
                 </div>
+                <Group title={c.structure === 'single' ? 'Criativos do conjunto' : c.structure === 'adsets' ? 'Conjuntos (um por criativo)' : 'Campanhas (uma por criativo)'}
+                       hint={c.structure === 'single' ? 'Todos os criativos ficam no mesmo conjunto.' : 'Cada criativo que você adiciona vira um conjunto novo. Público e posicionamentos valem para todos; o texto pode mudar por criativo na etapa Anúncios.'}>
+                  {c.ads.length > 0 && (
+                    <ol className="divide-y divide-line rounded-lg border border-line">
+                      {plan.flatMap((p) => p.adsets).map((s, i) => (
+                        <li key={s.key} className="flex items-center gap-3 p-3">
+                          <span className="w-6 shrink-0 text-center text-sm tabular-nums text-muted">{i + 1}</span>
+                          <div className="flex shrink-0 -space-x-2">
+                            {s.ads.slice(0, 4).map(({ key, ad }) => (
+                              <span key={key} className="grid h-11 w-11 place-items-center overflow-hidden rounded-md border border-line bg-panel-2 text-muted">
+                                {ad.thumb ? <img src={ad.thumb} alt="" className="h-full w-full object-cover" /> : <Icon name={ad.kind === 'video' ? 'play' : 'creatives'} />}
+                              </span>
+                            ))}
+                          </div>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium" title={s.name}>{s.name}</span>
+                            <span className="block text-xs text-muted">{s.ads.map(({ ad }) => `${ad.name}${ad.kind === 'video' ? ' (vídeo)' : ad.kind === 'carousel' ? ` (carrossel, ${ad.cards?.length})` : ''}`).join(', ')}{c.budgetLevel === 'adset' ? ` · ${money(c.budgetCents, currency)}/dia` : ''}</span>
+                          </span>
+                          {s.ads.length === 1 && !locked && <button type="button" onClick={() => set({ ads: c.ads.filter((x) => x.id !== s.ads[0].ad.id) })} aria-label={`Remover ${s.name}`} className="btn px-2"><Icon name="close" /></button>}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {uploads.length > 0 && <p className="text-sm text-muted">Enviando {uploads.filter((u) => !u.error).length} arquivo(s)...</p>}
+                  <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+                    <Drop disabled={!options || locked} onFiles={addFiles} title={c.ads.length ? (c.structure === 'single' ? 'Adicionar mais criativos' : 'Adicionar criativos (um conjunto para cada)') : 'Adicione os criativos'} text="Pode escolher vários de uma vez. JPG, PNG, MP4 ou MOV" />
+                    <Drop disabled={!options || locked} onFiles={addCarousel} title="Novo carrossel" text="2 a 10 arquivos viram um criativo só" />
+                  </div>
+                  {!options && <p className="text-xs text-muted">Escolha a conta de anúncio na etapa Destino para poder subir arquivos.</p>}
+                </Group>
                 <Group title="Orçamento">
                   <Choice label="Onde fica" value={c.budgetLevel} onChange={(budgetLevel) => set({ budgetLevel, ...(budgetLevel === 'adset' && c.structure === 'single' ? { structure: 'adsets' as const } : {}) })} options={[['campaign', 'Na campanha (CBO)'], ['adset', 'No conjunto (ABO)']]} />
                   {c.budgetLevel === 'adset' && <p className="text-xs text-muted">ABO: cada criativo vai para o próprio conjunto, com o orçamento abaixo em cada um.</p>}
