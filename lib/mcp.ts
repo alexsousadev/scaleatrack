@@ -2,12 +2,17 @@
  * Servidor MCP do ScaleTrack (somente leitura), no transporte Streamable HTTP sem sessao:
  * cada POST traz uma mensagem JSON-RPC e recebe a resposta em JSON. Autenticacao: OAuth (lib/mcp-oauth.ts).
  */
+import { creativeTests } from './creative-tests'
+import { getCreatives } from './creatives'
 import { db, newId } from './db'
 import type { McpAuth } from './mcp-oauth'
 import { buildRange, getAdObjects, getSummary, type Range } from './metrics'
 import { listOffers, nameKey, type Offer } from './offer-config'
 import { offerDetail } from './offer-detail'
 import { getOffers, offerScope } from './offers'
+import { conditionsText, ACTIONS, LEVELS, PERIODS, whenText } from './rule-config'
+import { listRules } from './rules'
+import { getTracking } from './tracking'
 
 const PROTOCOL = '2025-06-18'
 type Ctx = McpAuth
@@ -153,6 +158,83 @@ const TOOLS: Tool[] = [
           id: r.id, nome: r.name, status: r.status, gasto: money(r.spend), vendas: r.approvedOrders, receita: money(r.revenue), lucro: money(r.profit),
           roas: ratio(r.roas), cpa: money(r.cpa), ctr: r.ctr ?? null, cpm: money(r.cpm), impressoes: r.impressions ?? null, cliques: r.clicks ?? null,
         })),
+      }
+    },
+  },
+  {
+    name: 'criativos',
+    description: 'Desempenho por anúncio (criativo) no período: gasto, vendas, receita, lucro, ROAS, CTR, hook (3s de vídeo / impressões), retenção (thruplays / 3s) e checkouts, opcionalmente só de uma oferta. Ordenado por lucro.',
+    inputSchema: { type: 'object', properties: { limite: { type: 'number', description: 'Máximo de anúncios (padrão 30, máx. 100).' }, ...OFFER_PROP, ...PERIOD_PROPS } },
+    async run(ctx, a) {
+      const { range, from, to } = period(ctx, a)
+      const offer = a.oferta ? await findOffer(ctx, a.oferta) : null
+      const r = await getCreatives(ctx.dashboardId, range, ctx.tzOffset, {}, offer?.name ?? null)
+      const limit = Math.min(Math.max(Number(a.limite) || 30, 1), 100)
+      const rows = r.ads.map((x: any) => ({ x, profit: x.revenue - x.cost - x.spend })).sort((p, q) => q.profit - p.profit)
+      return {
+        periodo: { de: from, ate: to }, moeda: ctx.currency, oferta: offer?.name ?? 'todas', total_linhas: rows.length,
+        anuncios: rows.slice(0, limit).map(({ x, profit }) => ({
+          id: x.id, nome: x.name, status: x.status, campanha: x.campaign, conjunto: x.adset, gasto: money(x.spend), vendas: x.sales, receita: money(x.revenue), lucro: money(profit),
+          roas: x.spend > 0 ? ratio(x.revenue / x.spend) : null, ctr: x.impressions ? ratio((x.clicks / x.impressions) * 100) : null,
+          hook_pct: x.impressions && x.video3s ? ratio((x.video3s / x.impressions) * 100) : null, retencao_pct: x.video3s && x.thruplays ? ratio((x.thruplays / x.video3s) * 100) : null,
+          impressoes: x.impressions, cliques: x.clicks, checkouts: x.ic, tipo: x.media?.kind ?? null,
+        })),
+      }
+    },
+  },
+  {
+    name: 'testes',
+    description: 'Criativos em teste (método 1-3-1) das campanhas que subiram nos últimos dias, com métricas desde a subida e veredito: maturando, pausar, observar, promissor ou escalar, com o motivo e os critérios em uso.',
+    inputSchema: { type: 'object', properties: { dias: { type: 'number', description: 'Campanhas que subiram nos últimos N dias (padrão 7, de 2 a 30).' } } },
+    async run(ctx, a) {
+      const days = Math.min(Math.max(Number(a.dias) || 7, 2), 30)
+      const t = await creativeTests(ctx.dashboardId, ctx.tzOffset, days)
+      return {
+        hoje: t.today, moeda: ctx.currency, subiram_nos_ultimos_dias: days, criterios: t.criteria, total_campanhas: t.campaigns.length,
+        campanhas: t.campaigns.slice(0, 20).map((c) => ({
+          id: c.id, nome: c.name, status: c.status, oferta: c.offer, subiu_em: c.start, dias_no_ar: c.days, ticket: money(c.ticket),
+          criativos: c.creatives.slice(0, 15).map((x) => ({
+            nome: x.name, ativo: x.active, veredito: x.verdict, motivo: x.reason, gasto: money(x.spend), vendas: x.sales, roas: ratio(x.roas), conjuntos_com_venda: `${x.adsetsWithSale} de ${x.adsets}`,
+            cpv: money(x.cpv), checkouts: x.checkouts, custo_checkout: money(x.costPerCheckout), ctr_pct: x.ctr == null ? null : ratio(x.ctr * 100),
+          })),
+        })),
+      }
+    },
+  },
+  {
+    name: 'rastreamento',
+    description: 'Saúde do rastreamento no período: cobertura de UTMs/anúncio nas vendas por origem, visitas com fbp/fbc, anúncios ativos sem parâmetros, eventos enviados à Meta (CAPI), erros de envio e alertas.',
+    inputSchema: { type: 'object', properties: PERIOD_PROPS },
+    async run(ctx, a) {
+      const { range, from, to } = period(ctx, a)
+      const t = await getTracking(ctx.dashboardId, range)
+      return {
+        periodo: { de: from, ate: to }, alertas: t.issues.map((i) => ({ nivel: i.level, texto: i.text })),
+        cobertura_vendas: t.coverage.map((c) => ({ origem: c.source, vendas: c.total, com_campanha: c.campaign, com_anuncio: c.ad, com_visitante: c.visitor })),
+        visitas: { total: t.visits.total, visitantes: t.visits.visitors, com_fbp: t.visits.withFbp, com_fbclid: t.visits.clicks, com_fbc: t.visits.withFbc },
+        anuncios_ativos: { total: t.adsTotal, verificados: t.adsChecked, sem_parametro: t.adIssues.length, lista: t.adIssues.slice(0, 30).map((x) => ({ id: x.id, nome: x.name, problema: x.problem })) },
+        eventos_capi: (t.queue as any[]).map((e) => ({ evento: e.event_name, enviados: Number(e.sent), na_fila: Number(e.pending), falharam: Number(e.failed) })),
+        erros_capi: (t.errors as any[]).map((e) => ({ erro: String(e.error).slice(0, 300), vezes: Number(e.total) })),
+      }
+    },
+  },
+  {
+    name: 'regras',
+    description: 'Regras automáticas da operação (condições, ação, frequência, se está ligada e se age de verdade ou só simula) e o histórico recente de execuções (rule_runs).',
+    inputSchema: { type: 'object', properties: { limite: { type: 'number', description: 'Máximo de execuções recentes (padrão 30, máx. 100).' } } },
+    async run(ctx, a) {
+      const rules = await listRules(ctx.dashboardId)
+      const runs = await db.execute({
+        sql: `SELECT rule_name, object_name, action, result, detail, created_at FROM rule_runs WHERE dashboard_id = ? ORDER BY created_at DESC LIMIT ?`,
+        args: [ctx.dashboardId, Math.min(Math.max(Number(a.limite) || 30, 1), 100)],
+      })
+      return {
+        moeda: ctx.currency,
+        regras: rules.slice(0, 50).map((r) => ({
+          id: r.id, nome: r.name, ligada: r.enabled, modo: r.live ? 'age de verdade' : 'simulação', nivel: LEVELS[r.config.level], acao: ACTIONS[r.config.action],
+          condicoes: conditionsText(r.config, ctx.currency), periodo: PERIODS[r.config.period], quando: whenText(r.config), ultima_conferencia: r.lastRunAt, ultimo_resultado: r.lastResult,
+        })),
+        execucoes_recentes: (runs.rows as any[]).map((r) => ({ regra: r.rule_name, item: r.object_name, acao: r.action, resultado: r.result, detalhe: String(r.detail ?? '').slice(0, 300), quando: r.created_at })),
       }
     },
   },

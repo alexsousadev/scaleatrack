@@ -30,11 +30,18 @@ export type NotificationSettings = {
   summaryHours: number[]
   /** 'all' = um resumo para cada operacao. */
   summaryDashboard: string
+  /** Alertas da Sentinela de Operacao, um por tipo. */
+  alertPage: boolean
+  alertBalance: boolean
+  alertAds: boolean
+  alertTracking: boolean
+  alertFatigue: boolean
 }
 
 export const DEFAULT_SETTINGS: NotificationSettings = {
   enabled: true, sound: 'cash', volume: 70, detail: 'product', refunds: false, pending: false,
   quietFrom: null, quietTo: null, summaryHours: [], summaryDashboard: 'all',
+  alertPage: true, alertBalance: true, alertAds: true, alertTracking: true, alertFatigue: true,
 }
 
 const hourOrNull = (v: unknown) => (Number.isInteger(v) && Number(v) >= 0 && Number(v) <= 23 ? Number(v) : null)
@@ -54,6 +61,11 @@ export function cleanSettings(input: any): NotificationSettings {
     quietTo: hourOrNull(s.quietTo),
     summaryHours: SUMMARY_HOURS.map((h) => h.hour as number).filter((h) => Array.isArray(s.summaryHours) && s.summaryHours.includes(h)),
     summaryDashboard: String(s.summaryDashboard || 'all'),
+    alertPage: !!s.alertPage,
+    alertBalance: !!s.alertBalance,
+    alertAds: !!s.alertAds,
+    alertTracking: !!s.alertTracking,
+    alertFatigue: !!s.alertFatigue,
   }
 }
 

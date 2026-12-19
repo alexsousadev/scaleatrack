@@ -1,5 +1,6 @@
 import { adClickMetrics } from './ad-click-metrics'
 import { db, initDb } from './db'
+import { expensesTotal } from './expenses'
 
 export type Range = {
   /** ISO UTC, ja convertido a partir da data local do dashboard. */
@@ -131,10 +132,7 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     args: spendArgs,
   })
 
-  const expensesQuery = db.execute({
-    sql: `SELECT SUM(amount_cents) AS total FROM expenses WHERE dashboard_id = ? AND (date IS NULL OR date BETWEEN ? AND ?)`,
-    args: [dashboardId, range.fromLocal, range.toLocal],
-  })
+  const expensesQuery = expensesTotal(dashboardId, range.fromLocal, range.toLocal)
 
   // Series por hora e por dia, ja no fuso do dashboard.
   const byDayQuery = db.execute({
@@ -277,7 +275,7 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
   const cost = n(t.cost)
   const tax = n(t.tax)
   // Despesa geral da operacao nao pertence a uma oferta so.
-  const otherExpenses = filters.campaignIds ? 0 : n((expenses.rows[0] as any)?.total)
+  const otherExpenses = filters.campaignIds ? 0 : n(expenses)
   const profit = netRevenue - spend - cost - tax - otherExpenses
 
   const approved = n(t.approved)

@@ -3,11 +3,10 @@
  * e um veredito simples (metodo 1-3-1: mesmo criativo em 3 conjuntos, 2 dias de maturacao).
  */
 import { db, initDb } from './db'
+import { criteriaFor, getCriteria, type Criteria } from './creative-test-criteria'
 import { buildRange } from './metrics'
 import { getOffers, offerResolver } from './offers'
 
-export const MATURE_DAYS = 2
-export const RULES = { pauseBelow: 1.3, scaleAbove: 2, cpvShare: 0.05, checkoutShare: 0.25 }
 
 export type Verdict = 'maturando' | 'pausar' | 'observar' | 'promissor' | 'escalar'
 
@@ -17,6 +16,7 @@ const between = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z
 
 export async function creativeTests(dashboardId: string, tz: number, windowDays: number) {
   await initDb()
+  const settings = await getCriteria(dashboardId)
   const today = localDate(Date.now(), tz)
   const oldest = localDate(Date.now() - windowDays * DAY, tz)
 
@@ -32,7 +32,7 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
   const recent = campaigns
     .map((c) => ({ ...c, start: c.created_time ? localDate(Date.parse(String(c.created_time).replace(/([+-]\d{2})(\d{2})$/, '$1:$2')), tz) : c.first_spend }))
     .filter((c) => c.start && c.start >= oldest && c.start <= today)
-  if (!recent.length) return { today, campaigns: [] }
+  if (!recent.length) return { today, criteria: settings.base, campaigns: [] }
 
   const ids = JSON.stringify(recent.map((c) => String(c.id)))
   const since = recent.reduce((m, c) => (c.start < m ? c.start : m), today)
@@ -63,10 +63,12 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
 
   return {
     today,
+    criteria: settings.base,
     campaigns: recent.sort((a, b) => (a.start < b.start ? 1 : -1)).map((c) => {
       const start = c.start as string
       const days = between(start, today)
       const offer = resolver.ofCampaign(String(c.id)) ?? null
+      const rules = criteriaFor(settings, offer)
       const ticket = (offer && ticketOf.get(offer)) || fallbackTicket
 
       // Criativo = anuncios com o mesmo nome dentro da campanha (um em cada conjunto, no 1-3-1).
@@ -97,7 +99,7 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
         const cpc = g.checkouts > 0 ? g.spend / g.checkouts : null
         const cpvShare = cpv != null && ticket ? cpv / ticket : null
         const checkoutShare = cpc != null && ticket ? cpc / ticket : null
-        const { verdict, reason } = judge({ days, sales: g.sales, roas, adsetsWithSale: g.adsetsWithSale.size, cpvShare, checkoutShare, spend: g.spend })
+        const { verdict, reason } = judge({ days, sales: g.sales, roas, adsetsWithSale: g.adsetsWithSale.size, cpvShare, checkoutShare, spend: g.spend }, rules)
         return {
           name: g.name, active: g.active, adIds: g.ads.map((a) => String(a.id)), adsets: g.adsets.size, adsetsWithSale: g.adsetsWithSale.size,
           spend: g.spend, revenue: g.revenue, sales: g.sales, roas, impressions: g.impressions,
@@ -106,26 +108,26 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
         }
       }).sort((a, b) => (b.roas ?? -1) - (a.roas ?? -1) || b.spend - a.spend)
 
-      return { id: String(c.id), name: c.name, status: c.status, offer, start, days, ticket, creatives }
+      return { id: String(c.id), name: c.name, status: c.status, offer, start, days, ticket, criteria: rules, creatives }
     }).filter((c) => c.creatives.length),
   }
 }
 
-function judge(m: { days: number; sales: number; roas: number | null; adsetsWithSale: number; cpvShare: number | null; checkoutShare: number | null; spend: number }): { verdict: Verdict; reason: string } {
+function judge(m: { days: number; sales: number; roas: number | null; adsetsWithSale: number; cpvShare: number | null; checkoutShare: number | null; spend: number }, RULES: Criteria): { verdict: Verdict; reason: string } {
   const pctText = (v: number) => `${(v * 100).toFixed(1).replace('.', ',')}%`
   const r2 = (v: number) => v.toFixed(2).replace('.', ',')
-  if (m.days < MATURE_DAYS) {
-    const left = MATURE_DAYS - m.days
+  if (m.days < RULES.matureDays) {
+    const left = RULES.matureDays - m.days
     return { verdict: 'maturando', reason: `Não mexa ainda: decide em ${left} dia${left > 1 ? 's' : ''}.` }
   }
   if (m.sales === 0) return { verdict: 'pausar', reason: m.spend > 0 ? `Nenhuma venda em ${m.days} dias.` : 'Não gastou nem vendeu.' }
   const roas = m.roas ?? 0
-  if (roas < RULES.pauseBelow) return { verdict: 'pausar', reason: `ROAS ${r2(roas)}, abaixo de 1,3.` }
+  if (roas < RULES.pauseBelow) return { verdict: 'pausar', reason: `ROAS ${r2(roas)}, abaixo de ${r2(RULES.pauseBelow)}.` }
   if (roas < RULES.scaleAbove) return { verdict: 'observar', reason: `ROAS ${r2(roas)}: deixe mais 1 dia e confira de novo.` }
   const misses = [
     m.adsetsWithSale < 2 && `vendeu em só ${m.adsetsWithSale} conjunto`,
-    m.cpvShare != null && m.cpvShare > RULES.cpvShare && `CPV ${pctText(m.cpvShare)} do ticket (meta ≤ 5%)`,
-    m.checkoutShare != null && m.checkoutShare > RULES.checkoutShare && `checkout ${pctText(m.checkoutShare)} do ticket (meta ≤ 25%)`,
+    m.cpvShare != null && m.cpvShare > RULES.cpvShare && `CPV ${pctText(m.cpvShare)} do ticket (meta ≤ ${pctText(RULES.cpvShare)})`,
+    m.checkoutShare != null && m.checkoutShare > RULES.checkoutShare && `checkout ${pctText(m.checkoutShare)} do ticket (meta ≤ ${pctText(RULES.checkoutShare)})`,
   ].filter(Boolean)
   if (misses.length) return { verdict: 'promissor', reason: `ROAS ${r2(roas)}, mas ${misses.join('; ')}.` }
   return { verdict: 'escalar', reason: `ROAS ${r2(roas)}, vendeu em ${m.adsetsWithSale} conjuntos, CPV e checkout dentro da meta.` }

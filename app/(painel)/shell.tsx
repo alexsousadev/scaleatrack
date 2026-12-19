@@ -20,6 +20,7 @@ const NAV: { href: string; label: string; hint: string; short?: string; icon: Ic
   { href: '/regras', label: 'Regras', hint: 'Confere vendas e gasto e age na Meta por você. Toda regra começa simulando.', icon: 'rules' },
   { href: '/ofertas', label: 'Ofertas', hint: 'Pixel, script, checkout e anúncios de cada oferta.', icon: 'offers' },
   { href: '/pedidos', label: 'Vendas', hint: 'Pedidos recebidos das plataformas de pagamento.', icon: 'sales' },
+  { href: '/custos', label: 'Custos', hint: 'Despesas fixas e variáveis e custo por produto, descontados do lucro.', icon: 'money' },
   { href: '/utms', label: 'UTMs', hint: 'Resultado agrupado pelos parâmetros do anúncio.', icon: 'utms' },
   { href: '/rastreamento', label: 'Rastreamento', short: 'Rastreio', hint: 'Vendas identificadas, jornada e envios para a Meta.', icon: 'tracking' },
   { href: '/integracoes', label: 'Integrações', short: 'Conexões', hint: 'Contas de anúncio, pixel e webhooks.', icon: 'integrations' },

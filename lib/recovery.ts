@@ -45,7 +45,7 @@ export function privateIp(ip: string) {
   return true
 }
 
-async function publicHost(host: string) {
+export async function publicHost(host: string) {
   try {
     const all = await lookup(host, { all: true })
     return all.length > 0 && all.every((a) => !privateIp(a.address))
@@ -384,4 +384,38 @@ export async function recoveryClicks(dashboardId: string, days = 30) {
     args: [dashboardId, new Date(Date.now() - days * 86400e3).toISOString()],
   })
   return Object.fromEntries((r.rows as any[]).map((x) => [Number(x.step), Number(x.n)]))
+}
+
+/** Telefone so com digitos e DDI. Sem DDI, so o Brasil (10 ou 11 digitos) ganha 55; o resto precisa vir completo. */
+export function whatsappNumber(phone: string | null | undefined, country: string | null | undefined): string | null {
+  const raw = String(phone || '').trim()
+  let d = raw.replace(/\D/g, '').replace(/^00/, '')
+  if (!d) return null
+  if (!raw.startsWith('+') && String(country || '').toUpperCase() === 'BR' && !(d.startsWith('55') && d.length >= 12)) d = `55${d.replace(/^0+/, '')}`
+  return d.length >= 11 && d.length <= 15 ? d : null
+}
+
+const WHATSAPP_TEXT = {
+  pt: (nome: string, produto: string, link: string) => `Olá${nome ? `, ${nome}` : ''}! Vi que você começou a compra de ${produto}, mas o pagamento ainda não foi confirmado. Se precisar de ajuda, é só me chamar. Para concluir é rapidinho: ${link}`,
+  es: (nome: string, produto: string, link: string) => `¡Hola${nome ? `, ${nome}` : ''}! Vi que empezaste la compra de ${produto}, pero el pago aún no se confirmó. Si necesitas ayuda, escríbeme. Para completarla es muy rápido: ${link}`,
+} as const
+
+/** Link do WhatsApp com a mensagem pronta e o link inteligente de pagamento. Envio manual: nada e registrado. */
+export async function whatsappPlan(dashboardId: string, orderId: string, origin: string) {
+  await initDb()
+  const r = await db.execute({
+    sql: `SELECT ${ORDER_FIELDS}, o.status, o.customer_phone AS phone FROM orders o WHERE o.id = ? AND o.dashboard_id = ?`,
+    args: [orderId, dashboardId],
+  })
+  const o = r.rows[0] as any
+  if (!o) return { error: 'Pedido não encontrado.' }
+  if (o.status !== 'waiting_payment') return { error: 'Só pedidos pendentes podem ser recuperados.' }
+  const number = whatsappNumber(o.phone, o.customer_country)
+  if (!number) return { error: 'Telefone ausente ou sem DDI.' }
+  const s = await getRecovery()
+  const offer = offerOfProduct(await listOffers(o.dashboard_id), o.product)
+  const { lang } = detectLang({ country: o.customer_country, currency: o.currency, raw: o.raw }, offer ? s.offers[offer.id]?.lang : undefined)
+  const first = String(o.customer_name || '').trim().split(/\s+/)[0] || ''
+  const text = WHATSAPP_TEXT[lang](first, String(o.product || (lang === 'es' ? 'tu pedido' : 'seu pedido')), smartUrl(origin, orderId, 1))
+  return { url: `https://wa.me/${number}?text=${encodeURIComponent(text)}`, lang }
 }

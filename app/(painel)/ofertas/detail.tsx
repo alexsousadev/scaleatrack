@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import Icon from '../../components/icons'
-import { Card, CardGroup, CopyBox, Field, Loading, Modal, Table, money, num, ratio, usePanel, useQuery } from '../../components/ui'
+import { Card, CardGroup, CopyBox, Field, Loading, Modal, Table, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui'
 import LinkCampaigns from '../anuncios/links'
 import AnalyzeOffer from './analyze'
 import PageLink from '../../components/page-link'
@@ -311,6 +311,32 @@ function Results({ offer, view }: { offer: OfferRow; view: string }) {
       <CardGroup className="grid-cols-3">
         <Card label="Visitantes" value={num(data.visitors)} /><Card label="Checkouts" value={num(data.checkouts)} /><Card label="Vendas" value={num(r.sales)} />
       </CardGroup>
+      <section className="space-y-3">
+        <div><h3 className="font-semibold">Teste de páginas de vendas</h3><p className="text-sm text-muted">Visitantes únicos por página (sem os parâmetros de rastreio na URL), ligados às compras pelo visitante.</p></div>
+        <Table rows={data.pages || []} empty="Nenhuma visita com página de destino no período." columns={[
+          { key: 'page', label: 'Página', render: (p: any) => <span className="block max-w-xs truncate sm:max-w-md" title={p.page}>{p.page}</span> },
+          { key: 'visitors', label: 'Visitantes', align: 'right', render: (p: any) => num(p.visitors) },
+          { key: 'icRate', label: 'Visita → checkout', align: 'right', render: (p: any) => pct(p.icRate) },
+          { key: 'conversion', label: 'Conversão', align: 'right', render: (p: any) => `${pct(p.conversion)} (${num(p.buyers)})` },
+          { key: 'rpv', label: 'Receita/visitante', align: 'right', render: (p: any) => money(p.rpv, data.currency) },
+        ]} />
+        {(data.pages || []).length === 1 && <p className="text-xs text-muted">Só uma página recebeu visitas. Mande tráfego para outra versão para comparar.</p>}
+      </section>
+      <section className="space-y-3">
+        <div><h3 className="font-semibold">Order bumps</h3><p className="text-sm text-muted">Dos {num(data.bumps?.mainOrders)} pedidos principais aprovados, quantos levaram cada bump.</p></div>
+        <CardGroup className="grid-cols-3">
+          <Card label="Receita de bumps" value={money(data.bumps?.bumpRevenue, data.currency)} hint={`${pct(data.bumps?.bumpShare, 0)} da receita da oferta`} />
+          <Card label="Lucro de bumps" value={money(data.bumps?.bumpProfit, data.currency)} tone={(data.bumps?.bumpProfit || 0) >= 0 ? 'good' : 'bad'} />
+          <Card label="Pedidos principais" value={num(data.bumps?.mainOrders)} />
+        </CardGroup>
+        <Table rows={(data.bumps?.bumps || []).map((b: any) => ({ ...b, id: b.name }))} empty="Nenhum order bump vendido nesse período." columns={[
+          { key: 'name', label: 'Bump' },
+          { key: 'orders', label: 'Pedidos', align: 'right', render: (b: any) => num(b.orders) },
+          { key: 'takeRate', label: 'Taxa de adesão', align: 'right', render: (b: any) => pct(b.takeRate) },
+          { key: 'revenue', label: 'Receita', align: 'right', render: (b: any) => money(b.revenue, data.currency) },
+          { key: 'profit', label: 'Lucro', align: 'right', render: (b: any) => <span className={b.profit >= 0 ? 'text-good' : 'text-bad'}>{money(b.profit, data.currency)}</span> },
+        ]} />
+      </section>
       {!offer.products.length && !offer.pageUrl && <p className="text-sm text-warn">Nenhuma venda chegou com este nome. Confira se ele é igual ao do produto na plataforma de venda ou informe a página de vendas em Editar oferta.</p>}
     </div>
   )

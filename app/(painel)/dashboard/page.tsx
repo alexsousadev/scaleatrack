@@ -11,7 +11,8 @@ import Icon, { type IconName } from '../../components/icons'
 import LinkLoose from '../../components/link-loose'
 import LinkOffer from '../../components/link-offer'
 import Balances from './balances'
-import { CardGroup, decimal, Empty, Loading, money, num, pct, ratio, usePanel } from '../../components/ui'
+import { Delta, GoalPanel, Heatmap, deltaLabel } from './insights'
+import { CardGroup, decimal, Empty, Loading, money, num, pct, ratio, todayLocal, usePanel } from '../../components/ui'
 
 export default function DashboardPage() {
   const { dashboardId, from, to, currency } = usePanel()
@@ -92,6 +93,7 @@ export default function DashboardPage() {
   }
 
   const o = data.ordersCount || {}
+  const vs = deltaLabel(from, to, todayLocal(Number(data.tzOffset ?? -3)))
   const totalApprovedSales = Number(o.approved || 0)
   const roasBand = metricBand('roas', data.roas)
   const empty = o.total === 0 && Number(data.spend || 0) === 0
@@ -120,14 +122,16 @@ export default function DashboardPage() {
       {empty && <PrimeiroUso />}
 
       <div className="grid grid-cols-2 gap-3 md:gap-5 xl:grid-cols-4">
-        <Kpi icon="money" title="Faturamento líquido" value={money(data.revenue, currency)} tone="sky" sub={`Bruto ${money(data.grossRevenue, currency)}`} />
-        <Kpi icon="target" title="Investimento total" value={money(data.spend, currency)} tone="warn" sub="Gasto na Meta Ads" />
-        <Kpi icon={data.profit >= 0 ? 'up' : 'down'} title="Lucro operacional" value={money(data.profit, currency)} tone={data.profit >= 0 ? 'good' : 'bad'} sub={data.margin == null ? 'Sem faturamento' : `Margem ${pct(data.margin)}`} highlight />
-        <Kpi icon="chart" title="ROAS médio" value={data.roas == null ? '—' : `${ratio(data.roas)}x`} tone={roasBand === 'ideal' ? 'good' : roasBand === 'attention' ? 'warn' : roasBand ? 'bad' : 'sky'} sub={roasBand ? BAND_LABELS[roasBand] : 'Sem gasto no período'} />
+        <Kpi icon="money" title="Faturamento líquido" value={money(data.revenue, currency)} tone="sky" sub={`Bruto ${money(data.grossRevenue, currency)}`} delta={<Delta value={data.delta?.revenue} label={vs} />} />
+        <Kpi icon="target" title="Investimento total" value={money(data.spend, currency)} tone="warn" sub="Gasto na Meta Ads" delta={<Delta value={data.delta?.spend} label={vs} neutral />} />
+        <Kpi icon={data.profit >= 0 ? 'up' : 'down'} title="Lucro operacional" value={money(data.profit, currency)} tone={data.profit >= 0 ? 'good' : 'bad'} sub={data.margin == null ? 'Sem faturamento' : `Margem ${pct(data.margin)}`} delta={<Delta value={data.delta?.profit} label={vs} />} highlight />
+        <Kpi icon="chart" title="ROAS médio" value={data.roas == null ? '—' : `${ratio(data.roas)}x`} tone={roasBand === 'ideal' ? 'good' : roasBand === 'attention' ? 'warn' : roasBand ? 'bad' : 'sky'} sub={roasBand ? BAND_LABELS[roasBand] : 'Sem gasto no período'} delta={<Delta value={data.delta?.roas} label={vs} />} />
       </div>
 
+      <GoalPanel data={data} currency={currency} reload={fetchSummary} />
+
       <CardGroup className="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
-        <Stat title="Vendas" value={num(o.approved)} />
+        <Stat title="Vendas" value={num(o.approved)} sub={<Delta value={data.delta?.sales} label={vs} />} />
         <Stat title="Pendentes" value={money(data.pendingRevenue, currency)} sub={`${num(o.pending)} vendas`} />
         <Stat title="Reembolsos" value={money(data.refundedRevenue, currency)} sub={`${num(o.refunded)} vendas`} />
         <Stat title="Chargeback" value={pct(chargeback)} sub={`${num(o.chargedback)} vendas`} />
@@ -188,6 +192,8 @@ export default function DashboardPage() {
         <BarChart title="Faturamento por hora" rows={data.byHour || []} xKey="hour" currency={currency} />
       </div>
 
+      <Heatmap accounts={selectedAccount !== 'all' ? selectedAccount : undefined} currency={currency} />
+
       <div className="grid gap-5 lg:grid-cols-3">
         <Block title="Taxa de aprovação" hint="Por método de pagamento">
           <List empty="Nenhum pedido no período." rows={(data.approvalByMethod || []).map((m: any) => {
@@ -235,7 +241,7 @@ function Badge({ icon, tone }: { icon: IconName; tone: Tone }) {
 }
 
 /** O lucro leva destaque: e o numero que decide o dia. */
-function Kpi({ icon, title, value, sub, tone, highlight }: { icon: IconName; title: string; value: string; sub: string; tone: Tone; highlight?: boolean }) {
+function Kpi({ icon, title, value, sub, tone, highlight, delta }: { icon: IconName; title: string; value: string; sub: string; tone: Tone; highlight?: boolean; delta?: React.ReactNode }) {
   return (
     <div className={`card min-w-0 p-4 md:p-5 ${highlight ? (tone === 'bad' ? '!border-bad/50 !bg-bad/10' : '!border-brand/60 !bg-brand/10') : ''}`}>
       <div className="flex items-center gap-3">
@@ -244,6 +250,7 @@ function Kpi({ icon, title, value, sub, tone, highlight }: { icon: IconName; tit
       </div>
       <div className={`mt-2 truncate text-xl font-semibold tabular-nums sm:mt-4 md:text-3xl ${TONES[tone].text}`} title={value}>{value}</div>
       <div className="mt-1 truncate text-xs text-muted md:text-sm">{sub}</div>
+      {delta && <div className="mt-0.5 truncate text-xs">{delta}</div>}
     </div>
   )
 }
@@ -286,7 +293,7 @@ function Offers({ title, tone, rows, currency, empty }: { title: string; tone: '
   )
 }
 
-function Stat({ title, value, sub }: { title: string; value: string; sub?: string }) {
+function Stat({ title, value, sub }: { title: string; value: string; sub?: React.ReactNode }) {
   return (
     <div className="min-w-0 bg-panel px-4 py-3 md:px-5">
       <div className="truncate text-sm text-muted">{title}</div>

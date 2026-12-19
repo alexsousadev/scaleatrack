@@ -1,14 +1,16 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Empty, Loading, Switch, money, num, pct, ratio, usePanel } from '../../components/ui'
+import ScaleButton from '../../components/scale-button'
+import { Empty, Loading, Modal, Switch, money, num, pct, ratio, usePanel } from '../../components/ui'
+import Criteria from './criteria'
 
 type Creative = {
   name: string; active: boolean; adIds: string[]; adsets: number; adsetsWithSale: number; spend: number; revenue: number; sales: number; roas: number | null
   ctr: number | null; cpc: number | null; cpv: number | null; cpvShare: number | null; costPerCheckout: number | null; checkoutShare: number | null; checkouts: number
   verdict: 'maturando' | 'pausar' | 'observar' | 'promissor' | 'escalar'; reason: string
 }
-type Campaign = { id: string; name: string; status: string; offer: string | null; start: string; days: number; ticket: number | null; creatives: Creative[] }
+type Campaign = { criteria: { cpvShare: number; checkoutShare: number }; id: string; name: string; status: string; offer: string | null; start: string; days: number; ticket: number | null; creatives: Creative[] }
 type Data = { currency: string; days: number; today: string; campaigns: Campaign[] }
 
 const VERDICTS: Record<Creative['verdict'], { label: string; tone: string }> = {
@@ -29,6 +31,7 @@ export default function TestsPage() {
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState('')
   const [onlyActive, setOnlyActive] = useState(true)
+  const [rev, setRev] = useState(0)
   const [busy, setBusy] = useState<Set<string>>(new Set())
   const [notice, setNotice] = useState<{ bad?: boolean; text: string } | null>(null)
 
@@ -59,7 +62,7 @@ export default function TestsPage() {
       if (active) setData(j)
     }).catch((e) => active && setError(e?.message || 'Não foi possível carregar.'))
     return () => { active = false }
-  }, [dashboardId, window])
+  }, [dashboardId, window, rev])
 
   const campaigns = (data?.campaigns ?? [])
     .filter((c) => !onlyActive || c.status === 'ACTIVE')
@@ -73,6 +76,28 @@ export default function TestsPage() {
 
   const all = data?.campaigns.flatMap((c) => c.creatives.filter((x) => x.active)) ?? []
   const count = (v: Creative['verdict']) => all.filter((x) => x.verdict === v).length
+
+  // Pausa em lote: so o que esta ligado com veredito Pausar. Economia = gasto medio por dia desde que subiu.
+  const [confirmingPause, setConfirmingPause] = useState(false)
+  const toPause = (data?.campaigns ?? []).flatMap((c) => c.creatives.filter((x) => x.active && x.verdict === 'pausar').map((x) => ({ c, x })))
+  const daily = toPause.reduce((sum, { c, x }) => sum + x.spend / Math.max(1, c.days), 0)
+  async function pauseAll() {
+    setConfirmingPause(false); setNotice(null)
+    const ids = toPause.flatMap(({ x }) => x.adIds)
+    setBusy((b) => new Set([...b, 'all']))
+    const ok = new Set<string>()
+    let error = ''
+    for (let i = 0; i < ids.length; i += 50) {
+      const res = await fetch('/api/ads/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, ids: ids.slice(i, i + 50), on: false }) }).catch(() => null)
+      const j = await res?.json().catch(() => null)
+      if (res?.ok && j?.results) for (const r of j.results) { if (r.ok) ok.add(r.id); else error ||= r.error }
+      else error ||= j?.error || 'A Meta não respondeu.'
+    }
+    const done = toPause.filter(({ x }) => x.adIds.every((id) => ok.has(id)))
+    if (done.length) setData((d) => d && ({ ...d, campaigns: d.campaigns.map((k) => ({ ...k, creatives: k.creatives.map((y) => (done.some(({ c, x }) => c.id === k.id && x.name === y.name) ? { ...y, active: false } : y)) })) }))
+    setNotice(done.length === toPause.length ? { text: `${done.length} ${done.length === 1 ? 'criativo desligado' : 'criativos desligados'} na Meta.` } : { bad: true, text: `${done.length} de ${toPause.length} desligados. ${error}` })
+    setBusy((b) => { const n = new Set(b); n.delete('all'); return n })
+  }
 
   return (
     <div className="space-y-5">
@@ -91,12 +116,21 @@ export default function TestsPage() {
         )}
       </div>
 
-      <p className="text-sm text-muted">
-        Métricas desde o dia em que a campanha subiu. Regra: 2 dias de maturação · sem venda ou ROAS &lt; 1,3 pausa · 1,3 a 2,0 observa mais 1 dia ·
-        acima de 2,0 escala se vendeu em 2+ conjuntos, com CPV ≤ 5% e checkout ≤ 25% do ticket médio da oferta (30 dias).
-      </p>
+      <p className="text-sm text-muted">Métricas desde o dia em que a campanha subiu.</p>
+      <Criteria dashboardId={dashboardId} onSaved={() => setRev((v) => v + 1)} />
 
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+      {toPause.length > 0 && (
+        <div>
+          <button type="button" onClick={() => setConfirmingPause(true)} disabled={busy.has('all')} className="btn btn-danger">Pausar todos com veredito Pausar ({toPause.length})</button>
+        </div>
+      )}
+      {confirmingPause && (
+        <Modal title={`Pausar ${toPause.length} ${toPause.length === 1 ? 'criativo' : 'criativos'}?`} onClose={() => setConfirmingPause(false)}
+               footer={<><button type="button" onClick={() => setConfirmingPause(false)} className="btn">Cancelar</button><button type="button" onClick={() => void pauseAll()} className="btn btn-danger">Pausar agora</button></>}>
+          <p className="text-sm text-muted">Você economiza cerca de {money(daily, data?.currency)} por dia (gasto médio desde que subiram). Os anúncios são desligados na Meta na hora.</p>
+        </Modal>
+      )}
       {notice && <p role="status" className={`text-sm ${notice.bad ? 'text-bad' : 'text-good'}`}>{notice.text}</p>}
       {!data && !error && <Loading rows={3} />}
       {data && !data.campaigns.length && <Empty>Nenhuma campanha subiu nos últimos {data.days} dias.</Empty>}
@@ -136,13 +170,14 @@ export default function TestsPage() {
                     <td className="min-w-56">
                       <span className={`inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${VERDICTS[x.verdict].tone}`}>{VERDICTS[x.verdict].label}</span>
                       <div className="mt-1 text-xs text-muted">{x.reason}</div>
+                      {x.active && (x.verdict === 'escalar' || x.verdict === 'promissor') && x.adIds[0] && <div className="mt-2"><ScaleButton adId={x.adIds[0]} /></div>}
                     </td>
                     <td className="text-right tabular-nums">{money(x.spend, data.currency)}</td>
                     <td className="text-right tabular-nums">{num(x.sales)}</td>
                     <td className="text-right tabular-nums font-medium">{ratio(x.roas)}</td>
-                    <td className="text-right tabular-nums">{x.cpv == null ? '—' : money(x.cpv, data.currency)}<div className={`text-xs ${x.cpvShare != null && x.cpvShare > 0.05 ? 'text-bad' : 'text-muted'}`}>{pct(x.cpvShare)} do ticket</div></td>
+                    <td className="text-right tabular-nums">{x.cpv == null ? '—' : money(x.cpv, data.currency)}<div className={`text-xs ${x.cpvShare != null && x.cpvShare > c.criteria.cpvShare ? 'text-bad' : 'text-muted'}`}>{pct(x.cpvShare)} do ticket</div></td>
                     <td className="text-right tabular-nums">{num(x.checkouts)}</td>
-                    <td className="text-right tabular-nums">{x.costPerCheckout == null ? '—' : money(x.costPerCheckout, data.currency)}<div className={`text-xs ${x.checkoutShare != null && x.checkoutShare > 0.25 ? 'text-bad' : 'text-muted'}`}>{pct(x.checkoutShare)} do ticket</div></td>
+                    <td className="text-right tabular-nums">{x.costPerCheckout == null ? '—' : money(x.costPerCheckout, data.currency)}<div className={`text-xs ${x.checkoutShare != null && x.checkoutShare > c.criteria.checkoutShare ? 'text-bad' : 'text-muted'}`}>{pct(x.checkoutShare)} do ticket</div></td>
                     <td className="text-right tabular-nums">{x.adsetsWithSale} de {x.adsets}</td>
                     <td className="text-right tabular-nums">{pct(x.ctr, 2)}</td>
                     <td className="text-right tabular-nums">{x.cpc == null ? '—' : money(x.cpc, data.currency)}</td>

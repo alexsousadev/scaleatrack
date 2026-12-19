@@ -136,25 +136,24 @@ function childLevel(level: LevelId): LevelId | null {
   return null
 }
 
-function bidOrBudgetLabel(r: any, currency: string) {
+function bidOrBudgetLabel(r: any, currency: string, edit?: (kind: 'budget' | 'bid') => void) {
   const budget = Number(r.budget || r.dailyBudget || r.lifetimeBudget || 0)
+  const bid = Number(r.bidAmount || 0)
+  const editable = (kind: 'budget' | 'bid', value: number, children: React.ReactNode) => edit
+    ? <button type="button" onClick={(e) => { e.stopPropagation(); edit(kind) }} title={kind === 'bid' ? 'Editar lance' : 'Editar orçamento'} className="block w-full text-right underline decoration-dotted decoration-muted underline-offset-4 hover:text-brand">{children}</button>
+    : <>{children}</>
   if (budget > 0) {
     const kind = Number(r.lifetimeBudget || 0) > 0 ? 'Total' : 'Diário'
     return (
       <div>
-        <div>{money(budget, currency)}</div>
-        <div className="text-xs text-muted">{kind}</div>
+        {editable('budget', budget, <><div>{money(budget, currency)}</div><div className="text-xs text-muted">{kind}</div></>)}
+        {bid > 0 && editable('bid', bid, <div className="mt-1 text-xs text-muted">Lance {money(bid, currency)}</div>)}
       </div>
     )
   }
-  if (r.bidAmount && r.bidAmount > 0) {
+  if (bid > 0) {
     const strat = r.bidStrategy ? r.bidStrategy.replace(/_/g, ' ').toLowerCase() : 'Lance'
-    return (
-      <div>
-        <div>{money(r.bidAmount, currency)}</div>
-        <div className="text-xs text-muted">{strat}</div>
-      </div>
-    )
+    return editable('bid', bid, <><div>{money(bid, currency)}</div><div className="text-xs text-muted">{strat}</div></>)
   }
   return <span className="text-muted">-</span>
 }
@@ -178,10 +177,13 @@ export default function MetaTable({ offer }: { offer: string }) {
   const [preview, setPreview] = useState<PreviewTarget | null>(null)
   const [media, setMedia] = useState<Record<string, Media>>({})
   /** Trocas feitas aqui, ate a lista vir de novo do servidor. */
-  const [changed, setChanged] = useState<Record<string, { ownStatus: string; status: string }>>({})
+  const [changed, setChanged] = useState<Record<string, Record<string, any>>>({})
   const [switching, setSwitching] = useState<Set<string>>(new Set())
   const [asking, setAsking] = useState<any>(null)
   const [notice, setNotice] = useState<{ text: string; bad?: boolean; undo?: any } | null>(null)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [pausing, setPausing] = useState(false)
+  const [editing, setEditing] = useState<{ row: any; kind: 'budget' | 'bid'; from: number; text: string; saving: boolean; error: string } | null>(null)
   const [tempColumns, setTempColumns] = useState<ColumnKey[]>(visibleColumns)
 
   useEffect(() => {
@@ -211,6 +213,7 @@ export default function MetaTable({ offer }: { offer: string }) {
       window.removeEventListener('scaletrack:meta-sync', load)
     }
   }, [query, level, trail, offer])
+  useEffect(() => { setSelected(new Set()) }, [level, trail, offer, query])
 
   const filtered = useMemo(() => {
     let list = rows.map((r) => ({ ...r, ...changed[r.id], connect: metricValue(r, 'connect'), conversion: metricValue(r, 'conversion'), icRate: metricValue(r, 'icRate') })).filter((r) => matchesMetricFilter(r, metricFilter)).filter((r) => {
@@ -320,10 +323,61 @@ export default function MetaTable({ offer }: { offer: string }) {
     const res = await fetch('/api/ads/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, id: row.id, on }) }).catch(() => null)
     const j = await res?.json().catch(() => null)
     if (res?.ok && j) {
-      setChanged((c) => ({ ...c, [row.id]: { ownStatus: j.status, status: j.effective } }))
+      setChanged((c) => ({ ...c, [row.id]: { ...c[row.id], ownStatus: j.status, status: j.effective } }))
       setNotice({ text: `${row.name}: ${on ? 'ligado' : 'desligado'} na Meta.`, undo: on ? undefined : row })
     } else setNotice({ bad: true, text: `${row.name}: nada mudou. ${[j?.error || 'A Meta não respondeu.', j?.help].filter(Boolean).join(' ')}` })
     setSwitching((s) => { const next = new Set(s); next.delete(row.id); return next })
+  }
+
+  const parseCents = (text: string) => {
+    const n = Number(text.trim().replace(/\./g, '').replace(',', '.'))
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0
+  }
+
+  function startEdit(row: any, kind: 'budget' | 'bid') {
+    const from = kind === 'bid' ? Number(row.bidAmount) : Number(row.budget || row.dailyBudget || row.lifetimeBudget)
+    setNotice(null)
+    setEditing({ row, kind, from, text: decimal(from / 100, 2), saving: false, error: '' })
+  }
+
+  async function saveEdit() {
+    if (!editing) return
+    const to = parseCents(editing.text)
+    if (!to) { setEditing({ ...editing, error: 'Informe um valor maior que zero.' }); return }
+    if (to === editing.from) { setEditing(null); return }
+    setEditing({ ...editing, saving: true, error: '' })
+    const { row, kind } = editing
+    const res = await fetch('/api/ads/amount', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, id: row.id, kind, value: to }) }).catch(() => null)
+    const j = await res?.json().catch(() => null)
+    if (res?.ok && j) {
+      const patch = kind === 'bid' ? { bidAmount: j.to } : { budget: j.to, ...(Number(row.lifetimeBudget) > 0 ? { lifetimeBudget: j.to } : { dailyBudget: j.to }) }
+      setChanged((c) => ({ ...c, [row.id]: { ...c[row.id], ...patch } }))
+      setEditing(null)
+      setNotice({ text: `${row.name}: ${kind === 'bid' ? 'lance' : 'orçamento'} de ${money(j.from, row.accountCurrency || currency)} para ${money(j.to, row.accountCurrency || currency)} na Meta.` })
+    } else setEditing({ ...editing, saving: false, error: [j?.error || 'A Meta não respondeu.', j?.help].filter(Boolean).join(' ') })
+  }
+
+  const picked = filtered.filter((r) => selected.has(r.id) && String(r.ownStatus || r.status) === 'ACTIVE')
+  const savedBudget = picked.reduce((sum, r) => sum + Number(r.dailyBudget || 0), 0)
+  const saved = savedBudget > 0 ? { value: savedBudget, label: 'em orçamento diário' } : { value: picked.reduce((sum, r) => sum + Number(r.spend || 0), 0), label: 'de gasto no período (o orçamento fica em outro nível)' }
+
+  async function pauseSelected() {
+    const ids = picked.map((r) => String(r.id)).slice(0, 50)
+    setSwitching((s) => new Set([...s, ...ids]))
+    setNotice(null)
+    const res = await fetch('/api/ads/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, ids, on: false }) }).catch(() => null)
+    const j = await res?.json().catch(() => null)
+    const results: { id: string; ok: boolean; status?: string; effective?: string; error?: string }[] = res?.ok && j?.results ? j.results : []
+    setChanged((c) => ({ ...c, ...Object.fromEntries(results.filter((x) => x.ok).map((x) => [x.id, { ...c[x.id], ownStatus: x.status, status: x.effective }])) }))
+    const failed = results.filter((x) => !x.ok)
+    setNotice(res?.ok
+      ? failed.length
+        ? { bad: true, text: `${results.length - failed.length} de ${results.length} desligados. ${failed.length} não mudou: ${failed[0].error}` }
+        : { text: `${results.length} ${results.length === 1 ? 'item desligado' : 'itens desligados'} na Meta.` }
+      : { bad: true, text: `Nada mudou. ${[j?.error || 'A Meta não respondeu.', j?.help].filter(Boolean).join(' ')}` })
+    setSwitching((s) => { const next = new Set(s); ids.forEach((id) => next.delete(id)); return next })
+    setSelected(new Set())
+    setPausing(false)
   }
 
   function backTo(index: number) {
@@ -503,6 +557,13 @@ export default function MetaTable({ offer }: { offer: string }) {
           <button type="button" onClick={() => setNotice(null)} aria-label="Fechar aviso" className="rounded-md p-1 text-muted hover:text-fg"><Icon name="close" className="h-4 w-4" /></button>
         </div>
       )}
+      {picked.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-panel-2 px-4 py-2.5 text-sm">
+          <span className="min-w-0 flex-1">{picked.length} {picked.length === 1 ? 'ligado selecionado' : 'ligados selecionados'}</span>
+          <button type="button" onClick={() => setSelected(new Set())} className="btn">Limpar</button>
+          <button type="button" onClick={() => setPausing(true)} disabled={picked.length > 50} title={picked.length > 50 ? 'Máximo de 50 por vez' : undefined} className="btn btn-danger">Pausar selecionados</button>
+        </div>
+      )}
       <MetricGuide onApply={(filter) => {
         setMetricFilter(filter)
         setVisibleColumns((cols) => Array.from(new Set([...cols, 'ctr', 'cpc', 'connect', 'icRate', 'conversion', 'roas'])) as ColumnKey[])
@@ -564,6 +625,7 @@ export default function MetaTable({ offer }: { offer: string }) {
                   >
                     <td className="sticky left-0 z-10 border-b border-line/60 bg-panel px-4 py-2.5 group-hover:bg-panel-2">
                       <div className="flex w-48 items-center gap-2.5 md:w-72 md:gap-3">
+                        {level !== 'account' && <input type="checkbox" checked={selected.has(r.id)} onClick={(e) => e.stopPropagation()} onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n })} aria-label={`Selecionar ${r.name}`} className="h-4 w-4 shrink-0" />}
                         {level === 'account' ? <span className={`h-2 w-2 shrink-0 rounded-full ${r.status === 'ACTIVE' ? 'bg-good' : 'bg-line'}`} /> : (
                           <Power on={on} live={live} busy={switching.has(r.id)} locked={['ARCHIVED', 'DELETED'].includes(r.status) || !r.ownStatus} name={r.name} onToggle={() => (on ? void turn(r, false) : setAsking(r))} />
                         )}
@@ -582,7 +644,7 @@ export default function MetaTable({ offer }: { offer: string }) {
                         {level !== 'account' && <button type="button" onClick={(e) => { e.stopPropagation(); open(r) }} aria-label={`Ver anúncio de ${r.name}`} title="Ver anúncio" className="-my-1 hidden h-9 w-9 shrink-0 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg md:grid"><Icon name="eye" /></button>}
                       </div>
                     </td>
-                    {isCol('bid') && <Td muted={Number(r.bidAmount || r.budget || 0) <= 0}>{bidOrBudgetLabel(r, r.accountCurrency || currency)}</Td>}
+                    {isCol('bid') && <Td muted={Number(r.bidAmount || r.budget || 0) <= 0}>{bidOrBudgetLabel(r, r.accountCurrency || currency, (level === 'campaign' || level === 'adset') && r.ownStatus ? (kind) => startEdit(r, kind) : undefined)}</Td>}
                     {isCol('spend') && <Td>{money(r.spend, currency)}</Td>}
                     {isCol('sales') && <Td>{num(r.approvedOrders)}</Td>}
                     {isCol('pendingSales') && <Td cls={r.pendingOrders > 0 ? 'text-warn' : ''}>{num(r.pendingOrders)}</Td>}
@@ -651,6 +713,26 @@ export default function MetaTable({ offer }: { offer: string }) {
         <Modal title={`Ligar ${level === 'campaign' ? 'a campanha' : level === 'adset' ? 'o conjunto' : 'o anúncio'}?`} description={asking.name} onClose={() => setAsking(null)}
                footer={<><button type="button" onClick={() => setAsking(null)} className="btn">Cancelar</button><button type="button" onClick={() => turn(asking, true)} className="btn btn-primary">Ligar agora</button></>}>
           <p className="text-sm text-muted">A Meta volta a gastar a verba na hora{Number(asking.budget) > 0 ? `: ${money(asking.budget, asking.accountCurrency || currency)}${Number(asking.dailyBudget) > 0 ? ' por dia' : ' no total'}` : ''}.</p>
+        </Modal>
+      )}
+      {pausing && (
+        <Modal title={`Pausar ${picked.length} ${picked.length === 1 ? 'item' : 'itens'}?`} onClose={() => setPausing(false)}
+               footer={<><button type="button" onClick={() => setPausing(false)} className="btn">Cancelar</button><button type="button" onClick={() => void pauseSelected()} className="btn btn-danger">Pausar agora</button></>}>
+          <p className="text-sm text-muted">Você economiza {money(saved.value, picked[0]?.accountCurrency || currency)} {saved.label}. A Meta para de gastar na hora.</p>
+        </Modal>
+      )}
+      {editing && (
+        <Modal title={editing.kind === 'bid' ? 'Mudar o lance' : 'Mudar o orçamento'} description={editing.row.name} onClose={() => !editing.saving && setEditing(null)}
+               footer={<><button type="button" onClick={() => setEditing(null)} disabled={editing.saving} className="btn">Cancelar</button><button type="button" onClick={() => void saveEdit()} disabled={editing.saving || !parseCents(editing.text)} className="btn btn-primary">{editing.saving ? 'Enviando...' : 'Confirmar e enviar'}</button></>}>
+          <form onSubmit={(e) => { e.preventDefault(); void saveEdit() }} className="space-y-3">
+            <label className="block text-sm">Novo valor{editing.kind === 'budget' ? (Number(editing.row.lifetimeBudget) > 0 ? ' (total)' : ' (por dia)') : ''}
+              <input autoFocus inputMode="decimal" value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value, error: '' })} className="field mt-1 w-full tabular-nums" />
+            </label>
+            <p className="text-sm tabular-nums">
+              {money(editing.from, editing.row.accountCurrency || currency)} <span className="text-muted">→</span> <strong>{parseCents(editing.text) ? money(parseCents(editing.text), editing.row.accountCurrency || currency) : '-'}</strong>
+            </p>
+            {editing.error && <p role="alert" className="text-sm text-bad">{editing.error}</p>}
+          </form>
         </Modal>
       )}
       {preview && <AdPreview key={preview.id} target={preview} onClose={() => setPreview(null)} />}

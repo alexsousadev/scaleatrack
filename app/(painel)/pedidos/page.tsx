@@ -218,6 +218,7 @@ export default function PedidosPage() {
                   <Cell className="hidden lg:block">{r.capi_status === 'sent' ? <span className="text-good">Enviado</span> : <span className="text-muted">-</span>}</Cell>
                   <Cell className="order-4 text-right tabular-nums text-muted lg:order-none">{fmtDate(r.created_at)}</Cell>
                 </button>
+                {r.status === 'waiting_payment' && String(r.customer_phone || '').replace(/\D/g, '').length >= 8 && <WhatsAppButton orderId={r.id} />}
                 {isOpen && !r.offer && r.main_product && (
                   <div className="flex flex-wrap items-center gap-3 border-t border-line/60 bg-warn/5 px-4 py-3 text-sm">
                     <p className="mr-auto min-w-0">Este produto não está em nenhuma oferta cadastrada.</p>
@@ -231,6 +232,30 @@ export default function PedidosPage() {
           })}
         </div>
       )}
+    </div>
+  )
+}
+
+/** Abre o WhatsApp com a mensagem pronta e o link de pagamento. O envio e manual. */
+function WhatsAppButton({ orderId }: { orderId: string }) {
+  const { dashboardId } = usePanel()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function open() {
+    // A janela abre agora, no clique, para o navegador nao bloquear; o endereco entra quando a resposta chega.
+    const win = window.open('about:blank', '_blank')
+    setBusy(true); setError('')
+    const res = await fetch(`/api/recovery/whatsapp?${new URLSearchParams({ dashboardId, orderId })}`).catch(() => null)
+    const j = await res?.json().catch(() => null)
+    setBusy(false)
+    if (res?.ok && j?.url) { if (win) { win.opener = null; win.location.href = j.url } else window.location.href = j.url; return }
+    win?.close()
+    setError(j?.error || 'Não foi possível montar a mensagem.')
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-3 px-4 pb-3 text-sm">
+      {error && <span role="alert" className="text-bad">{error}</span>}
+      <button type="button" onClick={() => void open()} disabled={busy} className="btn">{busy ? 'Abrindo...' : 'WhatsApp'}</button>
     </div>
   )
 }

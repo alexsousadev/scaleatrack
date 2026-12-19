@@ -141,6 +141,11 @@ function Notifications() {
                 ))}
               </div>
             </Row>
+            <Row title="Sentinela: página fora do ar" hint="Página de vendas com erro ou muito lenta enquanto há anúncio gastando"><Switch checked={s.alertPage} onChange={(alertPage) => change({ alertPage })} label="Avisar página de vendas fora do ar" /></Row>
+            <Row title="Sentinela: saldo acabando" hint="Saldo pré-pago para menos de 24h no ritmo atual"><Switch checked={s.alertBalance} onChange={(alertBalance) => change({ alertBalance })} label="Avisar saldo acabando" /></Row>
+            <Row title="Sentinela: anúncio reprovado ou conta restrita" hint="Quando a Meta reprova um anúncio ou restringe a conta"><Switch checked={s.alertAds} onChange={(alertAds) => change({ alertAds })} label="Avisar anúncio reprovado ou conta restrita" /></Row>
+            <Row title="Sentinela: rastreamento caindo" hint="Gasto sem visitas no site ou falhas no envio de eventos"><Switch checked={s.alertTracking} onChange={(alertTracking) => change({ alertTracking })} label="Avisar rastreamento caindo" /></Row>
+            <Row title="Sentinela: fadiga de criativo" hint="Criativo que cansou: hora de subir novos"><Switch checked={s.alertFatigue} onChange={(alertFatigue) => change({ alertFatigue })} label="Avisar fadiga de criativo" /></Row>
           </div>
           <div className="border-t border-line pt-4">
             <div className="mb-2 text-xs text-muted">Prévia</div>
