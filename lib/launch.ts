@@ -342,3 +342,147 @@ export function previewDuplicateNames(baseName: string, count: number, existingN
   }
   return out
 }
+
+export type LaunchPageOption = { id: string; name: string; instagramId: string; used: boolean }
+
+/** Junta paginas usadas recentemente com todas as fontes de nomes da Meta, sem duplicar. */
+export function mergeLaunchPages(input: {
+  recent: { name: string; config: Partial<LaunchConfig> }[]
+  promotePages?: { id: string; name?: string }[]
+  businessPages?: { id: string; name?: string }[]
+  accountPages?: { id: string; name?: string }[]
+  directPages?: { id: string; name?: string }[]
+}): LaunchPageOption[] {
+  const names = new Map<string, string>()
+  const add = (list?: { id: string; name?: string }[]) => {
+    for (const p of list ?? []) {
+      const id = String(p?.id || '').trim()
+      const name = String(p?.name || '').trim()
+      if (id && name && !names.has(id)) names.set(id, name)
+    }
+  }
+  add(input.promotePages)
+  add(input.businessPages)
+  add(input.accountPages)
+  add(input.directPages)
+
+  const instagram = new Map<string, string>()
+  const usedIn = new Map<string, string>()
+  const used: string[] = []
+  for (const r of input.recent) {
+    const id = String(r.config.pageId || '').trim()
+    if (!id) continue
+    if (!used.includes(id)) used.push(id)
+    if (r.config.instagramId && !instagram.has(id)) instagram.set(id, String(r.config.instagramId))
+    if (r.name && !usedIn.has(id)) usedIn.set(id, r.name)
+  }
+
+  const promoteIds = (input.promotePages ?? []).map((p) => String(p?.id || '').trim()).filter(Boolean)
+  const ordered = [...new Set([...used, ...promoteIds, ...names.keys()])]
+  return ordered.map((id) => ({
+    id,
+    name: names.get(id) ?? (usedIn.has(id) ? `Sem nome (${id} · usada em ${usedIn.get(id)})` : `Página ${id}`),
+    instagramId: instagram.get(id) ?? '',
+    used: used.includes(id),
+  }))
+}
+
+/** Calcula o proximo nome livre para uma campanha duplicada (ex.: CT2 -> CT3, PILATES -> PILATES-2). */
+export function nextCampaignLeadName(leadName: string, usedNames: Set<string>): string {
+  const clean = String(leadName || '').trim() || 'CT1'
+  const used = new Set(Array.from(usedNames, (s) => String(s).trim().toLowerCase()))
+  const m = /^(.*?)(\d+)$/.exec(clean)
+  if (m) {
+    const prefix = m[1]
+    let n = Number(m[2]) + 1
+    while (used.has(`${prefix}${n}`.toLowerCase())) n++
+    return `${prefix}${n}`.slice(0, 100)
+  }
+  let n = 2
+  while (used.has(`${clean}-${n}`.toLowerCase())) n++
+  return `${clean.slice(0, 100 - String(n).length - 1)}-${n}`
+}
+
+/** Duplica uma campanha inteira (com todos os anuncios do conjunto) usando a proxima nomenclatura livre. */
+export function duplicateCampaignInConfig(
+  c: LaunchConfig,
+  campaignKey: string,
+  makeId?: () => string,
+): { config: LaunchConfig; leadId: string } {
+  const idGen = makeId ?? (() => Math.random().toString(36).slice(2, 10))
+  const cloneCards = (cards?: LaunchCard[]) => cards?.map((card) => ({ ...card, id: idGen() }))
+
+  let baseAds: LaunchAd[]
+  let groupAds: LaunchAd[]
+  let nextStructure = c.structure
+
+  if (c.structure === 'campaigns') {
+    const group = campaignKey.slice(2)
+    baseAds = c.ads
+    groupAds = c.ads.filter((a) => (a.group || a.id) === group)
+  } else if (c.structure === 'single') {
+    if (!c.ads.length) return { config: c, leadId: '' }
+    const firstId = c.ads[0].id
+    baseAds = c.ads.map((a, i) => ({ ...a, group: i === 0 ? undefined : firstId }))
+    groupAds = baseAds
+    nextStructure = 'campaigns'
+  } else {
+    return { config: c, leadId: '' }
+  }
+
+  if (!groupAds.length || baseAds.length >= 50) return { config: c, leadId: '' }
+
+  const used = new Set(baseAds.map((a) => a.name.trim().toLowerCase()))
+  const lead = groupAds[0]
+  const newLeadId = idGen()
+  const newLeadName = nextCampaignLeadName(lead.name, used)
+  used.add(newLeadName.toLowerCase())
+
+  const clones: LaunchAd[] = [
+    { ...lead, id: newLeadId, name: newLeadName, group: undefined, ...(lead.cards ? { cards: cloneCards(lead.cards) } : {}) },
+  ]
+  for (const extra of groupAds.slice(1)) {
+    let nextName = ''
+    if (extra.name.startsWith(`${lead.name}-`)) {
+      const candidate = `${newLeadName}-${extra.name.slice(lead.name.length + 1)}`.slice(0, 100)
+      if (!used.has(candidate.toLowerCase())) nextName = candidate
+    }
+    if (!nextName) {
+      let k = 1
+      while (used.has(`${newLeadName}-${k}`.toLowerCase())) k++
+      nextName = `${newLeadName}-${k}`.slice(0, 100)
+    }
+    used.add(nextName.toLowerCase())
+    clones.push({ ...extra, id: idGen(), name: nextName, group: newLeadId, ...(extra.cards ? { cards: cloneCards(extra.cards) } : {}) })
+  }
+
+  const groupId = lead.group || lead.id
+  const insertAt = baseAds.reduce((last, a, i) => ((a.group || a.id) === groupId ? i : last), -1) + 1
+  const nextAds = [...baseAds.slice(0, insertAt), ...clones, ...baseAds.slice(insertAt)].slice(0, 50)
+  return { config: { ...c, structure: nextStructure, ads: nextAds }, leadId: newLeadId }
+}
+
+/** Remove todos os anuncios de uma campanha da arvore. */
+export function removeCampaignInConfig(c: LaunchConfig, campaignKey: string): LaunchConfig {
+  if (c.structure === 'campaigns') {
+    const group = campaignKey.slice(2)
+    return { ...c, ads: c.ads.filter((a) => (a.group || a.id) !== group) }
+  }
+  return { ...c, ads: [] }
+}
+
+/** Remove um anuncio e, se ele for o principal do grupo, promove o proximo irmao. */
+export function removeAdInConfig(c: LaunchConfig, adId: string): LaunchConfig {
+  const remaining = c.ads.filter((a) => a.id !== adId)
+  const siblings = remaining.filter((a) => a.group === adId)
+  if (!siblings.length) return { ...c, ads: remaining }
+  const promotedId = siblings[0].id
+  return {
+    ...c,
+    ads: remaining.map((a) => {
+      if (a.id === promotedId) return { ...a, group: undefined }
+      if (a.group === adId) return { ...a, group: promotedId }
+      return a
+    }),
+  }
+}

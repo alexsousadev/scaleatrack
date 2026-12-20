@@ -1,5 +1,5 @@
 const assert = require('node:assert'); const fs = require('node:fs'); const ts = require('typescript')
-const src = ts.transpileModule(fs.readFileSync('lib/launch.ts', 'utf8'), { compilerOptions: { module: 'CommonJS' } }).outputText
+const src = ts.transpileModule(fs.readFileSync('lib/launch.ts', 'utf8'), { compilerOptions: { module: 'CommonJS', target: ts.ScriptTarget.ES2022 } }).outputText
 const m = { exports: {} }; new Function('module', 'exports', 'require', src)(m, m.exports, require)
 const L = m.exports
 const ads = [{ id: 'a', name: 'CT1', kind: 'image', hash: 'h' }, { id: 'b', name: 'CT2', kind: 'video', videoId: '9', message: 'proprio' }]
@@ -41,6 +41,73 @@ assert.deepEqual(L.previewDuplicateNames('Oferta A', 1, []), ['Oferta A (cópia)
 assert.deepEqual(L.previewDuplicateNames('Oferta A', 1, ['Oferta A (cópia)']), ['Oferta A #2'])
 assert.deepEqual(L.previewDuplicateNames('Oferta A (cópia)', 3, ['Oferta A #2']), ['Oferta A #3', 'Oferta A #4', 'Oferta A #5'])
 assert.equal(L.previewDuplicateNames('Oferta A', 25, []).length, 10)
+// Resolucao e ordem dos nomes de paginas do Facebook
+const mergedPages = L.mergeLaunchPages({
+  recent: [
+    { name: 'Camp A', config: { pageId: '1', instagramId: 'ig1' } },
+    { name: 'Camp B', config: { pageId: '2' } },
+    { name: 'Camp C', config: { pageId: '3' } },
+    { name: 'Camp D', config: { pageId: '4' } },
+  ],
+  promotePages: [{ id: '1', name: 'Pagina Promote' }, { id: '5', name: 'Pagina Extra' }],
+  accountPages: [{ id: '2', name: 'Pagina Account' }],
+  directPages: [{ id: '3', name: 'Pagina Direct' }],
+})
+assert.deepEqual(mergedPages.map((p) => p.id), ['1', '2', '3', '4', '5'])
+assert.deepEqual(mergedPages.map((p) => p.name), [
+  'Pagina Promote',
+  'Pagina Account',
+  'Pagina Direct',
+  'Sem nome (4 · usada em Camp D)',
+  'Pagina Extra',
+])
+assert.equal(mergedPages[0].instagramId, 'ig1')
+assert.equal(mergedPages[0].used, true)
+assert.equal(mergedPages[4].used, false)
+// Duplicar/apagar campanha e promover irmao ao remover lead
+let seq = 0
+const makeId = () => `n${++seq}`
+const campMulti = {
+  ...c,
+  structure: 'campaigns',
+  ads: [
+    { id: 'g2', name: 'CT2', kind: 'image', hash: 'h2' },
+    { id: 'g2b', name: 'CT2-1', kind: 'video', videoId: '99', group: 'g2' },
+  ],
+}
+const dup1 = L.duplicateCampaignInConfig(campMulti, 'c:g2', makeId)
+assert.deepEqual(L.launchPlan(dup1.config).map((p) => p.adsets.map((s) => s.ads.map((a) => a.name))), [
+  [['X-CT2', 'X-CT2-1']],
+  [['X-CT3', 'X-CT3-1']],
+])
+assert.deepEqual(L.launchProblems(dup1.config), [])
+const dupSkip = L.duplicateCampaignInConfig({ ...dup1.config, ads: [{ id: 'g1', name: 'CT1', kind: 'image', hash: 'h1' }, ...dup1.config.ads] }, 'c:g1', makeId)
+assert.equal(dupSkip.config.ads.find((a) => a.id === dupSkip.leadId).name, 'CT4')
+assert.equal(L.nextCampaignLeadName('PILATES', new Set(['pilates'])), 'PILATES-2')
+// Duplicar em single (1-1-X) converte para campaigns com duas campanhas 1-1-2
+const dupSingle = L.duplicateCampaignInConfig(c, 'c', makeId)
+assert.equal(dupSingle.config.structure, 'campaigns')
+assert.deepEqual(L.launchPlan(dupSingle.config).map((p) => p.adsets.map((s) => s.ads.map((a) => a.name))), [
+  [['X-CT1', 'X-CT2']],
+  [['X-CT3', 'X-CT3-1']],
+])
+assert.deepEqual(L.launchProblems(dupSingle.config), [])
+// Apagar campanha alvo preserva as demais
+assert.deepEqual(L.removeCampaignInConfig(dup1.config, 'c:g2').ads.map((a) => a.name), ['CT3', 'CT3-1'])
+// Remover lead promove proximo irmao
+const grp3 = {
+  ...c,
+  structure: 'campaigns',
+  ads: [
+    { id: 'r1', name: 'CT2', kind: 'image', hash: 'h' },
+    { id: 'r2', name: 'CT2-1', kind: 'image', hash: 'h', group: 'r1' },
+    { id: 'r3', name: 'CT2-2', kind: 'image', hash: 'h', group: 'r1' },
+  ],
+}
+const afterRemove = L.removeAdInConfig(grp3, 'r1')
+assert.equal(afterRemove.ads[0].id, 'r2')
+assert.equal(afterRemove.ads[0].group, undefined)
+assert.equal(afterRemove.ads[1].group, 'r2')
 // Carrossel: cartoes viram child_attachments, video com capa
 const car = { id: 'k', name: 'CT3', kind: 'carousel', cards: [{ id: 'k1', kind: 'image', hash: 'h1' }, { id: 'k2', kind: 'video', videoId: '7', headline: 'dois' }] }
 const ld = L.creativeBody(c, car, { k2: 'capa' }).object_story_spec.link_data

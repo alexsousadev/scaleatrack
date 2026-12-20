@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { CTAS, EVENTS, EXTRAS, PLACEMENTS, PRESETS, STEPS, dailyTotal, startChoices, launchIssues, launchPlan, withPreset, type LaunchAd, type LaunchCard, type LaunchConfig, type StepId } from '@/lib/launch'
+import { CTAS, EVENTS, EXTRAS, PLACEMENTS, PRESETS, STEPS, dailyTotal, duplicateCampaignInConfig, removeAdInConfig, removeCampaignInConfig, startChoices, launchIssues, launchPlan, withPreset, type LaunchAd, type LaunchCard, type LaunchConfig, type StepId } from '@/lib/launch'
 import Icon from '../../components/icons'
 import { Field, Modal, Switch, money, usePanel } from '../../components/ui'
 import { COUNTRIES, Choice, Group, LATAM, LOCALES, TagPicker, Toggle, Tree } from './fields'
@@ -37,6 +37,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState<Notice | null>(opened.launch?.result.error ? { tone: 'bad', text: opened.launch.result.error } : null)
   const [dialog, setDialog] = useState<'publish' | 'template' | 'pixel' | 'duplicate' | null>(null)
+  const [openMenu, setOpenMenu] = useState<string | null>(null)
   const [base, setBase] = useState('')
   const [step, setStep] = useState<StepId>(opened.launch && opened.launch.status !== 'draft' ? 'revisao' : 'campanha')
   /** Etapas ja visitadas: so elas mostram o que falta. */
@@ -82,6 +83,14 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
   useEffect(() => { if (notice && notice.tone !== 'info') noticeRef.current?.scrollIntoView({ block: 'nearest' }) }, [notice])
+  useEffect(() => {
+    if (!openMenu) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpenMenu(null) }
+    const onDown = (e: MouseEvent) => { if (!(e.target as HTMLElement | null)?.closest('[data-campaign-menu]')) setOpenMenu(null) }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onDown)
+    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown) }
+  }, [openMenu])
 
   function changeAccount(accountId: string) {
     if (c.ads.length && !confirm('Os arquivos ficam na conta em que foram enviados. Trocar de conta remove os anúncios desta campanha. Continuar?')) return
@@ -95,9 +104,20 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   }
   const editAd = (adId: string, patch: Partial<LaunchAd>) => { setDirty(true); setC((old) => ({ ...old, ads: old.ads.map((a) => (a.id === adId ? { ...a, ...patch } : a)) })) }
 
-  /** `group`: id do primeiro criativo do conjunto onde os arquivos entram. */
-  async function addFiles(files: File[], group?: string) {
+  const nextCtName = (list: LaunchAd[]) => {
+    const maxCt = list.reduce((m, a) => {
+      const match = /^CT(\d+)$/i.exec(a.name.trim())
+      return match ? Math.max(m, Number(match[1])) : m
+    }, 0)
+    let n = maxCt + 1
+    while (list.some((a) => a.name.toLowerCase() === `ct${n}`)) n++
+    return `CT${n}`
+  }
+
+  /** `group`: id do conjunto onde os arquivos entram. `sameGroup`: agrupa um arraste com varios arquivos no mesmo conjunto (1-1-X). */
+  async function addFiles(files: File[], opts?: { group?: string; sameGroup?: boolean }) {
     const accountId = c.accountId
+    let targetGroup = opts?.group
     const queue = files.map((file) => ({ file, up: { id: uid(), name: file.name, progress: 0 } as Upload }))
     setUploads((u) => [...u, ...queue.map((q) => q.up)])
     for (const { file, up } of queue) {
@@ -105,20 +125,21 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
       try {
         const media = await uploadMedia(file, { dashboardId, accountId }, (progress) => patch({ progress }))
         if (account.current !== accountId) return
+        const groupForFile = targetGroup
+        if (!targetGroup && opts?.sameGroup) targetGroup = up.id
         setUploads((u) => u.filter((x) => x.id !== up.id))
         setDirty(true)
         setC((old) => {
-          const lead = group ? old.ads.find((a) => (a.group || a.id) === group) : undefined
+          const lead = groupForFile ? old.ads.find((a) => (a.group || a.id) === groupForFile) : undefined
           if (lead) {
             // Igual a Meta: o segundo criativo do conjunto CT3 se chama CT3-1.
+            const leadGroup = lead.group || lead.id
             let k = 1
             while (old.ads.some((a) => a.name === `${lead.name}-${k}`)) k++
-            const at = old.ads.reduce((last, a, i) => ((a.group || a.id) === group ? i : last), -1) + 1
-            return { ...old, ads: [...old.ads.slice(0, at), { id: up.id, name: `${lead.name}-${k}`, group, ...media }, ...old.ads.slice(at)] }
+            const at = old.ads.reduce((last, a, i) => ((a.group || a.id) === leadGroup ? i : last), -1) + 1
+            return { ...old, ads: [...old.ads.slice(0, at), { id: up.id, name: `${lead.name}-${k}`, group: leadGroup, ...media }, ...old.ads.slice(at)] }
           }
-          let n = old.ads.length + 1
-          while (old.ads.some((a) => a.name === `CT${n}`)) n++
-          return { ...old, ads: [...old.ads, { id: up.id, name: `CT${n}`, ...media }] }
+          return { ...old, ads: [...old.ads, { id: up.id, name: nextCtName(old.ads), ...media }] }
         })
         setShown(up.id)
       } catch (e: any) {
@@ -127,8 +148,8 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
     }
   }
 
-  /** Varios arquivos viram um anuncio so, em carrossel. */
-  async function addCarousel(files: File[]) {
+  /** Varios arquivos viram um anuncio so, em carrossel. Quando `group` e informado, entra no mesmo conjunto. */
+  async function addCarousel(files: File[], group?: string) {
     if (files.length < 2 || files.length > 10) { setNotice({ tone: 'bad', text: 'O carrossel precisa de 2 a 10 arquivos, escolhidos de uma vez.' }); return }
     const accountId = c.accountId
     const up: Upload = { id: uid(), name: `Carrossel com ${files.length} arquivos`, progress: 0 }
@@ -145,14 +166,39 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
       setUploads((u) => u.filter((x) => x.id !== up.id))
       setDirty(true)
       setC((old) => {
-        let n = old.ads.length + 1
-        while (old.ads.some((a) => a.name === `CT${n}`)) n++
-        return { ...old, ads: [...old.ads, { id: up.id, name: `CT${n}`, kind: 'carousel', thumb: cards[0].thumb, cards }] }
+        const lead = group ? old.ads.find((a) => (a.group || a.id) === group) : undefined
+        if (lead) {
+          const leadGroup = lead.group || lead.id
+          let k = 1
+          while (old.ads.some((a) => a.name === `${lead.name}-${k}`)) k++
+          const at = old.ads.reduce((last, a, i) => ((a.group || a.id) === leadGroup ? i : last), -1) + 1
+          return { ...old, ads: [...old.ads.slice(0, at), { id: up.id, name: `${lead.name}-${k}`, group: leadGroup, kind: 'carousel', thumb: cards[0].thumb, cards }, ...old.ads.slice(at)] }
+        }
+        return { ...old, ads: [...old.ads, { id: up.id, name: nextCtName(old.ads), kind: 'carousel', thumb: cards[0].thumb, cards }] }
       })
       setShown(up.id)
     } catch (e: any) {
       patch({ error: e.message })
     }
+  }
+  const duplicateCampaign = (campaignKey: string) => {
+    const { config: nextConfig, leadId } = duplicateCampaignInConfig(c, campaignKey, uid)
+    if (!leadId) return
+    setDirty(true)
+    setC(nextConfig)
+    setShown(leadId)
+  }
+  const removeCampaign = (campaignKey: string) => {
+    const nextConfig = removeCampaignInConfig(c, campaignKey)
+    setDirty(true)
+    setC(nextConfig)
+    if (!nextConfig.ads.some((a) => a.id === shown)) setShown(nextConfig.ads[0]?.id ?? '')
+  }
+  const removeAd = (adId: string) => {
+    const nextConfig = removeAdInConfig(c, adId)
+    setDirty(true)
+    setC(nextConfig)
+    if (shown === adId) setShown(nextConfig.ads[0]?.id ?? '')
   }
   const editCard = (adId: string, cardId: string, patch: Partial<LaunchCard>) =>
     editAd(adId, { cards: c.ads.find((a) => a.id === adId)?.cards?.map((x) => (x.id === cardId ? { ...x, ...patch } : x)) })
@@ -225,6 +271,9 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   const created = Object.keys(result?.ids ?? {}).length
   const canSend = !problems.length && !uploading && !busy && !!options
   const current = c.ads.find((a) => a.id === shown) ?? c.ads[0]
+  const activeGroup = c.structure !== 'single' && current ? (current.group || current.id) : undefined
+  const activeLead = activeGroup ? c.ads.find((a) => (a.group || a.id) === activeGroup) : undefined
+  const visibleAds = activeGroup ? c.ads.filter((a) => (a.group || a.id) === activeGroup) : c.ads
   const extrasOn = c.extras.length + (c.multiAdvertiser ? 1 : 0)
   const page = options?.pages.find((p) => p.id === c.pageId)
 
@@ -276,20 +325,64 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                     </div>
                   )}
                   {c.ads.length > 0 && (
-                    <div className="overflow-hidden rounded-lg border border-line text-sm">
+                    <div className="rounded-lg border border-line text-sm">
                       {plan.map((p) => (
                         <div key={p.key}>
-                          <TreeRow depth={0} icon="campaigns" name={p.name} active={step === 'campanha'} onClick={() => go('campanha')} meta={c.budgetLevel === 'campaign' ? `${money(c.budgetCents, currency)}/dia` : undefined} strong />
+                          <TreeRow
+                            depth={0}
+                            icon="campaigns"
+                            name={p.name}
+                            active={step === 'campanha'}
+                            onClick={() => { if (p.adsets[0]?.ads[0]) setShown(p.adsets[0].ads[0].ad.id); go('campanha') }}
+                            meta={c.budgetLevel === 'campaign' ? `${money(c.budgetCents, currency)}/dia` : undefined}
+                            strong
+                            action={!locked ? (
+                              <div data-campaign-menu className="relative shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label={`Ações da campanha ${p.name}`}
+                                  aria-haspopup="menu"
+                                  aria-expanded={openMenu === p.key}
+                                  onClick={() => setOpenMenu(openMenu === p.key ? null : p.key)}
+                                  className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-panel-2 hover:text-fg"
+                                >
+                                  <Icon name="more" className="h-4 w-4" />
+                                </button>
+                                {openMenu === p.key && (
+                                  <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-48 rounded-lg border border-line bg-panel p-1 shadow-xl">
+                                    {c.structure !== 'adsets' && (
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => { setOpenMenu(null); duplicateCampaign(p.key) }}
+                                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-fg hover:bg-panel-2"
+                                      >
+                                        <Icon name="copy" className="h-4 w-4 text-muted" /> Duplicar campanha
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => { setOpenMenu(null); removeCampaign(p.key) }}
+                                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-bad hover:bg-bad/10"
+                                    >
+                                      <Icon name="close" className="h-4 w-4" /> Apagar campanha
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            ) : undefined}
+                          />
                           {p.adsets.map((s) => {
                             const group = s.key.slice(2)
                             return (
                               <div key={s.key}>
-                                <TreeRow depth={1} icon="grid" name={s.name} active={step === 'conjunto'} onClick={() => go('conjunto')} meta={c.budgetLevel === 'adset' ? `${money(c.budgetCents, currency)}/dia` : undefined}
-                                         action={c.structure !== 'single' && !locked && options ? <AddInto onFiles={(f) => addFiles(f, group)} /> : undefined} />
+                                <TreeRow depth={1} icon="grid" name={s.name} active={step === 'conjunto'} onClick={() => { if (s.ads[0]) setShown(s.ads[0].ad.id); go('conjunto') }} meta={c.budgetLevel === 'adset' ? `${money(c.budgetCents, currency)}/dia` : undefined}
+                                         action={c.structure !== 'single' && !locked && options ? <AddInto onFiles={(f) => addFiles(f, { group })} /> : undefined} />
                                 {s.ads.map(({ key, name, ad }) => (
                                   <TreeRow key={key} depth={2} active={step === 'anuncio' && current?.id === ad.id} onClick={() => { setShown(ad.id); go('anuncio') }} thumb={ad.thumb} icon={ad.kind === 'video' ? 'play' : 'creatives'} name={name}
                                            meta={ad.kind === 'video' ? 'Vídeo' : ad.kind === 'carousel' ? `Carrossel · ${ad.cards?.length}` : 'Imagem'}
-                                           action={!locked ? <button type="button" onClick={() => set({ ads: c.ads.filter((x) => x.id !== ad.id) })} aria-label={`Remover ${name}`} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-panel-2 hover:text-bad"><Icon name="close" className="h-3.5 w-3.5" /></button> : undefined} />
+                                           action={!locked ? <button type="button" onClick={() => removeAd(ad.id)} aria-label={`Remover ${name}`} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-panel-2 hover:text-bad"><Icon name="close" className="h-3.5 w-3.5" /></button> : undefined} />
                                 ))}
                               </div>
                             )
@@ -300,8 +393,8 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                   )}
                   {uploads.length > 0 && <p className="text-sm text-muted">Enviando {uploads.filter((u) => !u.error).length} arquivo(s)...</p>}
                   <div className="grid gap-2">
-                    <Drop disabled={!options || locked} onFiles={addFiles} title={c.ads.length ? (c.structure === 'single' ? 'Adicionar mais criativos' : c.structure === 'adsets' ? 'Novo conjunto (um por arquivo)' : 'Nova campanha (uma por arquivo)') : 'Adicione os criativos'} text="Pode escolher vários de uma vez. JPG, PNG, MP4 ou MOV" />
-                    <Drop disabled={!options || locked} onFiles={addCarousel} title="Novo carrossel" text="2 a 10 arquivos viram um criativo só" />
+                    <Drop disabled={!options || locked} onFiles={(f) => addFiles(f)} title={c.ads.length ? (c.structure === 'single' ? 'Adicionar mais criativos' : c.structure === 'adsets' ? 'Novo conjunto (um por arquivo)' : 'Nova campanha (uma por arquivo)') : 'Adicione os criativos'} text="Pode escolher vários de uma vez. JPG, PNG, MP4 ou MOV" />
+                    <Drop disabled={!options || locked} onFiles={(f) => addCarousel(f)} title="Novo carrossel" text="2 a 10 arquivos viram um criativo só" />
                   </div>
                   {!options && <p className="text-xs text-muted">Escolha a conta de anúncio no nível da campanha para poder subir arquivos.</p>}
                 </Group>
@@ -440,22 +533,32 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                 <LevelTitle icon="creatives" kind="Anúncio" text={current ? `${c.name.trim() || 'Campanha'}-${current.name}` : 'Anúncios'} />
                 <Group title="Quem anuncia">
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Página do Facebook">
-                      <select value={c.pageId} disabled={!options} onChange={(e) => set({ pageId: e.target.value, instagramId: options?.pages.find((p) => p.id === e.target.value)?.instagramId ?? '' })} className="field w-full">
-                        <option value="">{options ? 'Escolha a página' : 'Carregando...'}</option>
-                        {c.pageId && !page && <option value={c.pageId}>Página {c.pageId}</option>}
-                        {options?.pages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      </select>
-                    </Field>
+                    <div className="space-y-1.5">
+                      <Field label="Página do Facebook">
+                        <select value={c.pageId} disabled={!options} onChange={(e) => set({ pageId: e.target.value, instagramId: options?.pages.find((p) => p.id === e.target.value)?.instagramId ?? '' })} className="field w-full">
+                          <option value="">{options ? 'Escolha a página' : 'Carregando...'}</option>
+                          {c.pageId && !page && <option value={c.pageId}>Página {c.pageId}</option>}
+                          {options?.pages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select>
+                      </Field>
+                      {/^\d+$/.test(c.pageId) && (
+                        <div className="flex items-center gap-2 text-xs text-muted">
+                          <a href={`https://www.facebook.com/${c.pageId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand hover:underline">
+                            <Icon name="external" className="h-3.5 w-3.5" /> Abrir no Facebook
+                          </a>
+                          <span className="font-mono tabular-nums">ID {c.pageId}</span>
+                        </div>
+                      )}
+                    </div>
                     <Field label="ID do Instagram" hint={c.instagramId ? undefined : 'Sem ele, o anúncio aparece no Instagram com o nome da página.'}>
                       <input inputMode="numeric" value={c.instagramId} onChange={(e) => set({ instagramId: e.target.value.replace(/\D/g, '') })} placeholder="Opcional" className="field w-full" />
                     </Field>
                   </div>
                 </Group>
-                <Group title="Arquivos" hint="Cada arquivo vira um anúncio. No carrossel, os arquivos escolhidos juntos viram um anúncio só. Tudo sobe na hora para a biblioteca de mídia da conta, sem criar anúncio.">
+                <Group title="Arquivos" hint={activeLead ? `Os arquivos enviados aqui entram no mesmo conjunto (${c.name.trim() ? `${c.name.trim()}-${activeLead.name}` : activeLead.name}), montando 1-1-X. Para criar outra campanha, use ⋮ ou "Nova campanha" na barra lateral.` : 'Os arquivos enviados aqui ficam juntos no mesmo conjunto (1-1-X). Tudo sobe na hora para a biblioteca de mídia da conta, sem criar anúncio.'}>
                   <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-                    <Drop disabled={!options || locked} onFiles={addFiles} />
-                    <Drop disabled={!options || locked} onFiles={addCarousel} title="Novo carrossel" text="De 2 a 10 arquivos, na ordem dos cartões" />
+                    <Drop disabled={!options || locked} onFiles={(f) => addFiles(f, { group: activeGroup, sameGroup: true })} title={activeLead ? `Arraste imagens e vídeos para ${activeLead.name}` : 'Arraste imagens e vídeos ou clique para escolher'} />
+                    <Drop disabled={!options || locked} onFiles={(f) => addCarousel(f, activeGroup)} title="Novo carrossel neste conjunto" text="De 2 a 10 arquivos, na ordem dos cartões" />
                   </div>
                   {uploads.length > 0 && (
                     <ul className="space-y-2">
@@ -467,9 +570,9 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                       ))}
                     </ul>
                   )}
-                  {c.ads.length > 0 && (
+                  {visibleAds.length > 0 && (
                     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-                      {c.ads.map((a) => {
+                      {visibleAds.map((a) => {
                         const on = (shown || c.ads[0].id) === a.id
                         return (
                           <li key={a.id} className={`overflow-hidden rounded-lg border transition-colors ${on ? 'border-brand' : 'border-line'}`}>
@@ -479,7 +582,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                               </button>
                               {a.kind === 'video' && <span className="tag pointer-events-none absolute bottom-1.5 left-1.5 bg-black/70 text-white"><Icon name="play" className="h-3 w-3" /> Vídeo</span>}
                               {a.kind === 'carousel' && <span className="tag pointer-events-none absolute bottom-1.5 left-1.5 bg-black/70 text-white">Carrossel · {a.cards?.length}</span>}
-                              <button type="button" onClick={() => set({ ads: c.ads.filter((x) => x.id !== a.id) })} aria-label={`Remover ${a.name}`} className="absolute right-1.5 top-1.5 grid h-10 w-10 place-items-center rounded-md bg-black/70 md:h-8 md:w-8 text-white hover:text-bad"><Icon name="close" /></button>
+                              <button type="button" onClick={() => removeAd(a.id)} aria-label={`Remover ${a.name}`} className="absolute right-1.5 top-1.5 grid h-10 w-10 place-items-center rounded-md bg-black/70 md:h-8 md:w-8 text-white hover:text-bad"><Icon name="close" /></button>
                             </div>
                             <input aria-label="Nome do anúncio" value={a.name} maxLength={100} onFocus={() => setShown(a.id)} onChange={(e) => editAd(a.id, { name: e.target.value })} className="field w-full rounded-none border-0 bg-transparent" />
                           </li>
