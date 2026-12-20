@@ -28,8 +28,19 @@ assert.equal(L.creativeBody(c, ads[1], { b: 'u' }).object_story_spec.video_data.
 assert.equal(L.targetingOf({ ...c, ageMin: 30 }).age_min, 18); assert.equal(L.targetingOf({ ...c, ageMin: 30, advantage: false }).age_min, 30)
 assert.equal(L.startTimeOf('2026-12-17T00:05', -3), '2026-12-17T00:05:00-03:00')
 assert.equal(L.normalizeLaunch({ ads: 'x', budgetCents: '5' }).budgetCents, 2000)
-// ABO sempre separa: um conjunto por criativo
-assert.deepEqual(L.launchPlan({ ...c, budgetLevel: 'adset' }).map((p) => p.adsets.length), [2])
+// 1-1-X mantem 1 campanha e 1 conjunto mesmo em ABO; 1-X-1 (adsets) separa um conjunto por criativo.
+assert.deepEqual(L.launchPlan({ ...c, budgetLevel: 'adset' }).map((p) => p.adsets.map((x) => x.ads.length)), [[2]])
+assert.equal(L.dailyTotal({ ...c, structure: 'single', budgetLevel: 'adset' }), 2000)
+assert.deepEqual(L.launchPlan({ ...c, structure: 'adsets', budgetLevel: 'adset' }).map((p) => p.adsets.length), [2])
+assert.equal(L.dailyTotal({ ...c, structure: 'adsets', budgetLevel: 'adset' }), 4000)
+// Nomes de duplicacao em lote
+assert.equal(L.stripCopySuffix('Oferta A (cópia)'), 'Oferta A')
+assert.equal(L.stripCopySuffix('Oferta A (cópia 2)'), 'Oferta A')
+assert.equal(L.stripCopySuffix('Oferta A #3'), 'Oferta A')
+assert.deepEqual(L.previewDuplicateNames('Oferta A', 1, []), ['Oferta A (cópia)'])
+assert.deepEqual(L.previewDuplicateNames('Oferta A', 1, ['Oferta A (cópia)']), ['Oferta A #2'])
+assert.deepEqual(L.previewDuplicateNames('Oferta A (cópia)', 3, ['Oferta A #2']), ['Oferta A #3', 'Oferta A #4', 'Oferta A #5'])
+assert.equal(L.previewDuplicateNames('Oferta A', 25, []).length, 10)
 // Carrossel: cartoes viram child_attachments, video com capa
 const car = { id: 'k', name: 'CT3', kind: 'carousel', cards: [{ id: 'k1', kind: 'image', hash: 'h1' }, { id: 'k2', kind: 'video', videoId: '7', headline: 'dois' }] }
 const ld = L.creativeBody(c, car, { k2: 'capa' }).object_story_spec.link_data

@@ -55,3 +55,31 @@ export async function budgetRoom(dashboardId: string, id: string, accountId: str
   const spentAccount = (a.byAccount[accountId] ?? 0) - cached + live
   return capRoom(cap, accountId, a.total - cached * rate + live * rate, spentAccount, rate)
 }
+
+/** Valida se ativar novos lancamentos respeita o teto diario da operacao e de cada conta. */
+export async function checkLaunchBudgetCap(
+  dashboardId: string,
+  additions: { accountId: string; dailyCents: number }[],
+): Promise<string | null> {
+  const valid = additions.filter((x) => x.accountId && x.dailyCents > 0)
+  if (!valid.length) return null
+  const cap = await getBudgetCap(dashboardId)
+  if (!cap.total && !valid.some((x) => cap.accounts[x.accountId] > 0)) return null
+  const a = await activeBudgets(dashboardId)
+  const day = new Date().toISOString().slice(0, 10)
+  let extraTotal = 0
+  const extraAccount: Record<string, number> = {}
+  for (const item of valid) {
+    const cur = a.money.get(item.accountId) || a.currency
+    if (!a.rates.has(cur)) a.rates.set(cur, await converter(cur, a.currency, day, day).then((f) => f(1e6, day) / 1e6).catch(() => 1))
+    const rate = a.rates.get(cur) ?? 1
+    const spentAcc = (a.byAccount[item.accountId] ?? 0) + (extraAccount[item.accountId] ?? 0)
+    const room = capRoom(cap, item.accountId, a.total + extraTotal, spentAcc, rate)
+    if (room != null && item.dailyCents > room) {
+      return `Passaria do teto diário de verba configurado em Regras > Teto diário. Disponível para esta conta: ${(room / 100).toFixed(2).replace('.', ',')} ${cur}.`
+    }
+    extraAccount[item.accountId] = (extraAccount[item.accountId] ?? 0) + item.dailyCents
+    extraTotal += item.dailyCents * rate
+  }
+  return null
+}

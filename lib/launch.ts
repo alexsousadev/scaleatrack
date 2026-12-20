@@ -160,7 +160,8 @@ export const PRESETS: Preset[] = [
   { id: 'es-latam', name: 'Espanhol, América Latina', text: 'Só Argentina, Chile, Colômbia, Costa Rica, México, Peru e Paraguai.', budget: { BRL: 1500, USD: 280 }, config: { ...WORLD, worldwide: false, countries: ['AR', 'CL', 'CO', 'CR', 'MX', 'PE', 'PY'], excluded: [], structure: 'campaigns', budgetLevel: 'campaign' } },
   { id: 'br-cbo', name: 'Brasil, CBO', text: 'Uma campanha CBO por criativo, entregando só no Brasil.', budget: { BRL: 1500, USD: 280 }, config: { ...BRAZIL, structure: 'campaigns', budgetLevel: 'campaign' } },
   { id: 'br-abo', name: 'Brasil, teste ABO', text: 'Uma campanha com um conjunto por criativo, cada um com o próprio orçamento.', budget: { BRL: 1500, USD: 280 }, config: { ...BRAZIL, structure: 'adsets', budgetLevel: 'adset' } },
-  { id: 'es-escala', name: 'Pré-escala em espanhol', text: 'Os criativos que venderam, juntos no mesmo conjunto, com orçamento dobrado.', budget: { BRL: 3000, USD: 560 }, config: { ...WORLD, structure: 'single', budgetLevel: 'campaign' } },
+  { id: 'br-1-1-x', name: 'Brasil, 1-1-X', text: '1 campanha, 1 conjunto com vários anúncios (CBO ou ABO).', budget: { BRL: 1500, USD: 280 }, config: { ...BRAZIL, structure: 'single', budgetLevel: 'campaign' } },
+  { id: 'es-escala', name: 'Pré-escala em espanhol', text: '1-1-X: os criativos que venderam, juntos no mesmo conjunto, com orçamento dobrado.', budget: { BRL: 3000, USD: 560 }, config: { ...WORLD, structure: 'single', budgetLevel: 'campaign' } },
   { id: 'es-cap', name: 'Custo máximo em espanhol', text: 'Mesmo conjunto, com limite de custo por compra. Confira o valor para a sua oferta.', budget: { BRL: 3000, USD: 560 }, cap: { BRL: 1800 }, config: { ...WORLD, structure: 'single', budgetLevel: 'campaign', bid: 'cap' } },
 ]
 
@@ -179,16 +180,14 @@ export type Plan = { key: string; name: string; adsets: { key: string; name: str
 /** Arvore do que sera criado. A chave identifica cada item ao continuar um envio interrompido. */
 export function launchPlan(c: LaunchConfig): Plan {
   const name = c.name.trim()
-  // ABO e para testar criativo: cada um no proprio conjunto, com o proprio orcamento.
-  const structure = c.budgetLevel === 'adset' && c.structure === 'single' ? 'adsets' : c.structure
   const full = (a: LaunchAd) => `${name}-${a.name.trim()}`
   const leaf = (a: LaunchAd) => ({ key: `ad:${a.id}`, name: full(a), ad: a })
   // Criativos com o mesmo `group` dividem o conjunto; o nome vem do primeiro deles.
   const groups = new Map<string, LaunchAd[]>()
   for (const a of c.ads) { const g = a.group || a.id; groups.set(g, [...(groups.get(g) ?? []), a]) }
   const sets = Array.from(groups).map(([g, list]) => ({ key: `s:${g}`, name: full(list[0]), ads: list.map(leaf) }))
-  if (structure === 'campaigns') return sets.map((s) => ({ key: `c:${s.key.slice(2)}`, name: s.name, adsets: [s] }))
-  if (structure === 'adsets') return [{ key: 'c', name, adsets: sets }]
+  if (c.structure === 'campaigns') return sets.map((s) => ({ key: `c:${s.key.slice(2)}`, name: s.name, adsets: [s] }))
+  if (c.structure === 'adsets') return [{ key: 'c', name, adsets: sets }]
   return [{ key: 'c', name, adsets: [{ key: 's', name, ads: c.ads.map(leaf) }] }]
 }
 
@@ -314,4 +313,32 @@ export function launchFromAdset(campaign: any, adset: any): Partial<LaunchConfig
     ...(ad?.creative?.url_tags ? { urlTags: String(ad.creative.url_tags) } : {}),
     regional: adset.regional_regulated_categories?.length ? { categories: adset.regional_regulated_categories, identities } : null,
   }
+}
+
+/** Remove sufixos de copia anteriores (" (cópia)", " (cópia 2)", " #2") ao duplicar de novo. */
+export function stripCopySuffix(name: string): string {
+  return String(name || '').trim().replace(/(?:\s+\(c[oó]pia(?:\s+\d+)?\)|\s+#\d+)+$/i, '').trim()
+}
+
+/** Calcula nomes livres para 1 a 10 copias de um rascunho. */
+export function previewDuplicateNames(baseName: string, count: number, existingNames?: Iterable<string>): string[] {
+  const n = Math.min(Math.max(Math.trunc(Number(count) || 1), 1), 10)
+  const clean = stripCopySuffix(baseName).trim() || 'Sem nome'
+  const used = new Set(Array.from(existingNames ?? [], (s) => String(s).trim().toLowerCase()))
+  const clip = (v: string) => v.slice(0, 120)
+  if (n === 1) {
+    const first = clip(`${clean} (cópia)`)
+    if (!used.has(first.toLowerCase())) return [first]
+  }
+  const out: string[] = []
+  let idx = 2
+  while (out.length < n) {
+    const suffix = ` #${idx++}`
+    const candidate = `${clean.slice(0, 120 - suffix.length).trimEnd()}${suffix}`
+    const key = candidate.toLowerCase()
+    if (used.has(key)) continue
+    used.add(key)
+    out.push(candidate)
+  }
+  return out
 }

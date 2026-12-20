@@ -12,6 +12,7 @@ import { offerDetail } from './offer-detail'
 import { getOffers, offerScope } from './offers'
 import { getOfferNotes } from './offer-notes'
 import { conditionsText, ACTIONS, LEVELS, PERIODS, whenText } from './rule-config'
+import { LAUNCH_TOOLS } from './mcp-launch'
 import { SUGGEST_TOOLS } from './mcp-suggest'
 import { listRules } from './rules'
 import { getTracking } from './tracking'
@@ -64,8 +65,8 @@ const PERIOD_PROPS = {
 }
 const OFFER_PROP = { oferta: { type: 'string', description: 'Id ou nome da oferta (veja listar_ofertas).' } }
 
-/** write: so cria sugestoes pendentes (nunca mexe na Meta). */
-export type McpTool = { name: string; description: string; inputSchema: any; write?: boolean; run: (ctx: Ctx, a: Args) => Promise<unknown> }
+/** write: modifica dados/sugestoes ou publica na Meta (conforme permissao em /conectar-ia). */
+export type McpTool = { name: string; description: string; inputSchema: any; write?: boolean; openWorld?: boolean; run: (ctx: Ctx, a: Args) => Promise<unknown> }
 type Tool = McpTool
 
 const TOOLS: Tool[] = [
@@ -289,6 +290,7 @@ const TOOLS: Tool[] = [
     },
   },
   ...SUGGEST_TOOLS,
+  ...LAUNCH_TOOLS,
 ]
 
 /* ---------------- JSON-RPC ---------------- */
@@ -308,12 +310,12 @@ export async function handleRpc(ctx: Ctx, msg: RpcMessage) {
         protocolVersion: typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : PROTOCOL,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'scaletrack', title: 'ScaleTrack', version: '1.0.0' },
-        instructions: 'Dados de vendas e tráfego pago do ScaleTrack (leitura; as ferramentas sugerir_* só criam sugestões que a pessoa aprova na tela Sugestões da IA, nunca executam na Meta). Datas no fuso do painel; padrão: últimos 3 dias. Dinheiro em unidades da moeda informada. Comece por listar_ofertas.',
+        instructions: 'Dados de vendas e tráfego pago do ScaleTrack. As ferramentas sugerir_* só criam sugestões pendentes em Sugestões da IA. As ferramentas de subida (opcoes_subida, midias_conta, subir_midia, criar_rascunho, duplicar_rascunho, publicar_campanha) exigem permissão ativada em Conectar IA e publicam pausadas por padrão; estrutura "single" cria 1-1-X (1 campanha, 1 conjunto, vários anúncios) em CBO ou ABO. Datas no fuso do painel; padrão: últimos 3 dias. Dinheiro em unidades da moeda informada. Comece por listar_ofertas ou opcoes_subida.',
       })
     case 'ping':
       return ok(msg.id, {})
     case 'tools/list':
-      return ok(msg.id, { tools: TOOLS.map(({ name, description, inputSchema, write }) => ({ name, description, inputSchema, annotations: write ? { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } : { readOnlyHint: true, openWorldHint: false } })) })
+      return ok(msg.id, { tools: TOOLS.map(({ name, description, inputSchema, write, openWorld }) => ({ name, description, inputSchema, annotations: write ? { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: Boolean(openWorld) } : { readOnlyHint: true, openWorldHint: Boolean(openWorld) } })) })
     case 'tools/call': {
       const tool = TOOLS.find((t) => t.name === msg.params?.name)
       if (!tool) return fail(msg.id, -32602, `Ferramenta desconhecida: ${msg.params?.name}`)

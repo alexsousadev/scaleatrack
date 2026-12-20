@@ -148,6 +148,59 @@ export async function videoChunk(accountId: string, token: string, session: stri
 export const videoFinish = (accountId: string, token: string, session: string, title: string) =>
   post(`act_${accountId}/advideos`, token, { upload_phase: 'finish', upload_session_id: session, title }, VIDEO_GRAPH)
 
+export async function uploadVideoByUrl(accountId: string, token: string, fileUrl: string, title: string): Promise<{ videoId: string }> {
+  const r = await post<{ id: string }>(`act_${accountId}/advideos`, token, { file_url: fileUrl, title: title.slice(0, 100) || 'Vídeo' }, VIDEO_GRAPH)
+  if (!r.id) throw new LaunchError('A Meta não confirmou o envio do vídeo.')
+  return { videoId: String(r.id) }
+}
+
+/** Lista imagens e/ou videos ja enviados para a conta de anuncio na Meta. */
+export async function listAccountMedia(
+  dashboardId: string,
+  accountId: string,
+  kind: 'all' | 'image' | 'video' = 'all',
+  limit = 25,
+) {
+  const { token, currency, name } = await launchAccount(dashboardId, accountId)
+  const cap = Math.min(Math.max(Math.trunc(Number(limit) || 25), 1), 100)
+  const auth = `access_token=${encodeURIComponent(token)}`
+  const avisos: string[] = []
+  const wantImages = kind === 'all' || kind === 'image'
+  const wantVideos = kind === 'all' || kind === 'video'
+
+  const [imagesRes, videosRes] = await Promise.all([
+    wantImages
+      ? graph<{ data?: any[] }>(`${GRAPH}/act_${accountId}/adimages?fields=hash,name,width,height,created_time&limit=${cap}&${auth}`)
+          .then((r) => r.data || [])
+          .catch((e: Error) => { avisos.push(`Imagens: ${e.message}`); return [] as any[] })
+      : Promise.resolve([] as any[]),
+    wantVideos
+      ? graph<{ data?: any[] }>(`${GRAPH}/act_${accountId}/advideos?fields=id,title,length,created_time,status&limit=${cap}&${auth}`)
+          .then((r) => r.data || [])
+          .catch((e: Error) => { avisos.push(`Vídeos: ${e.message}`); return [] as any[] })
+      : Promise.resolve([] as any[]),
+  ])
+
+  return {
+    conta: { id: accountId, nome: name, moeda: currency },
+    imagens: imagesRes.map((img) => ({
+      hash: String(img.hash),
+      nome: String(img.name || ''),
+      largura: Number(img.width) || null,
+      altura: Number(img.height) || null,
+      criado_em: img.created_time ? String(img.created_time) : null,
+    })),
+    videos: videosRes.map((vid) => ({
+      video_id: String(vid.id),
+      titulo: String(vid.title || ''),
+      duracao_s: vid.length != null ? Math.round(Number(vid.length)) : null,
+      status: vid.status?.video_status ? String(vid.status.video_status) : null,
+      criado_em: vid.created_time ? String(vid.created_time) : null,
+    })),
+    avisos,
+  }
+}
+
 /** Capa do video, ou null enquanto a Meta processa. */
 async function videoCover(videoId: string, token: string) {
   const v = await graph<any>(`${GRAPH}/${videoId}?fields=status,picture,thumbnails{uri,is_preferred}&access_token=${encodeURIComponent(token)}`)

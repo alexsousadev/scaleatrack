@@ -7,6 +7,7 @@ import { Field, Modal, Switch, money, usePanel } from '../../components/ui'
 import { COUNTRIES, Choice, Group, LATAM, LOCALES, TagPicker, Toggle, Tree } from './fields'
 import { uploadMedia } from './media'
 import AdPreview from './preview'
+import DuplicateDraftModal from './duplicate-modal'
 import type { LaunchData, Opened } from './page'
 
 type Options = {
@@ -35,7 +36,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   const [uploads, setUploads] = useState<Upload[]>([])
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState<Notice | null>(opened.launch?.result.error ? { tone: 'bad', text: opened.launch.result.error } : null)
-  const [dialog, setDialog] = useState<'publish' | 'template' | 'pixel' | null>(null)
+  const [dialog, setDialog] = useState<'publish' | 'template' | 'pixel' | 'duplicate' | null>(null)
   const [base, setBase] = useState('')
   const [step, setStep] = useState<StepId>(opened.launch && opened.launch.status !== 'draft' ? 'revisao' : 'campanha')
   /** Etapas ja visitadas: so elas mostram o que falta. */
@@ -247,6 +248,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                 {!!options?.recent.length && <optgroup label="Campanhas recentes">{options.recent.map((r) => <option key={r.id} value={`recent:${r.id}`}>{r.name}</option>)}</optgroup>}
               </select>
               <button onClick={saveDraft} disabled={!!busy || uploading} className="btn">{busy === 'save' ? 'Salvando...' : 'Salvar rascunho'}</button>
+              {id && <button type="button" onClick={() => setDialog('duplicate')} disabled={!!busy || uploading} className="btn"><Icon name="copy" /> Duplicar</button>}
             </>
           )}
         </div>
@@ -264,8 +266,8 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
       <div className="grid items-start gap-5 lg:grid-cols-[18rem_minmax(0,1fr)] 2xl:grid-cols-[18rem_minmax(0,1fr)_21rem]">
         <nav aria-label="Estrutura da campanha" className="card min-w-0 space-y-4 p-3 lg:sticky lg:top-6">
           <fieldset disabled={!!busy} className="min-w-0 space-y-4">
-                <Group title={c.structure === 'single' ? 'Criativos do conjunto' : c.structure === 'adsets' ? 'Conjuntos (um por criativo)' : 'Campanhas (uma por criativo)'}
-                       hint={c.structure === 'single' ? 'Todos os criativos ficam no mesmo conjunto.' : 'Cada arquivo novo abre um conjunto. Para pôr mais de um criativo no mesmo conjunto, use "+ Criativo" na linha dele. Público e posicionamentos valem para todos.'}>
+                <Group title={c.structure === 'single' ? '1-1-X · Anúncios do conjunto' : c.structure === 'adsets' ? 'Conjuntos (um por criativo)' : 'Campanhas (uma por criativo)'}
+                       hint={c.structure === 'single' ? 'Todos os anúncios ficam no mesmo conjunto desta campanha.' : 'Cada arquivo novo abre um conjunto. Para pôr mais de um criativo no mesmo conjunto, use "+ Criativo" na linha dele. Público e posicionamentos valem para todos.'}>
                   {c.ads.length === 0 && (
                     <div className="overflow-hidden rounded-lg border border-line text-sm">
                       <TreeRow depth={0} icon="campaigns" name={c.name || 'Nova campanha'} active={step === 'campanha'} onClick={() => go('campanha')} strong />
@@ -332,11 +334,11 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                 </div>
                 <Group title="Estrutura">
                 <div role="radiogroup" aria-label="Como dividir os criativos" className="grid gap-3 sm:grid-cols-3">
-                  {([['campaigns', 'Uma campanha por criativo', 'Cada criativo com orçamento próprio'], ['adsets', 'Um conjunto por criativo', 'Vários conjuntos na mesma campanha'], ['single', 'Todos juntos', 'A Meta escolhe qual criativo entregar']] as const).map(([v, title, text]) => {
+                  {([['campaigns', '1-1-1 por criativo', 'Uma campanha por criativo, cada um com orçamento próprio'], ['adsets', '1-X-1 · Um conjunto por criativo', 'Vários conjuntos na mesma campanha'], ['single', '1-1-X · Vários anúncios juntos', '1 campanha, 1 conjunto e vários anúncios']] as const).map(([v, title, text]) => {
                     const on = c.structure === v
                     return (
                       <label key={v} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-colors focus-within:border-brand sm:flex-col sm:text-center ${on ? 'border-brand bg-brand/10' : 'border-line hover:border-muted'}`}>
-                        <input type="radio" name="structure" className="sr-only" checked={on} onChange={() => set({ structure: v, ...(v === 'single' ? { budgetLevel: 'campaign' as const } : {}) })} />
+                        <input type="radio" name="structure" className="sr-only" checked={on} onChange={() => set({ structure: v })} />
                         <Tree shape={v} active={on} />
                         <span><span className="block text-sm font-medium">{title}</span><span className="mt-0.5 block text-xs text-muted">{text}</span></span>
                       </label>
@@ -345,8 +347,8 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                 </div>
                 </Group>
                 <Group title="Orçamento">
-                  <Choice label="Onde fica" value={c.budgetLevel} onChange={(budgetLevel) => set({ budgetLevel, ...(budgetLevel === 'adset' && c.structure === 'single' ? { structure: 'adsets' as const } : {}) })} options={[['campaign', 'Na campanha (CBO)'], ['adset', 'No conjunto (ABO)']]} />
-                  {c.budgetLevel === 'adset' && <p className="text-xs text-muted">ABO: cada criativo vai para o próprio conjunto, com o orçamento abaixo em cada um.</p>}
+                  <Choice label="Onde fica" value={c.budgetLevel} onChange={(budgetLevel) => set({ budgetLevel })} options={[['campaign', 'Na campanha (CBO)'], ['adset', 'No conjunto (ABO)']]} />
+                  {c.budgetLevel === 'adset' && <p className="text-xs text-muted">{c.structure === 'single' ? 'ABO em 1-1-X: o orçamento fica no único conjunto, dividido entre todos os anúncios dele.' : 'ABO: cada criativo vai para o próprio conjunto, com o orçamento abaixo em cada um.'}</p>}
                   <div className="flex flex-wrap items-end gap-3">
                     <Money key={`b${c.accountId}${base}${quick}`} label={`Por dia, em cada ${c.budgetLevel === 'campaign' ? 'campanha' : 'conjunto'} (${currency})`} cents={c.budgetCents} onChange={(budgetCents) => set({ budgetCents })} />
                     <div className="flex flex-wrap gap-1.5">
@@ -624,6 +626,30 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                      }} />
       )}
       {dialog === 'template' && <TemplateDialog onClose={() => setDialog(null)} onSave={async (name) => { await call('/api/launch', { dashboardId, template: true, name, config: c }); await reload(); setDialog(null); setNotice({ tone: 'good', text: `Modelo "${name}" salvo. Ele aparece no começo desta tela.` }) }} />}
+      {dialog === 'duplicate' && id && (
+        <DuplicateDraftModal
+          dashboardId={dashboardId}
+          source={{ id, name: c.name || 'Sem nome' }}
+          existingNames={data.launches.filter((l) => l.status !== 'template').map((l) => l.name)}
+          onClose={() => setDialog(null)}
+          onCreated={async (created, openFirst) => {
+            if (openFirst && created[0]) {
+              const full = await fetch(`/api/launch?${new URLSearchParams({ dashboardId, id: created[0].id })}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+              if (full) {
+                setId(full.id)
+                setStatus('draft')
+                setResult(undefined)
+                setC(full.config)
+                setDirty(false)
+                setNotice({ tone: 'good', text: `Cópia “${full.name}” criada e aberta para edição.` })
+              }
+            } else {
+              setNotice({ tone: 'good', text: `${created.length} ${created.length === 1 ? 'rascunho criado' : 'rascunhos criados'} na lista. Você pode publicar em lote na tela anterior.` })
+            }
+            await reload()
+          }}
+        />
+      )}
     </div>
   )
 }
