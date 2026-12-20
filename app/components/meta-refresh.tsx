@@ -56,10 +56,6 @@ export default function MetaRefresh() {
       if (failures.length) {
         parts.push(`${failures.length} conta(s) com falha: ${failures.map((r: any) => `${r.name || r.account}: ${r.error || r.balanceError}`).join(' • ')}.`)
       }
-      const inactive = data.inactiveAccounts || []
-      if (inactive.length) {
-        parts.push(`Contas desativadas com campanhas rodando: ${inactive.map((a: any) => `${a.name || a.account} (${a.activeCampaigns})`).join(', ')}. Ative em Integrações para acompanhar.`)
-      }
       if (data.warnings?.length) parts.push(`Avisos da Meta: ${data.warnings.join(' • ')}`)
       setNotice(parts.join(' '))
       setAttention(failures.length > 0)

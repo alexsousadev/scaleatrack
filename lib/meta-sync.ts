@@ -1,6 +1,6 @@
 import { unseal } from './secret-box'
 import { db, initDb } from './db'
-import { countActiveMetaCampaigns, discoverMetaAccounts, syncMetaHourly, syncMetaInsights, syncMetaStatuses } from './meta'
+import { discoverMetaAccounts, syncMetaHourly, syncMetaInsights, syncMetaStatuses } from './meta'
 import { syncMetaCountry } from './meta-country'
 import { converter } from './fx'
 import { repairCurrency } from './orders'
@@ -21,7 +21,7 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
           WHERE platform = 'meta' AND COALESCE(access_token, '') <> ''${dashboardId ? ' AND dashboard_id = ?' : ''}`,
     args: dashboardId ? [dashboardId] : [],
   })
-  // Uma conta so: pula a busca de contas novas e o aviso das desligadas.
+  // Uma conta so: pula a busca de contas novas.
   for (const t of accountId ? [] : tokens.rows as any[]) {
     try {
       await discoverMetaAccounts(t.dashboard_id, unseal(t.access_token))
@@ -139,28 +139,8 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
   const queue = [...accounts.rows]
   await Promise.all(Array.from({ length: 3 }, async () => { for (let a; (a = queue.shift()); ) await syncAccount(a) }))
 
-  // Conta desativada com campanha rodando some do painel: avisar em vez de esconder.
-  const disabled = await db.execute({
-    sql: `SELECT account_id, name, access_token FROM ad_accounts
-          WHERE enabled = 0 AND platform = 'meta' AND COALESCE(access_token, '') <> ''${dashboardId ? ' AND dashboard_id = ?' : ''}`,
-    args: dashboardId ? [dashboardId] : [],
-  })
-  // Tres por vez, como as ligadas: muitas contas paradas de uma vez estouravam o limite de consultas da Meta.
-  const checked: ({ account: any; name: any; activeCampaigns: number } | null)[] = []
-  const idle = [...(accountId ? [] : disabled.rows as any[])]
-  await Promise.all(Array.from({ length: 3 }, async () => {
-    for (let a; (a = idle.shift()); ) {
-      try {
-        checked.push({ account: a.account_id, name: a.name, activeCampaigns: await countActiveMetaCampaigns(a.account_id, unseal(a.access_token)) })
-      } catch (e: any) {
-        warnings.push(`${a.name || a.account_id}: ${e?.message || 'falha'}`)
-      }
-    }
-  }))
-  const inactiveAccounts = checked.filter((a) => a && a.activeCampaigns > 0)
-
   return {
     ok: !warnings.length && !results.some((r) => r.error || r.balanceError),
-    accounts: accounts.rows.length, results, inactiveAccounts, warnings,
+    accounts: accounts.rows.length, results, warnings,
   }
 }

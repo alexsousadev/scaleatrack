@@ -48,8 +48,7 @@
 6. **[2026-12-16] Campanha ACTIVE no banco que nao existe mais na Meta**
    A Graph API omite excluidos/arquivados, entao o upsert nunca os corrige.
    Do instead: apos listar tudo, marcar como ARCHIVED o que nao voltou (`syncMetaStatuses`).
-7. **[2026-12-16] Campanha ativa em conta nao importada/desativada**
-   Do instead: ler o aviso ao lado de "Atualizar contas" e ativar a conta em Integracoes.
+7. **[2026-12-19] Contas desativadas (`enabled = 0`) nao sao consultadas nem avisadas no sync da Meta** — Do instead: nao chamar Graph API nem exibir banner para contas desativadas (removido por decisao do usuario e para poupar rate limit).
 
 ## Rastreamento
 1. **[2026-12-16] Hotmart devolve src/sck/xcod em `data.purchase.origin`, nao em `tracking`**
