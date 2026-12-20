@@ -8,6 +8,7 @@ import Icon from '../../components/icons'
 import { decimal, money, num, pct, useQuery } from '../../components/ui'
 import { AnalyzeAllOffers } from './analyze'
 import PageLink from '../../components/page-link'
+import { hostingerWebsite } from '@/lib/hostinger'
 import JoinOffers, { joinable } from './join'
 import { STEPS, OfferForm, doneCount, sendOffer, type OfferRow, type OffersData } from './shared'
 
@@ -141,11 +142,12 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
         <div className="card overflow-x-auto">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-line text-left text-xs text-muted">
-              {['Oferta', 'Status', 'Lucro', 'Faturamento', 'Gasto', 'ROAS', 'Margem', 'Vendas'].map((h, i) => <th key={h} className={`whitespace-nowrap px-4 py-3 font-medium ${i > 1 ? 'text-right' : ''}`}>{h}</th>)}
+              {['Oferta', 'Status', 'Lucro', 'Faturamento', 'Gasto', 'ROAS', 'Margem', 'Vendas', 'Página'].map((h, i) => <th key={h} className={`whitespace-nowrap px-4 py-3 font-medium ${i > 1 ? 'text-right' : ''}`}>{h}</th>)}
             </tr></thead>
             <tbody>
               {rows.map((o) => {
                 const r = resultOf(o)
+                const editPage = hostingerWebsite(o.pageUrl, o.adLanding)
                 return (
                   <tr key={o.id} className="border-b border-line/60 last:border-0 hover:bg-panel-2/50">
                     <td className="px-4 py-2.5"><Link href={`/ofertas?id=${o.id}`} className="block w-48 truncate font-medium hover:underline md:w-72" title={o.name}>{o.name}</Link><PageLink url={o.pageUrl} fallback={o.adLanding} className="w-48 md:w-72" /></td>
@@ -156,6 +158,13 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
                     <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">{r?.roas != null ? `${decimal(r.roas, 2)}x` : '—'}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">{pct(margin(r), 0)}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums">{r ? num(r.sales) : '—'}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                      {editPage ? (
+                        <a href={editPage.url} target="_blank" rel="noopener noreferrer" title={`Abrir ${editPage.site} na Hostinger`} className="btn h-8 px-2.5 text-xs">
+                          <Icon name="edit" className="h-3.5 w-3.5" /> Editar página
+                        </a>
+                      ) : <span className="text-muted">—</span>}
+                    </td>
                   </tr>
                 )
               })}
@@ -217,6 +226,7 @@ function Status({ value, name, onChange }: { value: OfferRow['status']; name: st
 function OfferCard({ offer: o, result: r, ready, currency, status, onStatus, similar, onJoin }: { similar: number; onJoin: () => void; offer: OfferRow; result?: Result; ready: boolean; currency: string; status: OfferRow['status']; onStatus: (s: OfferRow['status']) => void }) {
   const done = doneCount(o)
   const joined = o.merged.length + o.linked.length
+  const editPage = hostingerWebsite(o.pageUrl, o.adLanding)
   const cells: [string, string, string][] = [
     ['Faturamento', money(r?.revenue, currency), r ? 'text-sky' : 'text-muted'],
     ['Gasto com anúncio', money(r?.spend, currency), r ? 'text-warn' : 'text-muted'],
@@ -244,6 +254,11 @@ function OfferCard({ offer: o, result: r, ready, currency, status, onStatus, sim
       <div className="grid grid-cols-2 gap-2 p-3">
         <Link href={`/ofertas?id=${o.id}`} className="btn btn-primary"><Icon name="settings" /> Gerenciar</Link>
         <Link href={`/anuncios?oferta=${encodeURIComponent(o.name)}&aba=meta`} className="btn"><Icon name="campaigns" /> Tráfego</Link>
+        {editPage && (
+          <a href={editPage.url} target="_blank" rel="noopener noreferrer" title={`Abrir ${editPage.site} na Hostinger`} className="btn col-span-2">
+            <Icon name="edit" /> Editar página <Icon name="external" className="h-3.5 w-3.5 text-muted" />
+          </a>
+        )}
         <button type="button" onClick={onJoin} className={`btn col-span-2 ${similar ? 'border-brand/60 text-brand' : ''}`}>{similar ? `Juntar com ${num(similar)} ${similar === 1 ? 'parecida' : 'parecidas'}` : joined ? 'Juntar ou separar' : 'Juntar com outra oferta'}</button>
       </div>
     </li>

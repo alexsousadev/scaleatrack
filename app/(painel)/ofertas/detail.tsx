@@ -13,6 +13,7 @@ import Refs from './refs'
 import ShareModal from '../../components/share-modal'
 import AudiencePanel from '../../components/audience-panel'
 import PageLink from '../../components/page-link'
+import { hostingerWebsite } from '@/lib/hostinger'
 import { OfferForm, STEPS, doneCount, sendOffer, stepDone, type OfferRow, type OffersData, type StepId } from './shared'
 
 const URL_TEMPLATE =
@@ -33,6 +34,7 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
   const [removing, setRemoving] = useState(false)
   const [error, setError] = useState('')
   const save = async (patch: Record<string, unknown>) => { await sendOffer('PATCH', { dashboardId, id: offer.id, ...patch }); await reload() }
+  const editPage = hostingerWebsite(offer.pageUrl, offer.adLanding)
 
   return (
     <div className="space-y-5">
@@ -45,6 +47,11 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
         <AnalyzeOffer offer={offer} />
         <button onClick={() => setSharing(true)} className="btn"><Icon name="external" /> Compartilhar</button>
         <Link href="/ofertas" className="btn">Trocar oferta</Link>
+        {editPage && (
+          <a href={editPage.url} target="_blank" rel="noopener noreferrer" title={`Abrir ${editPage.site} na Hostinger`} className="btn">
+            <Icon name="edit" /> Editar página <Icon name="external" className="h-3.5 w-3.5 text-muted" />
+          </a>
+        )}
         <button onClick={() => setEditing(true)} className="btn"><Icon name="edit" /> Editar oferta</button>
       </section>
 
