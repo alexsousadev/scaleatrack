@@ -1,7 +1,7 @@
 import { unseal } from './secret-box'
 import { db, initDb } from './db'
 import {
-  adsetBody, campaignBody, creativeBody, launchFromAdset, launchPlan, launchProblems, normalizeLaunch, startTimeOf, videosOf, EXTRAS,
+  adsetBody, campaignBody, creativeBody, launchFromAdset, launchPlan, launchProblems, mergeLaunchPages, normalizeLaunch, startTimeOf, videosOf, EXTRAS,
   type LaunchConfig,
 } from './launch'
 import { GRAPH, graph, graphAll } from './meta'
@@ -69,25 +69,36 @@ export async function launchOptions(dashboardId: string, accountId: string) {
   const warnings: string[] = []
   const safe = <T>(label: string, p: Promise<T>, fallback: T) => p.catch((e: Error) => { warnings.push(`${label}: ${e.message}`); return fallback })
   const pagesOf = 'id,name'
-  const [info, pixels, businesses, campaigns] = await Promise.all([
+  let businessWarning = ''
+  const [info, pixels, businesses, promotePages, accountPages, campaigns] = await Promise.all([
     graph<any>(`${GRAPH}/act_${accountId}?fields=min_daily_budget,business{id,name}&${auth}`),
     safe('Pixels', graphAll<any>(`${GRAPH}/act_${accountId}/adspixels?fields=id,name&limit=100&${auth}`), []),
-    safe('Páginas', graphAll<any>(`${GRAPH}/me/businesses?fields=id,name,owned_pages.limit(100){${pagesOf}},client_pages.limit(100){${pagesOf}}&limit=50&${auth}`), []),
+    graphAll<any>(`${GRAPH}/me/businesses?fields=id,name,owned_pages.limit(100){${pagesOf}},client_pages.limit(100){${pagesOf}}&limit=50&${auth}`)
+      .catch((e: Error) => { businessWarning = `Páginas: ${e.message}`; return [] as any[] }),
+    graphAll<any>(`${GRAPH}/act_${accountId}/promote_pages?fields=id,name&limit=100&${auth}`).catch(() => [] as any[]),
+    graphAll<any>(`${GRAPH}/me/accounts?fields=id,name&limit=100&${auth}`).catch(() => [] as any[]),
     safe('Campanhas recentes', graph<any>(
       `${GRAPH}/act_${accountId}/campaigns?fields=id,name,daily_budget,bid_strategy,objective,adsets.limit(1){id,name,daily_budget,bid_strategy,bid_amount,promoted_object,targeting,regional_regulated_categories,regional_regulation_identities,ads.limit(1){${CREATIVE}}}&limit=25&${auth}`,
     ).then((r) => r.data || []), [] as any[]),
   ])
+  if (businessWarning && !promotePages.length && !accountPages.length) warnings.push(businessWarning)
+
   const recent = (campaigns as any[])
     .filter((c) => c.objective === 'OUTCOME_SALES' && c.adsets?.data?.[0])
     .map((c) => ({ id: String(c.id), name: String(c.name), config: launchFromAdset(c, c.adsets.data[0]) }))
 
-  const names = new Map<string, string>()
-  for (const b of businesses) for (const p of [...(b.owned_pages?.data || []), ...(b.client_pages?.data || [])]) names.set(String(p.id), String(p.name))
-  // O token nao le o Instagram da pagina; as campanhas antigas mostram qual conta cada pagina usa.
-  const instagram = new Map<string, string>()
-  for (const r of recent) if (r.config.pageId && r.config.instagramId && !instagram.has(r.config.pageId)) instagram.set(r.config.pageId, r.config.instagramId)
-  const used = [...new Set(recent.map((r) => r.config.pageId).filter((x): x is string => !!x))]
-  const pages = [...new Set([...used, ...names.keys()])].map((id) => ({ id, name: names.get(id) ?? `Página ${id}`, instagramId: instagram.get(id) ?? '', used: used.includes(id) }))
+  const businessPages = businesses.flatMap((b: any) => [...(b.owned_pages?.data || []), ...(b.client_pages?.data || [])])
+  const known = new Set(
+    [...promotePages, ...businessPages, ...accountPages]
+      .filter((p: any) => p?.id && p?.name)
+      .map((p: any) => String(p.id)),
+  )
+  const missing = [...new Set(recent.map((r) => r.config.pageId).filter((id): id is string => !!id && !known.has(id)))].slice(0, 10)
+  const directPages = (await Promise.all(
+    missing.map((id) => graph<any>(`${GRAPH}/${encodeURIComponent(id)}?fields=id,name&${auth}`).catch(() => null)),
+  )).filter((p): p is { id: string; name?: string } => Boolean(p?.id && p?.name))
+
+  const pages = mergeLaunchPages({ recent, promotePages, businessPages, accountPages, directPages })
 
   return {
     business: info.business ? { id: String(info.business.id), name: String(info.business.name) } : null,
@@ -147,6 +158,59 @@ export async function videoChunk(accountId: string, token: string, session: stri
 
 export const videoFinish = (accountId: string, token: string, session: string, title: string) =>
   post(`act_${accountId}/advideos`, token, { upload_phase: 'finish', upload_session_id: session, title }, VIDEO_GRAPH)
+
+export async function uploadVideoByUrl(accountId: string, token: string, fileUrl: string, title: string): Promise<{ videoId: string }> {
+  const r = await post<{ id: string }>(`act_${accountId}/advideos`, token, { file_url: fileUrl, title: title.slice(0, 100) || 'Vídeo' }, VIDEO_GRAPH)
+  if (!r.id) throw new LaunchError('A Meta não confirmou o envio do vídeo.')
+  return { videoId: String(r.id) }
+}
+
+/** Lista imagens e/ou videos ja enviados para a conta de anuncio na Meta. */
+export async function listAccountMedia(
+  dashboardId: string,
+  accountId: string,
+  kind: 'all' | 'image' | 'video' = 'all',
+  limit = 25,
+) {
+  const { token, currency, name } = await launchAccount(dashboardId, accountId)
+  const cap = Math.min(Math.max(Math.trunc(Number(limit) || 25), 1), 100)
+  const auth = `access_token=${encodeURIComponent(token)}`
+  const avisos: string[] = []
+  const wantImages = kind === 'all' || kind === 'image'
+  const wantVideos = kind === 'all' || kind === 'video'
+
+  const [imagesRes, videosRes] = await Promise.all([
+    wantImages
+      ? graph<{ data?: any[] }>(`${GRAPH}/act_${accountId}/adimages?fields=hash,name,width,height,created_time&limit=${cap}&${auth}`)
+          .then((r) => r.data || [])
+          .catch((e: Error) => { avisos.push(`Imagens: ${e.message}`); return [] as any[] })
+      : Promise.resolve([] as any[]),
+    wantVideos
+      ? graph<{ data?: any[] }>(`${GRAPH}/act_${accountId}/advideos?fields=id,title,length,created_time,status&limit=${cap}&${auth}`)
+          .then((r) => r.data || [])
+          .catch((e: Error) => { avisos.push(`Vídeos: ${e.message}`); return [] as any[] })
+      : Promise.resolve([] as any[]),
+  ])
+
+  return {
+    conta: { id: accountId, nome: name, moeda: currency },
+    imagens: imagesRes.map((img) => ({
+      hash: String(img.hash),
+      nome: String(img.name || ''),
+      largura: Number(img.width) || null,
+      altura: Number(img.height) || null,
+      criado_em: img.created_time ? String(img.created_time) : null,
+    })),
+    videos: videosRes.map((vid) => ({
+      video_id: String(vid.id),
+      titulo: String(vid.title || ''),
+      duracao_s: vid.length != null ? Math.round(Number(vid.length)) : null,
+      status: vid.status?.video_status ? String(vid.status.video_status) : null,
+      criado_em: vid.created_time ? String(vid.created_time) : null,
+    })),
+    avisos,
+  }
+}
 
 /** Capa do video, ou null enquanto a Meta processa. */
 async function videoCover(videoId: string, token: string) {

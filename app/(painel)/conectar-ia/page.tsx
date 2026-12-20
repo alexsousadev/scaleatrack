@@ -1,16 +1,36 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Loading, usePanel } from '../../components/ui'
+import { Loading, Switch, usePanel } from '../../components/ui'
 
+type LaunchPolicy = { enabled: boolean; allowActivate: boolean }
 type Data = {
   url: string
+  launchPolicy: LaunchPolicy
   connections: { id: string; name: string; created_at: string; last_used_at: string | null }[]
   activity: { id: string; name: string; tool: string; ok: number; ms: number | null; created_at: string }[]
 }
 
 const TOOL_LABELS: Record<string, string> = {
-  listar_ofertas: 'Listar ofertas', resultado_oferta: 'Resultado da oferta', resumo: 'Resumo financeiro', campanhas: 'Campanhas', pedidos: 'Pedidos',
+  listar_ofertas: 'Listar ofertas',
+  resultado_oferta: 'Resultado da oferta',
+  diario_oferta: 'Diário da oferta',
+  resumo: 'Resumo financeiro',
+  campanhas: 'Campanhas',
+  criativos: 'Criativos',
+  testes: 'Testes',
+  rastreamento: 'Rastreamento',
+  regras: 'Regras',
+  pedidos: 'Pedidos',
+  sugerir_pausa: 'Sugerir pausa',
+  sugerir_orcamento: 'Sugerir orçamento',
+  sugerir_rascunho: 'Sugerir rascunho',
+  opcoes_subida: 'Opções de subida',
+  midias_conta: 'Mídias da conta',
+  subir_midia: 'Subir mídia',
+  criar_rascunho: 'Criar rascunho',
+  duplicar_rascunho: 'Duplicar rascunho',
+  publicar_campanha: 'Publicar campanha',
 }
 
 const GUIDES: Record<string, (url: string) => React.ReactNode[]> = {
@@ -63,6 +83,27 @@ export default function ConnectAiPage() {
     await load()
   }
 
+  async function updatePolicy(patch: Partial<LaunchPolicy>) {
+    if (!data) return
+    const next: LaunchPolicy = {
+      enabled: patch.enabled ?? data.launchPolicy.enabled,
+      allowActivate: (patch.enabled ?? data.launchPolicy.enabled) ? (patch.allowActivate ?? data.launchPolicy.allowActivate) : false,
+    }
+    setData({ ...data, launchPolicy: next })
+    const r = await fetch('/api/integrations/mcp', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dashboardId, ...next }),
+    }).catch(() => null)
+    const j = await r?.json().catch(() => null)
+    if (!r?.ok || !j?.launchPolicy) {
+      setError(j?.error || 'Não foi possível salvar a permissão.')
+      await load()
+      return
+    }
+    setData((prev) => (prev ? { ...prev, launchPolicy: j.launchPolicy } : prev))
+  }
+
   if (error) return <p role="alert" className="text-sm text-bad">{error}</p>
   if (!data) return <Loading rows={3} />
 
@@ -85,6 +126,26 @@ export default function ConnectAiPage() {
         <ol className="list-decimal space-y-2 pl-5 text-sm">
           {GUIDES[tab](data.url).map((step, i) => <li key={i}>{step}</li>)}
         </ol>
+      </section>
+
+      <section className="card space-y-4 p-4 md:p-5">
+        <h2 className="font-semibold">Subida de campanhas pelo MCP</h2>
+        <div className="flex items-start gap-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">Permitir subir campanhas pelo MCP</p>
+            <p className="text-sm text-muted">Libera a IA a criar/duplicar rascunhos, enviar mídia por URL e publicar campanhas pausadas na Meta.</p>
+          </div>
+          <Switch checked={data.launchPolicy.enabled} onChange={(enabled) => void updatePolicy({ enabled })} label="Permitir subir campanhas pelo MCP" />
+        </div>
+        {data.launchPolicy.enabled && (
+          <div className="flex items-start gap-4 border-t border-line pt-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">Permitir ativar campanhas automaticamente</p>
+              <p className="text-sm text-muted">Libera ativar na Meta ao publicar (ativar: true), sempre respeitando o teto diário configurado em Regras.</p>
+            </div>
+            <Switch checked={data.launchPolicy.allowActivate} onChange={(allowActivate) => void updatePolicy({ allowActivate })} label="Permitir ativar campanhas automaticamente" />
+          </div>
+        )}
       </section>
 
       <section className="card p-4 md:p-5">

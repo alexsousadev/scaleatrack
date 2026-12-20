@@ -34,6 +34,45 @@ export function validateHookUrl(raw: string, kind?: string) {
   return u.href
 }
 
+export async function assertSafePublicUrl(raw: string): Promise<string> {
+  const url = validateHookUrl(raw)
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
+  if (!isIP(host)) {
+    const found = await lookup(host, { all: true })
+    if (!found.length || found.some((a) => privateIp(a.address))) throw new Error('Endereço interno não é permitido.')
+  }
+  return url
+}
+
+export async function fetchSafePublicBytes(
+  raw: string,
+  opts: { maxBytes: number; contentPrefix?: string; timeoutMs?: number },
+): Promise<{ bytes: Buffer; contentType: string; finalUrl: string }> {
+  let current = await assertSafePublicUrl(raw)
+  const timeoutMs = opts.timeoutMs ?? 20000
+  for (let hop = 0; hop <= 3; hop++) {
+    const res = await fetch(current, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) })
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      if (!location || hop === 3) throw new Error('Muitos redirecionamentos ao baixar a mídia.')
+      current = await assertSafePublicUrl(new URL(location, current).href)
+      continue
+    }
+    if (!res.ok) throw new Error(`Não foi possível baixar a mídia (HTTP ${res.status}).`)
+    const contentType = (res.headers.get('content-type') || '').toLowerCase()
+    if (opts.contentPrefix && !contentType.startsWith(opts.contentPrefix.toLowerCase())) {
+      throw new Error(`Tipo de arquivo inválido (${contentType || 'desconhecido'}). Esperado: ${opts.contentPrefix}*`)
+    }
+    const len = Number(res.headers.get('content-length') || 0)
+    if (len > opts.maxBytes) throw new Error(`Arquivo maior que o limite permitido (${Math.round(opts.maxBytes / (1024 * 1024))} MB).`)
+    const bytes = Buffer.from(await res.arrayBuffer())
+    if (!bytes.length) throw new Error('O arquivo baixado está vazio.')
+    if (bytes.length > opts.maxBytes) throw new Error(`Arquivo maior que o limite permitido (${Math.round(opts.maxBytes / (1024 * 1024))} MB).`)
+    return { bytes, contentType, finalUrl: current }
+  }
+  throw new Error('Não foi possível baixar a mídia.')
+}
+
 export async function sendHook(hook: { kind: string; url: string; chat_id?: string | null }, event: string, payload: Record<string, unknown>, text: string) {
   const url = validateHookUrl(hook.url, hook.kind)
   const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
