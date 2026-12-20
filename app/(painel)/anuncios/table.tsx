@@ -545,7 +545,7 @@ export default function MetaTable({ offer }: { offer: string }) {
           {trail.map((item, index) => (
             <span key={`${item.level}:${item.id}`} className="flex items-center gap-2">
               <span className="text-muted">/</span>
-              <button onClick={() => backTo(index)} className="text-muted hover:text-fg max-w-[260px] truncate">
+              <button onClick={() => backTo(index)} className="text-muted hover:text-fg max-w-md truncate" title={item.name}>
                 {item.name}
               </button>
             </span>
@@ -601,7 +601,7 @@ export default function MetaTable({ offer }: { offer: string }) {
           : <>Nenhum dado nesse período. Confira se as contas estão ativas em <Link href="/integracoes" className="text-brand hover:underline">Integrações</Link> e clique em Atualizar.</>}
         </Empty>
       ) : (
-        <div className="card max-h-[75dvh] overflow-auto">
+        <div tabIndex={0} role="region" aria-label={`Tabela de ${current.title.toLowerCase()}`} className="card max-h-[75dvh] overflow-auto">
           <table className="w-full border-separate border-spacing-0 text-sm">
             <thead>
               <tr>
@@ -650,16 +650,16 @@ export default function MetaTable({ offer }: { offer: string }) {
                     className={`group ${childLevel(level) ? 'cursor-pointer' : ''} ${live ? '' : 'text-muted [&>td:not(:first-child)]:opacity-60'}`}
                   >
                     <td className="sticky left-0 z-10 border-b border-line/60 bg-panel px-4 py-2.5 group-hover:bg-panel-2">
-                      <div className="flex w-48 items-center gap-2.5 md:w-72 md:gap-3">
+                      <div className="flex min-w-[220px] max-w-[260px] items-center gap-2 sm:min-w-[300px] sm:max-w-[360px] md:min-w-[420px] md:max-w-[520px] md:gap-2.5 lg:min-w-[460px] lg:max-w-[560px]">
                         {level !== 'account' && <input type="checkbox" checked={selected.has(r.id)} onClick={(e) => e.stopPropagation()} onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n })} aria-label={`Selecionar ${r.name}`} className="h-4 w-4 shrink-0" />}
                         {level === 'account' ? <span className={`h-2 w-2 shrink-0 rounded-full ${r.status === 'ACTIVE' ? 'bg-good' : 'bg-line'}`} /> : (
                           <Power on={on} live={live} busy={switching.has(r.id)} locked={['ARCHIVED', 'DELETED'].includes(r.status) || !r.ownStatus} name={r.name} onToggle={() => (on ? void turn(r, false) : setAsking(r))} />
                         )}
                         <div className="min-w-0 flex-1">
                           {childLevel(level)
-                            ? <button className="block max-w-full truncate text-left font-medium hover:underline" title={r.name}>{r.name}</button>
-                            : <button type="button" onClick={() => open(r)} className="block max-w-full truncate text-left font-medium hover:underline" title={r.name}>{r.name}</button>}
-                          <div className={`truncate text-xs ${live && level !== 'account' ? 'text-good' : 'text-muted'}`}>{switching.has(r.id) ? 'Salvando...' : statusLabel(r.status)}</div>
+                            ? <button type="button" className="block w-full whitespace-normal break-words [overflow-wrap:anywhere] text-left font-medium leading-snug hover:underline" title={r.name}>{r.name}</button>
+                            : <button type="button" onClick={() => open(r)} className="block w-full whitespace-normal break-words [overflow-wrap:anywhere] text-left font-medium leading-snug hover:underline" title={r.name}>{r.name}</button>}
+                          <div className={`mt-0.5 truncate text-xs ${live && level !== 'account' ? 'text-good' : 'text-muted'}`}>{switching.has(r.id) ? 'Salvando...' : statusLabel(r.status)}</div>
                         </div>
                         {level !== 'account' && (
                           <button type="button" onClick={(e) => { e.stopPropagation(); open(r) }} aria-label={`Ver criativo de ${r.name}`} title={Number(media[r.id]?.total) > 1 ? `${media[r.id].total} anúncios. Clique para ver` : 'Ver criativo'} className="relative shrink-0">
@@ -667,8 +667,12 @@ export default function MetaTable({ offer }: { offer: string }) {
                             {Number(media[r.id]?.total) > 1 && <span className="absolute -bottom-1 -right-1.5 rounded-full bg-accent px-1.5 text-[11px] font-medium leading-4 tabular-nums text-white">{media[r.id].total}</span>}
                           </button>
                         )}
-                        {(level === 'campaign' || level === 'adset') && <button type="button" onClick={(e) => { e.stopPropagation(); setCopying(r) }} aria-label={`Duplicar ${r.name}`} title="Duplicar" disabled={['ARCHIVED', 'DELETED'].includes(r.status)} className="-my-1 hidden h-9 w-9 shrink-0 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg disabled:opacity-40 md:grid"><Icon name="copy" /></button>}
-                        {level !== 'account' && <button type="button" onClick={(e) => { e.stopPropagation(); open(r) }} aria-label={`Ver anúncio de ${r.name}`} title="Ver anúncio" className="-my-1 hidden h-9 w-9 shrink-0 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg md:grid"><Icon name="eye" /></button>}
+                        {level !== 'account' && (
+                          <div className="hidden shrink-0 items-center gap-0.5 md:flex">
+                            {(level === 'campaign' || level === 'adset') && <button type="button" onClick={(e) => { e.stopPropagation(); setCopying(r) }} aria-label={`Duplicar ${r.name}`} title="Duplicar" disabled={['ARCHIVED', 'DELETED'].includes(r.status)} className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg disabled:opacity-40"><Icon name="copy" /></button>}
+                            <button type="button" onClick={(e) => { e.stopPropagation(); open(r) }} aria-label={`Ver anúncio de ${r.name}`} title="Ver anúncio" className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg"><Icon name="eye" /></button>
+                          </div>
+                        )}
                       </div>
                     </td>
                     {isCol('bid') && <Td muted={Number(r.bidAmount || r.budget || 0) <= 0}>{bidOrBudgetLabel(r, r.accountCurrency || currency, (level === 'campaign' || level === 'adset') && r.ownStatus ? (kind) => startEdit(r, kind) : undefined)}</Td>}

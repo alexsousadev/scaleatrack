@@ -441,15 +441,6 @@ export async function discoverMetaAccounts(dashboardId: string, accessToken: str
   })))
 }
 
-/** Conta campanhas ativas sem gravar nada (aviso de contas desativadas no painel). */
-export async function countActiveMetaCampaigns(accountId: string, accessToken: string) {
-  const filter = encodeURIComponent(JSON.stringify(['ACTIVE']))
-  const rows = await graphAll<any>(
-    `${GRAPH}/act_${accountId}/campaigns?fields=id&effective_status=${filter}&limit=500&access_token=${encodeURIComponent(accessToken)}`,
-  )
-  return rows.length
-}
-
 /** Lista as contas de anuncio do token, pra tela de integracao. */
 export async function listMetaAdAccounts(accessToken: string) {
   const result = await listMetaAdAccountsWithDiagnostics(accessToken)
