@@ -486,3 +486,35 @@ export function removeAdInConfig(c: LaunchConfig, adId: string): LaunchConfig {
     }),
   }
 }
+
+/** Extrai um ID numerico de pagina a partir de numero puro ou URL do Facebook. */
+export function extractFacebookPageId(raw: string): string | null {
+  const value = String(raw || '').trim()
+  if (!value) return null
+  if (/^\d{5,25}$/.test(value)) return value
+  if (!/(?:facebook|fb)\.com/i.test(value)) return null
+  const normalized = /^https?:\/\//i.test(value) ? value : `https://${value}`
+  try {
+    const u = new URL(normalized)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
+    const qId = u.searchParams.get('id')
+    if (qId && /^\d{5,25}$/.test(qId)) return qId
+    const seg = u.pathname.split('/').filter(Boolean).pop() || ''
+    if (/^\d{5,25}$/.test(seg)) return seg
+    const tail = /-(\d{5,25})$/.exec(seg)
+    return tail ? tail[1] : null
+  } catch {
+    return null
+  }
+}
+
+const foldText = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+/** Filtra paginas por nome (sem acento), trecho do ID ou link do Facebook colado. */
+export function filterLaunchPages(pages: LaunchPageOption[], query: string): LaunchPageOption[] {
+  const q = String(query || '').trim()
+  if (!q) return pages
+  const normQ = foldText(q)
+  const pastedId = extractFacebookPageId(q)
+  return pages.filter((p) => foldText(p.name).includes(normQ) || p.id.includes(normQ) || (pastedId != null && p.id === pastedId))
+}

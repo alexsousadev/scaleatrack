@@ -8,6 +8,7 @@ import { COUNTRIES, Choice, Group, LATAM, LOCALES, TagPicker, Toggle, Tree } fro
 import { uploadMedia } from './media'
 import AdPreview from './preview'
 import DuplicateDraftModal from './duplicate-modal'
+import PagePicker from './page-picker'
 import type { LaunchData, Opened } from './page'
 
 type Options = {
@@ -33,6 +34,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   const [status, setStatus] = useState(opened.launch?.status ?? 'draft')
   const [result, setResult] = useState(opened.launch?.result)
   const [options, setOptions] = useState<Options | null>(null)
+  const [refreshingOptions, setRefreshingOptions] = useState(false)
   const [uploads, setUploads] = useState<Upload[]>([])
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState<Notice | null>(opened.launch?.result.error ? { tone: 'bad', text: opened.launch.result.error } : null)
@@ -55,23 +57,40 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   const toggle = (list: string[], key: string, on: boolean) => (on ? [...list, key] : list.filter((x) => x !== key))
   const currency = options?.currency ?? data.accounts.find((a) => a.id === c.accountId)?.currency ?? 'BRL'
 
+  async function fetchOptions(accountId: string, applyDefaults: boolean, isAlive: () => boolean = () => account.current === accountId) {
+    const r = await fetch(`/api/launch/options?${new URLSearchParams({ dashboardId, accountId })}`)
+    const j = await r.json()
+    if (!r.ok) throw new Error(j.error)
+    const o = j as Options
+    if (!isAlive()) return
+    setOptions(o)
+    if (applyDefaults) {
+      const preset = PRESETS.find((p) => p.id === opened.preset)
+      setC((old) => { const next = { ...old, ...o.recent[0]?.config }; return preset ? withPreset(next, preset, o.currency) : next })
+      setBase(preset ? `preset:${preset.id}` : o.recent[0] ? `recent:${o.recent[0].id}` : '')
+    }
+  }
+
+  async function refreshOptions() {
+    if (!c.accountId || refreshingOptions) return
+    setRefreshingOptions(true)
+    try {
+      await fetchOptions(c.accountId, false)
+    } catch (e: any) {
+      setNotice({ tone: 'bad', text: `Não foi possível atualizar as páginas. ${e?.message || ''}`.trim() })
+    } finally {
+      setRefreshingOptions(false)
+    }
+  }
+
   useEffect(() => {
     if (!c.accountId) return
     let live = true
     account.current = c.accountId
     setOptions(null)
-    fetch(`/api/launch/options?${new URLSearchParams({ dashboardId, accountId: c.accountId })}`)
-      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j as Options })
-      .then((o) => {
-        if (!live) return
-        setOptions(o)
-        if (!skipFill.current) {
-          const preset = PRESETS.find((p) => p.id === opened.preset)
-          setC((old) => { const next = { ...old, ...o.recent[0]?.config }; return preset ? withPreset(next, preset, o.currency) : next })
-          setBase(preset ? `preset:${preset.id}` : o.recent[0] ? `recent:${o.recent[0].id}` : '')
-        }
-        skipFill.current = false
-      })
+    const applyDefaults = !skipFill.current
+    skipFill.current = false
+    fetchOptions(c.accountId, applyDefaults, () => live)
       .catch((e) => { if (live) setNotice({ tone: 'bad', text: `Não foi possível ler esta conta na Meta. ${e.message}` }) })
     return () => { live = false }
   }, [c.accountId, dashboardId, opened.preset])
@@ -534,13 +553,28 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                 <Group title="Quem anuncia">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Field label="Página do Facebook">
-                        <select value={c.pageId} disabled={!options} onChange={(e) => set({ pageId: e.target.value, instagramId: options?.pages.find((p) => p.id === e.target.value)?.instagramId ?? '' })} className="field w-full">
-                          <option value="">{options ? 'Escolha a página' : 'Carregando...'}</option>
-                          {c.pageId && !page && <option value={c.pageId}>Página {c.pageId}</option>}
-                          {options?.pages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                        </select>
-                      </Field>
+                      <span className="block text-xs text-muted">Página do Facebook</span>
+                      <div className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <PagePicker
+                            value={c.pageId}
+                            pages={options?.pages ?? []}
+                            disabled={!options || locked}
+                            loading={!options && !!c.accountId}
+                            onChange={(pageId, instagramId) => set({ pageId, instagramId })}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void refreshOptions()}
+                          disabled={!c.accountId || refreshingOptions || locked}
+                          title="Recarregar páginas e pixels da Meta"
+                          aria-label="Atualizar lista de páginas"
+                          className="btn shrink-0 px-2.5"
+                        >
+                          <Icon name="refresh" className={`h-4 w-4 ${refreshingOptions ? 'animate-spin' : ''}`} />
+                        </button>
+                      </div>
                       {/^\d+$/.test(c.pageId) && (
                         <div className="flex items-center gap-2 text-xs text-muted">
                           <a href={`https://www.facebook.com/${c.pageId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand hover:underline">

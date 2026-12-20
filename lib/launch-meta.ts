@@ -87,7 +87,25 @@ export async function launchOptions(dashboardId: string, accountId: string) {
     .filter((c) => c.objective === 'OUTCOME_SALES' && c.adsets?.data?.[0])
     .map((c) => ({ id: String(c.id), name: String(c.name), config: launchFromAdset(c, c.adsets.data[0]) }))
 
-  const businessPages = businesses.flatMap((b: any) => [...(b.owned_pages?.data || []), ...(b.client_pages?.data || [])])
+  const extraPageFetches: Promise<any[]>[] = []
+  const seenBusinesses = new Set<string>()
+  for (const b of businesses as any[]) {
+    if (b?.id) seenBusinesses.add(String(b.id))
+    if (b?.owned_pages?.paging?.next) extraPageFetches.push(graphAll<any>(String(b.owned_pages.paging.next)).catch(() => []))
+    if (b?.client_pages?.paging?.next) extraPageFetches.push(graphAll<any>(String(b.client_pages.paging.next)).catch(() => []))
+  }
+  const accountBizId = info?.business?.id ? String(info.business.id) : ''
+  if (accountBizId && !seenBusinesses.has(accountBizId)) {
+    extraPageFetches.push(
+      graphAll<any>(`${GRAPH}/${encodeURIComponent(accountBizId)}/owned_pages?fields=${pagesOf}&limit=100&${auth}`).catch(() => []),
+      graphAll<any>(`${GRAPH}/${encodeURIComponent(accountBizId)}/client_pages?fields=${pagesOf}&limit=100&${auth}`).catch(() => []),
+    )
+  }
+  const extraBusinessPages = extraPageFetches.length ? (await Promise.all(extraPageFetches)).flat() : []
+  const businessPages = [
+    ...(businesses as any[]).flatMap((b) => [...(b.owned_pages?.data || []), ...(b.client_pages?.data || [])]),
+    ...extraBusinessPages,
+  ]
   const known = new Set(
     [...promotePages, ...businessPages, ...accountPages]
       .filter((p: any) => p?.id && p?.name)

@@ -108,6 +108,20 @@ const afterRemove = L.removeAdInConfig(grp3, 'r1')
 assert.equal(afterRemove.ads[0].id, 'r2')
 assert.equal(afterRemove.ads[0].group, undefined)
 assert.equal(afterRemove.ads[1].group, 'r2')
+// Extracao de ID e filtro pesquisavel de paginas
+assert.equal(L.extractFacebookPageId('1551837424679658'), '1551837424679658')
+assert.equal(L.extractFacebookPageId('https://www.facebook.com/1551837424679658'), '1551837424679658')
+assert.equal(L.extractFacebookPageId('https://www.facebook.com/profile.php?id=1444973122038231'), '1444973122038231')
+assert.equal(L.extractFacebookPageId('https://www.facebook.com/p/Minha-Pagina-1234567890123/'), '1234567890123')
+assert.equal(L.extractFacebookPageId('texto comum sem id'), null)
+const searchablePages = [
+  { id: '1111111', name: 'Ateliê Criativo', instagramId: '', used: true },
+  { id: '2222222', name: 'FeEduca', instagramId: '', used: false },
+  { id: '3333333', name: 'FeEduca', instagramId: '', used: false },
+]
+assert.deepEqual(L.filterLaunchPages(searchablePages, 'atelie').map((p) => p.id), ['1111111'])
+assert.deepEqual(L.filterLaunchPages(searchablePages, '3333').map((p) => p.id), ['3333333'])
+assert.deepEqual(L.filterLaunchPages(searchablePages, 'https://facebook.com/2222222').map((p) => p.id), ['2222222'])
 // Carrossel: cartoes viram child_attachments, video com capa
 const car = { id: 'k', name: 'CT3', kind: 'carousel', cards: [{ id: 'k1', kind: 'image', hash: 'h1' }, { id: 'k2', kind: 'video', videoId: '7', headline: 'dois' }] }
 const ld = L.creativeBody(c, car, { k2: 'capa' }).object_story_spec.link_data
