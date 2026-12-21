@@ -45,8 +45,9 @@ export async function getTracking(dashboardId: string, range: Range) {
       args: [dashboardId],
     }),
     db.execute({
-      sql: `SELECT p.name, p.allowed_domain, t.test_code, (t.capi_token IS NOT NULL AND t.capi_token <> '') AS has_token
-            FROM pixels p LEFT JOIN pixel_targets t ON t.pixel_id = p.id WHERE p.dashboard_id = ? AND p.enabled = 1`,
+      sql: `SELECT p.id, p.name, p.offer_id, o.name AS offer, p.allowed_domain, t.test_code, (t.capi_token IS NOT NULL AND t.capi_token <> '') AS has_token
+            FROM pixels p LEFT JOIN pixel_targets t ON t.pixel_id = p.id LEFT JOIN offers o ON o.id = p.offer_id
+            WHERE p.dashboard_id = ? AND p.enabled = 1`,
       args: [dashboardId],
     }),
     db.execute({
@@ -158,10 +159,23 @@ export async function getTracking(dashboardId: string, range: Range) {
     if (outside) issues.push({ level: 'warn', text: `${outside} endereço(s) com visitas não estão nos domínios autorizados de nenhum pixel.` })
   }
 
+  const pixelMap = new Map<string, { id: string; name: string; offer: string | null; hasToken: boolean }>()
+  for (const p of px) {
+    const pid = String(p.id)
+    const prev = pixelMap.get(pid)
+    pixelMap.set(pid, {
+      id: pid,
+      name: String(p.name),
+      offer: p.offer ? String(p.offer) : null,
+      hasToken: Boolean(prev?.hasToken || n(p.has_token)),
+    })
+  }
+
   return {
     coverage: cov,
     visits: { total: n(v.visits), visitors: n(v.visitors), withFbp: n(v.fbp), clicks: n(v.clicks), withFbc: n(v.fbc) },
     events: events.rows, queue: queue.rows, errors: errors.rows,
+    pixels: [...pixelMap.values()],
     funnel: top, journeys, adIssues, adsChecked: checked.length, adsTotal: ads.rows.length, issues,
   }
 }

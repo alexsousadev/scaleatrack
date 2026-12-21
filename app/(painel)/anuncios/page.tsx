@@ -13,7 +13,7 @@ import LinkCampaigns from './links'
 import Summary from './summary'
 import MetaTable from './table'
 
-type Offer = { id: string | null; name: string; revenue: number; spend: number; profit: number; sales: number; roas: number | null }
+type Offer = { id: string | null; name: string; revenue: number; spend: number; profit: number; sales: number; roas: number | null; accounts?: string[] }
 const TABS = [['resumo', 'Resumo'], ['meta', 'Meta'], ['vincular', 'Vincular campanhas']] as const
 
 export default function CampaignsPage() {
@@ -87,8 +87,9 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
     cachedJson(`/api/offers?dashboardId=${dashboardId}`, (j: any) => { if (active) setPages(Object.fromEntries((j.offers ?? []).map((o: any) => [o.name, { url: o.pageUrl || '', ad: o.adLanding || '' }]))) }).catch(() => {})
     return () => { active = false }
   }, [dashboardId])
+  const q = search.trim().toLowerCase()
   const rows = offers
-    .filter((o) => o.name.toLowerCase().includes(search.trim().toLowerCase()) && (only === 'all' || (only === 'spend' ? o.spend > 0 : o.sales > 0)))
+    .filter((o) => (o.name.toLowerCase().includes(q) || (o.accounts ?? []).some((a) => a.toLowerCase().includes(q))) && (only === 'all' || (only === 'spend' ? o.spend > 0 : o.sales > 0)))
     .sort((a, b) => b[sort] - a[sort])
   return (
     <section className="card">
@@ -119,6 +120,11 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
                   <li key={o.name}>
                     <button aria-pressed={on} onClick={() => onSelect(on ? '' : o.name)} className={`block w-full rounded-lg border p-3 text-left text-sm transition-colors ${on ? 'border-brand bg-brand/15' : 'border-line hover:bg-panel-2'}`}>
                       <span className="block truncate font-medium" title={o.name}>{o.name}</span>
+                      {o.accounts && o.accounts.length > 0 && (
+                        <span className="mt-1.5 inline-flex max-w-full items-center truncate rounded bg-ink/80 px-1.5 py-0.5 text-[11px] text-muted" title={`Conta(s): ${o.accounts.join(', ')}`}>
+                          {o.accounts.join(' · ')}
+                        </span>
+                      )}
                       <span className="mt-2 flex items-center justify-between gap-2">
                         <span className={`font-semibold tabular-nums ${o.profit >= 0 ? 'text-good' : 'text-bad'}`}>{money(o.profit, currency)}</span>
                         <span className="text-xs tabular-nums text-muted">{o.roas == null ? 'Sem gasto' : `ROAS ${ratio(o.roas)}x`}</span>

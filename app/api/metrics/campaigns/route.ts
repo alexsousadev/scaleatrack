@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
       hours: Array.from({ length: 24 }, (_, hour) => ({ hour, revenue: salesByHour.get(hour) ?? 0, spend: spendByHour.get(hour) ?? 0 })),
       hourlySpend: [...spendByHour.values()].reduce((a, b) => a + b, 0),
       countries: countries.rows, open: open.rows, noAd: noAd.rows,
-      losing: { total: losing.reduce((sum, a) => sum + a.profit, 0), ads: losing.slice(0, 20).map((a) => ({ id: a.id, name: a.name, spend: a.spend, sales: a.approvedOrders, profit: a.profit })), count: losing.length },
+      losing: { total: losing.reduce((sum, a) => sum + a.profit, 0), ads: losing.slice(0, 20).map((a) => ({ id: a.id, name: a.name, accountName: a.accountName || null, spend: a.spend, sales: a.approvedOrders, profit: a.profit })), count: losing.length },
     })
   } catch (e) {
     return errorResponse(e)

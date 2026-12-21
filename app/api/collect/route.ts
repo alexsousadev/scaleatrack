@@ -1,10 +1,10 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { dashboardExists, db, newId } from '@/lib/db'
 import { capiInsert, flushCapiQueue, hashEmail, hashPhone, type CapiEvent } from '@/lib/capi'
-import { findOffer, listOffers, pixelsFor } from '@/lib/offer-config'
+import { findOffer, offerOfPage, pixelsFor } from '@/lib/offer-config'
 import { tickRules } from '@/lib/rules'
 import { recordClone } from '@/lib/clones'
-import { domainAllowed, landingKey, normalizeVisitorId } from '@/lib/attribution'
+import { domainAllowed, normalizeVisitorId } from '@/lib/attribution'
 import { corsHeaders, firstPartyCookieHeaders } from '@/lib/first-party'
 
 export const runtime = 'nodejs'
@@ -63,14 +63,6 @@ const safeDecode = (v: string | null) => {
   try { return text(decodeURIComponent(v), 120) } catch { return text(v, 120) }
 }
 
-async function offerOfPage(dashboardId: string, url: string | null): Promise<string | null> {
-  const key = landingKey(url)
-  if (!key) return null
-  const hits = (await listOffers(dashboardId)).filter((o) => o.status === 'active' && landingKey(/^https?:\/\//i.test(o.pageUrl) ? o.pageUrl : `https://${o.pageUrl}`) === key)
-  // Duas ofertas na mesma pagina: nao da pra escolher, fica sem oferta.
-  return hits.length === 1 ? hits[0].id : null
-}
-
 export async function POST(req: NextRequest) {
   const cors = collectCors(req)
   const ip = req.headers.get('x-vercel-forwarded-for') || req.headers.get('x-real-ip') || req.headers.get('x-forwarded-for')?.split(',')[0].trim() || null
@@ -95,7 +87,8 @@ export async function POST(req: NextRequest) {
   after(() => tickRules())
   // Script geral (sem data-offer): a pagina cadastrada na oferta diz de qual oferta e a visita.
   const offerId = (await findOffer(dashboardId, text(body.offerId, 64)))?.id
-    ?? (await offerOfPage(dashboardId, text(body.url, 2000)))
+    ?? (await offerOfPage(dashboardId, text(body.url, 2000)))?.id
+    ?? null
 
   const ua = text(req.headers.get('user-agent'))
   const userIn = body?.user && typeof body.user === 'object' ? body.user : {}

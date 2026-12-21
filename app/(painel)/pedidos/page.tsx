@@ -220,7 +220,15 @@ export default function PedidosPage() {
                     <div>{SOURCE_LABEL[r.traffic_source || r.utm_source] || r.traffic_source || r.utm_source || '-'}</div>
                     <div className="truncate text-xs text-muted" title={r.utm_campaign}>{r.utm_campaign?.replace(/\|\d+$/, '') || r.campaign_name || 'Sem campanha'}</div>
                   </Cell>
-                  <Cell className="hidden lg:block">{r.capi_status === 'sent' ? <span className="text-good">Enviado</span> : <span className="text-muted">-</span>}</Cell>
+                  <Cell className="hidden lg:block">
+                    <div>{r.capi_status === 'sent' ? <span className="text-good">Enviado</span> : r.capi_status === 'failed' ? <span className="text-bad">Falhou</span> : <span className="text-muted">-</span>}</div>
+                    {!r.ic_capi_status && !Number(r.has_ic_event) && (
+                      <div className="text-[11px] text-warn">sem IC</div>
+                    )}
+                    {r.ic_capi_status === 'failed' && (
+                      <div className="text-[11px] text-bad">IC falhou</div>
+                    )}
+                  </Cell>
                   <Cell className="order-4 text-right tabular-nums text-muted lg:order-none">{fmtDate(r.created_at)}</Cell>
                 </button>
                 {r.status === 'waiting_payment' && String(r.customer_phone || '').replace(/\D/g, '').length >= 8 && <WhatsAppButton orderId={r.id} />}
@@ -317,6 +325,7 @@ function SaleDetails({ row, currency, onLink }: { row: any; currency: string; on
         <Detail label="Taxa" value={money(row.gateway_fee_cents, currency)} />
         <Detail label="FBP" value={short(row.fbp, 34)} />
         <Detail label="FBC" value={short(row.fbc, 34)} />
+        <CapiStatusBlock row={row} />
         <OrderInspector id={row.id} />
       </div>
     </div>
@@ -327,6 +336,69 @@ function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div className="text-muted">
       {label}: <span className="text-fg">{value}</span>
+    </div>
+  )
+}
+
+function CapiStatusBlock({ row }: { row: any }) {
+  const { dashboardId } = usePanel()
+  const [busy, setBusy] = useState('')
+  const [note, setNote] = useState<{ bad?: boolean; text: string } | null>(null)
+  const createdMs = Date.parse(String(row.created_at || ''))
+  const within7d = Number.isFinite(createdMs) && Date.now() - createdMs <= 7 * 864e5
+
+  const labelFor = (status?: string | null, err?: string | null, fallback = 'Não enviado') => {
+    if (status === 'sent') return <span className="text-good">Enviado</span>
+    if (status === 'pending' || status === 'sending') return <span className="text-warn">Na fila</span>
+    if (status === 'failed') return <span className="text-bad">Falhou{err ? `: ${err}` : ''}</span>
+    return <span className="text-muted">{fallback}</span>
+  }
+
+  async function recover(event: 'InitiateCheckout' | 'Purchase') {
+    setBusy(event)
+    setNote(null)
+    const res = await fetch('/api/capi/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dashboardId, orderId: row.id, events: [event] }),
+    }).catch(() => null)
+    const j = await res?.json().catch(() => null)
+    setBusy('')
+    if (!res?.ok || j?.error) {
+      setNote({ bad: true, text: j?.error || 'Não foi possível enviar para a Meta.' })
+      return
+    }
+    if (j.failed > 0) {
+      setNote({ bad: true, text: `Falhou: ${(j.errors || []).join(' · ') || 'erro da Meta'}` })
+    } else if (j.alreadySent > 0 && !j.sent) {
+      setNote({ text: 'Já havia sido enviado para a Meta.' })
+    } else {
+      setNote({ text: `${event === 'InitiateCheckout' ? 'IC' : 'Compra'} enviado para a Meta!` })
+    }
+    window.dispatchEvent(new Event('scaletrack:meta-sync'))
+  }
+
+  return (
+    <div className="space-y-1.5 border-t border-line/60 pt-2">
+      <div className="text-muted">CAPI Compra: {labelFor(row.capi_status, row.capi_error)}</div>
+      <div className="text-muted">
+        CAPI Checkout (IC): {row.ic_capi_status ? labelFor(row.ic_capi_status, row.ic_capi_error) : Number(row.has_ic_event) ? <span className="text-warn">Só no painel (sem envio CAPI)</span> : <span className="text-muted">Não marcado</span>}
+      </div>
+      {within7d && (row.ic_capi_status !== 'sent' || (row.status === 'paid' && row.capi_status !== 'sent')) && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          {row.ic_capi_status !== 'sent' && (
+            <button type="button" disabled={!!busy} onClick={() => void recover('InitiateCheckout')} className="btn">
+              {busy === 'InitiateCheckout' ? 'Enviando IC...' : 'Enviar IC para a Meta'}
+            </button>
+          )}
+          {row.status === 'paid' && row.capi_status !== 'sent' && (
+            <button type="button" disabled={!!busy} onClick={() => void recover('Purchase')} className="btn">
+              {busy === 'Purchase' ? 'Enviando compra...' : 'Enviar Compra para a Meta'}
+            </button>
+          )}
+        </div>
+      )}
+      {note && <p role="status" className={`text-xs ${note.bad ? 'text-bad' : 'text-good'}`}>{note.text}</p>}
     </div>
   )
 }

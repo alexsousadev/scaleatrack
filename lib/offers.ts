@@ -96,10 +96,10 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
   await initDb()
   const accounts = filters.adAccountIds ?? []
   const accountSql = accounts.length ? ` AND account_id IN (${accounts.map(() => '?').join(',')})` : ''
-  const [resolver, spend, orders, active] = await Promise.all([
+  const [resolver, spend, orders, active, accountsList] = await Promise.all([
     offerResolver(dashboardId),
     db.execute({
-      sql: `SELECT campaign_id, SUM(spend_cents) AS spend FROM ad_insights
+      sql: `SELECT campaign_id, MAX(account_id) AS account_id, SUM(spend_cents) AS spend FROM ad_insights
             WHERE dashboard_id = ? AND date BETWEEN ? AND ?${accountSql} GROUP BY campaign_id HAVING SUM(spend_cents) > 0`,
       args: [dashboardId, range.fromLocal, range.toLocal, ...accounts],
     }),
@@ -111,24 +111,39 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
       args: [dashboardId, range.fromUtc, range.toUtc, ...accounts],
     }),
     db.execute({
-      sql: `SELECT o.object_id FROM ad_objects o JOIN ad_accounts a ON a.dashboard_id = o.dashboard_id AND a.account_id = o.account_id
+      sql: `SELECT o.object_id, o.account_id FROM ad_objects o JOIN ad_accounts a ON a.dashboard_id = o.dashboard_id AND a.account_id = o.account_id
             WHERE o.dashboard_id = ? AND o.level = 'campaign' AND o.effective_status = 'ACTIVE' AND a.enabled = 1`,
+      args: [dashboardId],
+    }),
+    db.execute({
+      sql: `SELECT account_id, name FROM ad_accounts WHERE dashboard_id = ?`,
       args: [dashboardId],
     }),
   ])
 
-  const offers = new Map<string, { id: string | null; name: string; revenue: number; spend: number; cost: number; sales: number; campaigns: number; active: boolean; paused: boolean }>()
+  const accountNames = new Map((accountsList.rows as any[]).map((a) => [String(a.account_id), String(a.name || a.account_id)]))
+  const offers = new Map<string, { id: string | null; name: string; revenue: number; spend: number; cost: number; sales: number; campaigns: number; active: boolean; paused: boolean; accountSet: Set<string> }>()
   const entry = (name: string) => {
-    const row = offers.get(name) ?? { id: resolver.idOf(name), name, revenue: 0, spend: 0, cost: 0, sales: 0, campaigns: 0, active: false, paused: resolver.isPaused(name) }
+    const row = offers.get(name) ?? { id: resolver.idOf(name), name, revenue: 0, spend: 0, cost: 0, sales: 0, campaigns: 0, active: false, paused: resolver.isPaused(name), accountSet: new Set<string>() }
     offers.set(name, row)
     return row
   }
-  const live = new Set((active.rows as any[]).map((r) => r.object_id))
+  const activeMap = new Map((active.rows as any[]).map((r) => [String(r.object_id), String(r.account_id)]))
   for (const r of spend.rows as any[]) {
     const row = entry(resolver.ofCampaign(r.campaign_id) ?? NO_OFFER)
     row.spend += n(r.spend)
     row.campaigns++
-    if (row.name !== NO_OFFER && live.has(r.campaign_id)) row.active = true
+    const accId = r.account_id ? String(r.account_id) : activeMap.get(String(r.campaign_id))
+    const accName = accId ? accountNames.get(accId) : undefined
+    if (accName) row.accountSet.add(accName)
+    if (row.name !== NO_OFFER && activeMap.has(String(r.campaign_id))) row.active = true
+  }
+  for (const [campId, accId] of activeMap) {
+    const offerName = resolver.ofCampaign(campId)
+    if (!offerName) continue
+    const row = offers.get(offerName)
+    const accName = accountNames.get(accId)
+    if (row && accName) row.accountSet.add(accName)
   }
   const sales = (orders.rows as any[]).map((r) => {
     const offer = resolver.ofOrder(r.product, r.campaign_id)
@@ -143,7 +158,12 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
     return { pending, id: r.id, product: r.own_product, bump: !!r.parent_id, offer, createdAt: r.created_at, revenue: n(r.net_cents) }
   })
 
-  const rows = [...offers.values()].map((r) => ({ ...r, profit: r.revenue - r.spend - r.cost, roas: r.spend > 0 ? r.revenue / r.spend : null }))
+  const rows = [...offers.values()].map(({ accountSet, ...r }) => ({
+    ...r,
+    accounts: [...accountSet].sort((a, b) => a.localeCompare(b, 'pt-BR')),
+    profit: r.revenue - r.spend - r.cost,
+    roas: r.spend > 0 ? r.revenue / r.spend : null,
+  }))
   return {
     positive: rows.filter((r) => r.profit >= 0).sort((a, b) => b.profit - a.profit),
     negative: rows.filter((r) => r.profit < 0).sort((a, b) => a.profit - b.profit),

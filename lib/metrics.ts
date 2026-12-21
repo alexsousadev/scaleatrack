@@ -530,7 +530,10 @@ export async function getAdObjects(
                    LIMIT 1) AS account_enabled,
                  (SELECT a.currency FROM ad_accounts a
                    WHERE a.dashboard_id = ad_objects.dashboard_id AND a.account_id = ad_objects.account_id
-                   LIMIT 1) AS account_currency
+                   LIMIT 1) AS account_currency,
+                 (SELECT a.name FROM ad_accounts a
+                   WHERE a.dashboard_id = ad_objects.dashboard_id AND a.account_id = ad_objects.account_id
+                   LIMIT 1) AS account_name
           FROM ad_objects WHERE ${namesWhere}`,
     args: namesArgs,
   })
@@ -564,6 +567,7 @@ export async function getAdObjects(
         // O proprio botao, sem contar campanha ou conjunto desligado acima.
         ownStatus: meta?.status ?? null,
         accountId: meta?.account_id ?? null,
+        accountName: meta?.account_name ?? null,
         // Orcamento e lance ficam na moeda da conta; o gasto ja vem convertido.
         accountCurrency: meta?.account_currency ?? null,
         campaignId: meta?.campaign_id ?? null,

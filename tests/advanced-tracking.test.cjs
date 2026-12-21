@@ -31,6 +31,8 @@ const {
   cleanTrackingDomain,
 } = require('../lib/first-party.ts')
 const { findVisit } = require('../lib/orders.ts')
+const { offerOfPage } = require('../lib/offer-config.ts')
+const { recoverOrderCapi, recoverManualCapi } = require('../lib/capi-recover.ts')
 
 const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex')
 
@@ -267,7 +269,7 @@ test('findVisit casa por email_hash, phone_hash e IP+UA dentro da janela, preser
   assert.equal(tooOldIpUa, null)
 })
 
-test('public/t.js nao suprime PageView no CAPI e mantem APIs novas', () => {
+test('public/t.js nao suprime PageView no CAPI, passa url no pixel-config e tem fallback de checkout', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'public', 't.js'), 'utf8')
   assert.doesNotMatch(src, /skipCapi/)
   assert.match(src, /identify:\s*identify/)
@@ -275,4 +277,112 @@ test('public/t.js nao suprime PageView no CAPI e mantem APIs novas', () => {
   assert.match(src, /view_content/)
   assert.match(src, /kiwify\\\.com/)
   assert.match(src, /phonenumber/)
+  assert.match(src, /&url=' \+ encodeURIComponent\(location\.href\)/)
+  assert.match(src, /isCheckoutUrl\(dest\)/)
+})
+
+test('offerOfPage resolve oferta ativa pela URL sem diferenciar query ou barra final e evita ambiguidade', async () => {
+  await initDb()
+  const dash = newId()
+  await db.batch([
+    { sql: `INSERT INTO offers (id, dashboard_id, name, page_url, status) VALUES (?,?,?,?, 'active')`, args: ['o1', dash, 'Oferta Unica', 'https://meusite.com/produto-a/'] },
+    { sql: `INSERT INTO offers (id, dashboard_id, name, page_url, status) VALUES (?,?,?,?, 'active')`, args: ['o2', dash, 'Dup 1', 'https://meusite.com/dup'] },
+    { sql: `INSERT INTO offers (id, dashboard_id, name, page_url, status) VALUES (?,?,?,?, 'active')`, args: ['o3', dash, 'Dup 2', 'https://meusite.com/dup/'] },
+  ], 'write')
+
+  const hit = await offerOfPage(dash, 'https://www.meusite.com/produto-a?fbclid=123')
+  assert.equal(hit?.id, 'o1')
+  assert.equal(await offerOfPage(dash, 'https://meusite.com/dup'), null)
+  assert.equal(await offerOfPage(dash, 'https://meusite.com/outra'), null)
+})
+
+test('recoverOrderCapi e recoverManualCapi validam 7 dias, sem pixel, enriquecem visita e evitam duplicata', async () => {
+  await initDb()
+  const dash = newId()
+  const pixelId = newId()
+  const offerId = newId()
+  const oldOrderId = newId()
+  const orderId = newId()
+  const email = 'recuperar@exemplo.com'
+  const recentIso = new Date(Date.now() - 864e5).toISOString()
+  const oldIso = new Date(Date.now() - 9 * 864e5).toISOString()
+
+  await db.batch([
+    { sql: `INSERT INTO dashboards (id, name) VALUES (?, 'Dash Teste')`, args: [dash] },
+    { sql: `INSERT INTO offers (id, dashboard_id, name, status) VALUES (?,?, 'Curso Rec', 'active')`, args: [offerId, dash] },
+    { sql: `INSERT INTO orders (id, dashboard_id, platform, external_id, status, customer_name, customer_email, currency, gross_cents, net_cents, created_at)
+            VALUES (?,?, 'hotmart', 'HP-OLD', 'paid', 'Ana', ?, 'BRL', 9700, 8900, ?)`, args: [oldOrderId, dash, email, oldIso] },
+    { sql: `INSERT INTO orders (id, dashboard_id, platform, external_id, status, customer_name, customer_email, currency, gross_cents, net_cents, created_at)
+            VALUES (?,?, 'hotmart', 'HP-RECENT', 'paid', 'Ana Silva', ?, 'BRL', 9700, 8900, ?)`, args: [orderId, dash, email, recentIso] },
+    { sql: `INSERT INTO order_items (id, order_id, dashboard_id, product_name, quantity, price_cents, is_bump)
+            VALUES (?,?,?, 'Curso Rec', 1, 9700, 0)`, args: [newId(), orderId, dash] },
+    { sql: `INSERT INTO visits (id, dashboard_id, visitor_id, session_id, landing_url, fbp, fbc, ip, user_agent, city, state, zip, country, email_hash, created_at, offer_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, args: [newId(), dash, 'vis-rec', 's-rec', 'https://meusite.com/curso', 'fb.1.1.999', 'fb.1.1.abc', '177.1.2.3', 'UA-Rec', 'Campinas', 'SP', '13010-000', 'BR', hashEmail(email), new Date(Date.now() - 864e5 - 300e3).toISOString(), offerId] },
+  ], 'write')
+
+  // > 7 dias e recusado
+  const tooOld = await recoverOrderCapi(dash, oldOrderId, ['InitiateCheckout'])
+  assert.equal(tooOld.ok, false)
+  assert.match(tooOld.error, /7 dias/)
+
+  // Sem pixel cadastrado
+  const noPixel = await recoverOrderCapi(dash, orderId, ['InitiateCheckout'])
+  assert.equal(noPixel.ok, false)
+  assert.match(noPixel.error, /Nenhum pixel/)
+
+  // Pixel com token + fetch mockado
+  await db.batch([
+    { sql: `INSERT INTO pixels (id, dashboard_id, offer_id, name, enabled, send_initiate_checkout, send_value_type) VALUES (?,?,?,?,1,1,'commission')`, args: [pixelId, dash, offerId, 'Pixel Rec'] },
+    { sql: `INSERT INTO pixel_targets (id, pixel_id, platform_pixel_id, name, capi_token) VALUES (?,?,?,?,?)`, args: [newId(), pixelId, '123456789012345', 'Pixel Rec', 'fake-token'] },
+  ], 'write')
+
+  const prevFetch = global.fetch
+  const sentBodies = []
+  global.fetch = async (_url, init) => {
+    sentBodies.push(JSON.parse(String(init.body)))
+    return { ok: true, status: 200, json: async () => ({ events_received: 1 }) }
+  }
+  try {
+    const recovered = await recoverOrderCapi(dash, orderId, ['InitiateCheckout'])
+    assert.equal(recovered.ok, true)
+    assert.equal(recovered.sent, 1)
+    assert.equal(sentBodies.length, 1)
+    assert.equal(sentBodies[0].data[0].event_name, 'InitiateCheckout')
+    assert.equal(sentBodies[0].data[0].event_id, 'hotmart-ic-HP-RECENT')
+    assert.equal(sentBodies[0].data[0].user_data.fbp, 'fb.1.1.999')
+    assert.equal(sentBodies[0].data[0].user_data.fbc, 'fb.1.1.abc')
+    assert.ok(sentBodies[0].data[0].user_data.ct)
+
+    // Evento entrou na tabela events para o funil
+    const evRows = await db.execute({ sql: `SELECT COUNT(*) AS c FROM events WHERE dashboard_id = ? AND event_id = 'hotmart-ic-HP-RECENT'`, args: [dash] })
+    assert.equal(Number(evRows.rows[0].c), 1)
+
+    // Reenvio nao duplica
+    const dup = await recoverOrderCapi(dash, orderId, ['InitiateCheckout'])
+    assert.equal(dup.ok, true)
+    assert.equal(dup.alreadySent, 1)
+    assert.equal(dup.sent, 0)
+
+    // Manual dentro de 7 dias enriquece pela visita (email_hash)
+    const manual = await recoverManualCapi(dash, {
+      eventName: 'InitiateCheckout',
+      pixelId,
+      eventTimeIso: recentIso,
+      email,
+      name: 'Ana Silva',
+      valueCents: 9700,
+      productName: 'Curso Rec',
+    })
+    assert.equal(manual.ok, true)
+    assert.equal(manual.sent, 1)
+    assert.equal(sentBodies.length, 2)
+    assert.equal(sentBodies[1].data[0].user_data.fbp, 'fb.1.1.999')
+  } finally {
+    global.fetch = prevFetch
+  }
+
+  // Manual > 7 dias e recusado
+  const manualOld = await recoverManualCapi(dash, { eventName: 'Purchase', email, eventTimeIso: oldIso })
+  assert.equal(manualOld.ok, false)
+  assert.match(manualOld.error, /7 dias/)
 })

@@ -234,10 +234,11 @@ export default function MetaTable({ offer }: { offer: string }) {
       const q = search.trim().toLowerCase()
       list = list.filter((r) => {
         const name = String(r.name || '').toLowerCase()
+        const acc = String(r.accountName || '').toLowerCase()
         const id = String(r.id || '').toLowerCase()
         const campId = String(r.campaignId || '').toLowerCase()
         const adsetId = String(r.adsetId || '').toLowerCase()
-        return name.includes(q) || id.includes(q) || campId.includes(q) || adsetId.includes(q)
+        return name.includes(q) || acc.includes(q) || id.includes(q) || campId.includes(q) || adsetId.includes(q)
       })
     }
 
@@ -424,9 +425,9 @@ export default function MetaTable({ offer }: { offer: string }) {
   }
 
   function exportCsv() {
-    const headers = ['nome', 'status', ...visibleColumns]
+    const headers = ['nome', ...(level !== 'account' ? ['conta'] : []), 'status', ...visibleColumns]
     const body = filtered.map((r) => {
-      const line: any[] = [r.name, r.status || '']
+      const line: any[] = [r.name, ...(level !== 'account' ? [r.accountName || ''] : []), r.status || '']
       visibleColumns.forEach((k) => {
         switch (k) {
           case 'bid':
@@ -558,7 +559,7 @@ export default function MetaTable({ offer }: { offer: string }) {
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-72">
           <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-          <input type="search" aria-label="Buscar" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nome, oferta ou ID" className="field w-full pl-9" />
+          <input type="search" aria-label="Buscar" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nome, conta, oferta ou ID" className="field w-full pl-9" />
         </div>
         <button onClick={openCustomizeModal} className="btn"><Icon name="columns" /> Colunas</button>
         <button onClick={exportCsv} className="btn"><Icon name="download" /> Exportar</button>
@@ -659,7 +660,14 @@ export default function MetaTable({ offer }: { offer: string }) {
                           {childLevel(level)
                             ? <button type="button" className="block w-full whitespace-normal break-words [overflow-wrap:anywhere] text-left font-medium leading-snug hover:underline" title={r.name}>{r.name}</button>
                             : <button type="button" onClick={() => open(r)} className="block w-full whitespace-normal break-words [overflow-wrap:anywhere] text-left font-medium leading-snug hover:underline" title={r.name}>{r.name}</button>}
-                          <div className={`mt-0.5 truncate text-xs ${live && level !== 'account' ? 'text-good' : 'text-muted'}`}>{switching.has(r.id) ? 'Salvando...' : statusLabel(r.status)}</div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
+                            <span className={live && level !== 'account' ? 'text-good' : 'text-muted'}>{switching.has(r.id) ? 'Salvando...' : statusLabel(r.status)}</span>
+                            {level !== 'account' && r.accountName && (
+                              <span className="inline-flex max-w-[220px] items-center truncate rounded bg-ink/80 px-1.5 py-0.5 text-[11px] text-muted" title={`Conta: ${r.accountName}`}>
+                                {r.accountName}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         {level !== 'account' && (
                           <button type="button" onClick={(e) => { e.stopPropagation(); open(r) }} aria-label={`Ver criativo de ${r.name}`} title={Number(media[r.id]?.total) > 1 ? `${media[r.id].total} anúncios. Clique para ver` : 'Ver criativo'} className="relative shrink-0">

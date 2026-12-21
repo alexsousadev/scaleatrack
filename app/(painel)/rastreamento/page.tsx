@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { cachedJson } from '../../components/cached-json'
-import { Card, CardGroup, Loading, Table, money, num, pct, usePanel, useQuery } from '../../components/ui'
+import { Card, CardGroup, Field, Loading, Modal, Table, money, num, pct, usePanel, useQuery } from '../../components/ui'
 
 const EVENT_LABELS: Record<string, string> = {
   PageView: 'Visita',
@@ -298,6 +298,10 @@ export default function TrackingPage() {
       <Quality />
 
       <Section title="Envios para a Meta" hint="Eventos enviados pelo servidor (API de Conversões).">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <RecoverEventButton dashboardId={dashboardId} pixels={data.pixels || []} onSent={() => void cachedJson(`/api/metrics/tracking?${query}`, (j) => setData(j)).catch(() => {})} />
+          <span className="text-xs text-muted">Envia IC ou compra perdidos com a data original (aceito pela Meta em até 7 dias).</span>
+        </div>
         <Table rows={data.queue} empty="Nenhum evento enviado nesse período." columns={[
           { key: 'event_name', label: 'Evento', render: (r) => EVENT_LABELS[r.event_name] || r.event_name },
           { key: 'sent', label: 'Enviados', align: 'right', render: (r) => num(r.sent) },
@@ -315,5 +319,132 @@ export default function TrackingPage() {
         ]} />
       </Section>
     </div>
+  )
+}
+
+function defaultYesterdayLocal() {
+  const d = new Date(Date.now() - 864e5)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function RecoverEventButton({
+  dashboardId,
+  pixels,
+  onSent,
+}: {
+  dashboardId: string
+  pixels: { id: string; name: string; offer: string | null; hasToken: boolean }[]
+  onSent: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [eventName, setEventName] = useState<'InitiateCheckout' | 'Purchase'>('InitiateCheckout')
+  const [pixelId, setPixelId] = useState('')
+  const [eventTime, setEventTime] = useState(defaultYesterdayLocal)
+  const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
+  const [name, setName] = useState('')
+  const [value, setValue] = useState('')
+  const [productName, setProductName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ bad?: boolean; text: string } | null>(null)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setMsg(null)
+    const iso = eventTime ? new Date(eventTime).toISOString() : new Date().toISOString()
+    const res = await fetch('/api/capi/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        manual: true,
+        dashboardId,
+        eventName,
+        pixelId: pixelId || null,
+        eventTimeIso: iso,
+        email,
+        phone,
+        name,
+        value,
+        productName,
+      }),
+    }).catch(() => null)
+    const j = await res?.json().catch(() => null)
+    setBusy(false)
+    if (!res?.ok || j?.error) {
+      setMsg({ bad: true, text: j?.error || 'Não foi possível enviar o evento.' })
+      return
+    }
+    if (j.failed > 0) {
+      setMsg({ bad: true, text: `Falhou: ${(j.errors || []).join(' · ') || 'erro da Meta'}` })
+      return
+    }
+    setMsg({ text: `Evento enviado para a Meta (${j.sent} pixel(s)).` })
+    setEmail('')
+    setPhone('')
+    setName('')
+    setValue('')
+    setProductName('')
+    onSent()
+  }
+
+  return (
+    <>
+      <button type="button" onClick={() => { setMsg(null); setOpen(true) }} className="btn">
+        Registrar evento perdido (&lt; 7 dias)
+      </button>
+      {open && (
+        <Modal title="Registrar evento perdido (< 7 dias)" description="Envia um evento retroativo pela API de Conversões com a data original e aproveita a visita do cliente se houver." onClose={() => setOpen(false)}>
+          <form onSubmit={submit} className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Evento">
+                <select value={eventName} onChange={(e) => setEventName(e.target.value as 'InitiateCheckout' | 'Purchase')} className="field w-full">
+                  <option value="InitiateCheckout">Checkout iniciado (IC)</option>
+                  <option value="Purchase">Compra (Purchase)</option>
+                </select>
+              </Field>
+              <Field label="Pixel">
+                <select value={pixelId} onChange={(e) => setPixelId(e.target.value)} className="field w-full">
+                  <option value="">Todos os pixels ativos com token</option>
+                  {pixels.map((p) => (
+                    <option key={p.id} value={p.id} disabled={!p.hasToken}>
+                      {p.name}{p.offer ? ` · ${p.offer}` : ''}{!p.hasToken ? ' (sem token)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <Field label="Data e hora do evento (máx. 7 dias atrás)">
+              <input type="datetime-local" value={eventTime} onChange={(e) => setEventTime(e.target.value)} className="field w-full" required />
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="E-mail do cliente">
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="cliente@exemplo.com" className="field w-full" />
+              </Field>
+              <Field label="Telefone / WhatsApp">
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="11 99999-9999" className="field w-full" />
+              </Field>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Nome (opcional)">
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Maria Silva" className="field w-full" />
+              </Field>
+              <Field label="Valor em reais (opcional)">
+                <input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="97,00" className="field w-full" />
+              </Field>
+            </div>
+            <Field label="Produto (opcional)">
+              <input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="Nome do produto" className="field w-full" />
+            </Field>
+            {msg && <p role="status" className={`text-xs ${msg.bad ? 'text-bad' : 'text-good'}`}>{msg.text}</p>}
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setOpen(false)} className="btn">Fechar</button>
+              <button type="submit" disabled={busy} className="btn btn-primary">{busy ? 'Enviando...' : 'Enviar para a Meta'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
   )
 }

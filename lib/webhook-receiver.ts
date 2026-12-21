@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from 'next/server'
-import { db, initDb } from '@/lib/db'
+import { db, initDb, newId } from '@/lib/db'
 import { normalize } from '@/lib/adapters'
 import { ingestOrder } from '@/lib/orders'
 import { integrationPlatform } from '@/lib/integration-platform'
@@ -131,9 +131,75 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
   const visit = result.visit
   const contentIds = order.items.map((i) => String(i.productId || i.productName)).filter(Boolean).slice(0, 20)
   const numItems = order.items.reduce((sum, i) => sum + (i.quantity || 1), 0) || 1
+  const icEventId = `${h.platform}-ic-${order.externalId}`
+  const orderMs = Date.parse(order.createdAt)
+  const safeOrderMs = Number.isFinite(orderMs) ? orderMs : Date.now()
+  const baseEventData = {
+    sourceUrl: visit?.landing_url,
+    currency: order.currency || 'BRL',
+    contentIds: contentIds.length ? contentIds : null,
+    contentName: main?.productName || null,
+    contentType: 'product',
+    numItems,
+    email: order.customerEmail,
+    phone: order.customerPhone,
+    firstName: order.customerName?.trim().split(/\s+/)[0] || null,
+    lastName: order.customerName?.trim().split(/\s+/).slice(1).join(' ') || null,
+    city: order.customerCity ?? visit?.city ?? null,
+    state: order.customerState ?? visit?.state ?? null,
+    zip: order.customerZip ?? visit?.zip ?? null,
+    country: order.customerCountry ?? visit?.country ?? null,
+    // IP e navegador precisam ser do mesmo aparelho: ou os dois da visita, ou os dois do checkout.
+    ip: visit?.user_agent ? visit.ip : order.customerIp,
+    userAgent: visit?.user_agent ?? order.userAgent,
+    fbp: visit?.fbp ?? order.fbp,
+    fbc: visit?.fbc ?? order.fbc,
+    visitorId: result.visitorId,
+  }
+  const hasVisitorIc =
+    !tooOld && !result.stale && (order.status === 'paid' || wantPending) && result.visitorId
+      ? !!(await db.execute({
+          sql: `SELECT 1 FROM events WHERE dashboard_id = ? AND type = 'initiate_checkout' AND visitor_id = ?
+                  AND created_at BETWEEN ? AND ? LIMIT 1`,
+          args: [h.dashboard_id, result.visitorId, new Date(safeOrderMs - 864e5).toISOString(), new Date(safeOrderMs + 600e3).toISOString()],
+        })).rows[0]
+      : false
+
   for (const p of tooOld || result.stale ? [] : pixels) {
     // Com a pagina de origem conhecida, a compra vai so pro pixel daquele dominio.
     if (!pixelAllowed(p, visit?.landing_url)) continue
+    const valueCents =
+      p.send_value_type === 'no_value' ? undefined : p.send_value_type === 'gross' ? order.grossCents : order.netCents
+
+    // Backfill de IC: se a venda ou checkout pendente chegou sem IC no navegador, registra server-side.
+    if ((order.status === 'paid' || wantPending) && p.send_initiate_checkout && !hasVisitorIc) {
+      const existingIc = (await db.execute({
+        sql: `SELECT 1 FROM capi_queue WHERE pixel_id = ? AND event_name = 'InitiateCheckout' AND event_id = ? LIMIT 1`,
+        args: [String(p.id), icEventId],
+      })).rows[0]
+      if (!existingIc) {
+        const icTime = Math.max(1, eventTime - 120)
+        await enqueueCapi(h.dashboard_id, String(p.id), {
+          eventName: 'InitiateCheckout',
+          eventId: icEventId,
+          eventTime: icTime,
+          valueCents,
+          ...baseEventData,
+        })
+        const hasIcRow = (await db.execute({
+          sql: `SELECT 1 FROM events WHERE dashboard_id = ? AND event_id = ? LIMIT 1`,
+          args: [h.dashboard_id, icEventId],
+        })).rows[0]
+        if (!hasIcRow) {
+          await db.execute({
+            sql: `INSERT INTO events (id, dashboard_id, visitor_id, session_id, type, url, value_cents, currency, event_id, created_at, offer_id)
+                  VALUES (?,?,?,NULL,'initiate_checkout',?,?,?,?,?,?)`,
+            args: [newId(), h.dashboard_id, result.visitorId ?? null, visit?.landing_url ?? null, valueCents ?? 0, valueCents != null ? order.currency || 'BRL' : null, icEventId, new Date(icTime * 1000).toISOString(), visit?.offer_id ?? null],
+          })
+        }
+      }
+    }
+
     const sendsPendingAsPurchase = p.send_purchase_type === 'paid_and_pending_sales'
     const sendsPendingAsPaymentInfo = p.send_purchase_type === 'paid_plus_payment_info'
 
@@ -143,35 +209,13 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
     else if (wantPending && sendsPendingAsPaymentInfo) eventName = 'AddPaymentInfo'
     if (!eventName) continue
 
-    const valueCents =
-      p.send_value_type === 'no_value' ? undefined : p.send_value_type === 'gross' ? order.grossCents : order.netCents
-
     await enqueueCapi(h.dashboard_id, String(p.id), {
       eventName,
       eventId: eventName === 'AddPaymentInfo' ? `${h.platform}-pi-${order.externalId}` : `${h.platform}-${order.externalId}`,
       eventTime,
-      sourceUrl: visit?.landing_url,
       valueCents,
-      currency: order.currency || 'BRL',
       orderId: order.externalId,
-      contentIds: contentIds.length ? contentIds : null,
-      contentName: main?.productName || null,
-      contentType: 'product',
-      numItems,
-      email: order.customerEmail,
-      phone: order.customerPhone,
-      firstName: order.customerName?.trim().split(/\s+/)[0] || null,
-      lastName: order.customerName?.trim().split(/\s+/).slice(1).join(' ') || null,
-      city: order.customerCity ?? visit?.city ?? null,
-      state: order.customerState ?? visit?.state ?? null,
-      zip: order.customerZip ?? visit?.zip ?? null,
-      country: order.customerCountry ?? visit?.country ?? null,
-      // IP e navegador precisam ser do mesmo aparelho: ou os dois da visita, ou os dois do checkout.
-      ip: visit?.user_agent ? visit.ip : order.customerIp,
-      userAgent: visit?.user_agent ?? order.userAgent,
-      fbp: visit?.fbp ?? order.fbp,
-      fbc: visit?.fbc ?? order.fbc,
-      visitorId: result.visitorId,
+      ...baseEventData,
     })
   }
 

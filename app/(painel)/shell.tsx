@@ -88,7 +88,7 @@ async function logout() {
   window.location.href = '/login'
 }
 
-function Header({ pathname, title, hint, subtabs, comPeriodo, comMeta }: { pathname: string; title: string; hint?: string; subtabs?: NavChild[]; comPeriodo: boolean; comMeta: boolean }) {
+function Header({ pathname, title, hint, subtabs, comMeta }: { pathname: string; title: string; hint?: string; subtabs?: NavChild[]; comMeta: boolean }) {
   const { dashboardError } = usePanel()
 
   return (
@@ -114,12 +114,6 @@ function Header({ pathname, title, hint, subtabs, comPeriodo, comMeta }: { pathn
             )
           })}
         </nav>
-      )}
-      {comPeriodo && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-line p-3 md:px-5">
-          <RangePicker />
-          <div id="header-filters" className="contents" />
-        </div>
       )}
       {dashboardError && <p role="alert" className="border-t border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{dashboardError}</p>}
     </header>
@@ -209,7 +203,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 flex-1 p-4 pb-24 md:px-8 md:py-6">
           <div className="mx-auto max-w-[1600px]">
             <div className="mb-3 md:hidden"><OperationSwitcher /></div>
-            <Header pathname={pathname} title={current.title} hint={current.hint} subtabs={activeGroup?.children} comPeriodo={!NO_PERIOD.has(pathname)} comMeta={!NO_META.has(pathname)} />
+            <Header pathname={pathname} title={current.title} hint={current.hint} subtabs={activeGroup?.children} comMeta={!NO_META.has(pathname)} />
+            {!NO_PERIOD.has(pathname) && (
+              <div className="card sticky top-2 z-20 mb-5 flex flex-wrap items-center gap-2 bg-panel/95 p-3 shadow-sm backdrop-blur md:px-5">
+                <RangePicker />
+                <div id="header-filters" className="contents" />
+              </div>
+            )}
             <div id="panel-notices" />
             {children}
           </div>

@@ -108,7 +108,7 @@ function Losing({ losing, currency }: { losing: any; currency: string }) {
       </summary>
       <ul className="max-h-72 divide-y divide-line/60 overflow-y-auto border-t border-bad/30 px-4 md:px-5">
         {losing.ads.map((a: any) => (
-          <li key={a.id} className="flex items-center gap-4 py-2.5"><span className="min-w-0 flex-1"><span className="block truncate" title={a.name}>{a.name}</span><span className="block text-xs text-muted">Gasto {money(a.spend, currency)} · {num(a.sales)} {a.sales === 1 ? 'venda' : 'vendas'}</span></span><span className="font-semibold tabular-nums text-bad">{money(a.profit, currency)}</span></li>
+          <li key={a.id} className="flex items-center gap-4 py-2.5"><span className="min-w-0 flex-1"><span className="block truncate" title={a.name}>{a.name}</span><span className="block text-xs text-muted">{a.accountName ? `${a.accountName} · ` : ''}Gasto {money(a.spend, currency)} · {num(a.sales)} {a.sales === 1 ? 'venda' : 'vendas'}</span></span><span className="font-semibold tabular-nums text-bad">{money(a.profit, currency)}</span></li>
         ))}
       </ul>
     </details>

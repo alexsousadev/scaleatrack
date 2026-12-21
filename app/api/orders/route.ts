@@ -38,6 +38,37 @@ export async function GET(req: NextRequest) {
                           AND q.event_name = 'Purchase'
                           AND q.event_id = o.platform || '-' || o.external_id
                         ORDER BY q.created_at DESC LIMIT 1) AS capi_status,
+                      (SELECT last_error FROM capi_queue q
+                        WHERE q.dashboard_id = o.dashboard_id
+                          AND q.event_name = 'Purchase'
+                          AND q.event_id = o.platform || '-' || o.external_id
+                        ORDER BY q.created_at DESC LIMIT 1) AS capi_error,
+                      (SELECT status FROM capi_queue q
+                        WHERE q.dashboard_id = o.dashboard_id
+                          AND q.event_name = 'InitiateCheckout'
+                          AND (q.event_id = o.platform || '-ic-' || o.external_id
+                               OR (o.visitor_id IS NOT NULL
+                                   AND json_valid(q.payload)
+                                   AND json_extract(q.payload, '$.visitorId') = o.visitor_id
+                                   AND q.created_at BETWEEN datetime(o.created_at, '-24 hours') AND datetime(o.created_at, '+10 minutes')))
+                        ORDER BY (q.status = 'sent') DESC, q.created_at DESC LIMIT 1) AS ic_capi_status,
+                      (SELECT last_error FROM capi_queue q
+                        WHERE q.dashboard_id = o.dashboard_id
+                          AND q.event_name = 'InitiateCheckout'
+                          AND q.last_error IS NOT NULL
+                          AND (q.event_id = o.platform || '-ic-' || o.external_id
+                               OR (o.visitor_id IS NOT NULL
+                                   AND json_valid(q.payload)
+                                   AND json_extract(q.payload, '$.visitorId') = o.visitor_id
+                                   AND q.created_at BETWEEN datetime(o.created_at, '-24 hours') AND datetime(o.created_at, '+10 minutes')))
+                        ORDER BY q.created_at DESC LIMIT 1) AS ic_capi_error,
+                      EXISTS(SELECT 1 FROM events e
+                        WHERE e.dashboard_id = o.dashboard_id
+                          AND e.type = 'initiate_checkout'
+                          AND (e.event_id = o.platform || '-ic-' || o.external_id
+                               OR (o.visitor_id IS NOT NULL
+                                   AND e.visitor_id = o.visitor_id
+                                   AND e.created_at BETWEEN strftime('%Y-%m-%dT%H:%M:%fZ', o.created_at, '-24 hours') AND strftime('%Y-%m-%dT%H:%M:%fZ', o.created_at, '+10 minutes')))) AS has_ic_event,
                       (SELECT COUNT(*) FROM orders p WHERE p.dashboard_id = o.dashboard_id AND p.id <> o.id AND o.customer_email IS NOT NULL AND o.customer_email <> '' AND lower(p.customer_email) = lower(o.customer_email) AND p.status IN ('refunded', 'chargedback')) AS prior_refunds,
                       (SELECT group_concat(step || '|' || created_at) FROM recovery_emails r WHERE r.order_id = o.id AND r.status = 'sent') AS recovery_sent
                FROM orders o

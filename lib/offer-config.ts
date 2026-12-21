@@ -1,4 +1,4 @@
-import { domainAllowed } from './attribution'
+import { domainAllowed, landingKey } from './attribution'
 import { db } from './db'
 
 const list = (v: unknown): string[] => {
@@ -57,6 +57,16 @@ export async function pixelsFor(dashboardId: string, offerId: string | null) {
   const main = rows.filter((p) => p.offer_id === offerId)
   const own = main.length ? main : rows.filter((p) => p.offer_id)
   return (own.length ? own : rows).filter((p) => p.enabled)
+}
+
+/** Oferta ativa pela URL da pagina (ignora query/barra final). Ambigua -> null. */
+export async function offerOfPage(dashboardId: string, url: string | null): Promise<Offer | null> {
+  const key = landingKey(url)
+  if (!key) return null
+  const hits = (await listOffers(dashboardId)).filter(
+    (o) => o.status === 'active' && landingKey(/^https?:\/\//i.test(o.pageUrl) ? o.pageUrl : `https://${o.pageUrl}`) === key,
+  )
+  return hits.length === 1 ? hits[0] : null
 }
 
 /** Oferta de uma venda: primeiro pelo produto cadastrado, depois pela pagina que a pessoa visitou. */

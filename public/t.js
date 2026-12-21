@@ -505,9 +505,10 @@
     var json = JSON.stringify(body)
     var endpoint = ENDPOINT + '/api/collect'
 
-    // Em modo first-party (fora do descarregamento), fetch com credentials:'include'
-    // garante que o navegador grave os headers Set-Cookie HTTP.
-    if (isFirstParty && !unloading) {
+    // Em modo first-party (fora do descarregamento e de clique rapido no checkout antes da config),
+    // fetch com credentials:'include' garante que o navegador grave os headers Set-Cookie HTTP.
+    var urgentBeacon = unloading || (type === 'initiate_checkout' && !configLoaded)
+    if (isFirstParty && !urgentBeacon) {
       fetch(endpoint, {
         method: 'POST',
         body: json,
@@ -726,7 +727,7 @@
   }
 
   fetch(
-    ENDPOINT + '/api/pixel-config?id=' + encodeURIComponent(DASHBOARD) + (OFFER ? '&offer=' + encodeURIComponent(OFFER) : ''),
+    ENDPOINT + '/api/pixel-config?id=' + encodeURIComponent(DASHBOARD) + (OFFER ? '&offer=' + encodeURIComponent(OFFER) : '') + '&url=' + encodeURIComponent(location.href),
     { credentials: isFirstParty ? 'include' : 'omit' }
   )
     .then(function (r) { return r.json() })
@@ -831,12 +832,31 @@
         var next = decorate(link.getAttribute('href'))
         if (next && next !== link.getAttribute('href')) link.setAttribute('href', next)
       }
-      for (var depth = 0; el && depth < 6; depth++, el = el.parentElement) {
+      var cur = el
+      for (var depth = 0; cur && depth < 10; depth++, cur = cur.parentElement) {
         for (var i = 0; i < pixels.length; i++) {
           var p = pixels[i]
-          var type = matches(el, p.initiateCheckout) ? 'initiate_checkout' : matches(el, p.addToCart) ? 'add_to_cart' : matches(el, p.lead) ? 'lead' : null
+          var type = matches(cur, p.initiateCheckout) ? 'initiate_checkout' : matches(cur, p.addToCart) ? 'add_to_cart' : matches(cur, p.lead) ? 'lead' : null
           if (type) return send(type)
         }
+      }
+      // Fallback: se nenhuma regra bateu (botao aninhado, script geral ou clique rapido),
+      // detecta navegacao direta para dominio de checkout conhecido ou cadastrado na oferta.
+      var targetHref = (link && link.getAttribute('href')) || null
+      if (!targetHref) {
+        var probe = el
+        for (var d = 0; probe && d < 6; d++, probe = probe.parentElement) {
+          targetHref = probe.getAttribute && (probe.getAttribute('href') || probe.getAttribute('data-href') || onclickUrl(probe))
+          if (targetHref) break
+        }
+      }
+      if (targetHref && !/^(mailto:|tel:|javascript:|#)/i.test(targetHref)) {
+        try {
+          var dest = new URL(targetHref, location.href)
+          if (isCheckoutUrl(dest) && (!configLoaded || pixels.some(function (px) { return !!px.initiateCheckout }))) {
+            send('initiate_checkout')
+          }
+        } catch (e) {}
       }
     },
     true
