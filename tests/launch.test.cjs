@@ -122,6 +122,40 @@ const searchablePages = [
 assert.deepEqual(L.filterLaunchPages(searchablePages, 'atelie').map((p) => p.id), ['1111111'])
 assert.deepEqual(L.filterLaunchPages(searchablePages, '3333').map((p) => p.id), ['3333333'])
 assert.deepEqual(L.filterLaunchPages(searchablePages, 'https://facebook.com/2222222').map((p) => p.id), ['2222222'])
+// Paginas pessoais salvas manualmente e merge com assigned/creative
+const savedInit = L.cleanSavedLaunchPages([
+  { id: '1551837424679658', name: 'Diego Herrera' },
+  { id: 'https://www.facebook.com/profile.php?id=1444973122038231', name: 'Eletrocardiograma Visual' },
+  { id: 'invalido', name: 'Ignorar' },
+  { id: '1551837424679658', name: 'Duplicado' },
+])
+assert.deepEqual(savedInit, [
+  { id: '1551837424679658', name: 'Diego Herrera' },
+  { id: '1444973122038231', name: 'Eletrocardiograma Visual' },
+])
+const upserted = L.upsertSavedLaunchPage(savedInit, { id: 'https://www.facebook.com/1343247592213644', name: 'Antonio Ramírez' })
+assert.equal(upserted.pages[0].id, '1343247592213644')
+assert.equal(upserted.pages.length, 3)
+const updatedExisting = L.upsertSavedLaunchPage(upserted.pages, { id: '1551837424679658', name: 'Diego H.' })
+assert.equal(updatedExisting.pages.length, 3)
+assert.equal(updatedExisting.pages[0].name, 'Diego H.')
+assert.throws(() => L.upsertSavedLaunchPage([], { id: 'abc', name: 'Teste' }))
+assert.throws(() => L.upsertSavedLaunchPage([], { id: '123456', name: '  ' }))
+assert.deepEqual(L.removeSavedLaunchPage(updatedExisting.pages, '1551837424679658').map((p) => p.id), ['1343247592213644', '1444973122038231'])
+
+const mergedWithSaved = L.mergeLaunchPages({
+  recent: [{ name: 'Camp Pessoal', config: { pageId: '1551837424679658' } }],
+  savedPages: [{ id: '1551837424679658', name: 'Diego Herrera' }],
+  accountPages: [{ id: '900001', name: 'Pessoal A' }],
+  assignedPages: [{ id: '900002', name: 'Atribuída B' }],
+  businessPages: [{ id: '900003', name: 'BM C' }],
+  creativePages: [{ id: '900004', instagramId: 'ig999' }],
+})
+assert.equal(mergedWithSaved[0].name, 'Diego Herrera')
+assert.equal(mergedWithSaved[0].saved, true)
+assert.equal(mergedWithSaved.find((p) => p.id === '900001').personal, true)
+assert.equal(mergedWithSaved.find((p) => p.id === '900003').personal, false)
+assert.equal(mergedWithSaved.find((p) => p.id === '900004').instagramId, 'ig999')
 // Carrossel: cartoes viram child_attachments, video com capa
 const car = { id: 'k', name: 'CT3', kind: 'carousel', cards: [{ id: 'k1', kind: 'image', hash: 'h1' }, { id: 'k2', kind: 'video', videoId: '7', headline: 'dois' }] }
 const ld = L.creativeBody(c, car, { k2: 'capa' }).object_story_spec.link_data

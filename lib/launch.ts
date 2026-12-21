@@ -343,14 +343,59 @@ export function previewDuplicateNames(baseName: string, count: number, existingN
   return out
 }
 
-export type LaunchPageOption = { id: string; name: string; instagramId: string; used: boolean }
+export type LaunchPageOption = {
+  id: string
+  name: string
+  instagramId: string
+  used: boolean
+  personal?: boolean
+  saved?: boolean
+}
 
-/** Junta paginas usadas recentemente com todas as fontes de nomes da Meta, sem duplicar. */
+export type SavedLaunchPage = { id: string; name: string }
+
+/** Limpa lista de paginas salvas manualmente (somente ID numerico valido + nome). */
+export function cleanSavedLaunchPages(raw: unknown): SavedLaunchPage[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const out: SavedLaunchPage[] = []
+  for (const item of raw) {
+    const id = extractFacebookPageId(String((item as any)?.id ?? ''))
+    const name = String((item as any)?.name ?? '').trim().slice(0, 120)
+    if (!id || !name || seen.has(id)) continue
+    seen.add(id)
+    out.push({ id, name })
+    if (out.length >= 100) break
+  }
+  return out
+}
+
+/** Adiciona ou atualiza uma pagina salva manualmente no topo da lista. */
+export function upsertSavedLaunchPage(list: SavedLaunchPage[], input: { id: string; name: string }): { pages: SavedLaunchPage[]; page: SavedLaunchPage } {
+  const id = extractFacebookPageId(input.id)
+  if (!id) throw new Error('Informe um ID numérico ou link válido de página do Facebook.')
+  const name = String(input.name ?? '').trim().slice(0, 120)
+  if (!name) throw new Error('Dê um nome para identificar esta página.')
+  const page: SavedLaunchPage = { id, name }
+  const pages = [page, ...list.filter((p) => p.id !== id)].slice(0, 100)
+  return { pages, page }
+}
+
+/** Remove uma pagina salva manualmente pelo ID. */
+export function removeSavedLaunchPage(list: SavedLaunchPage[], id: string): SavedLaunchPage[] {
+  const target = extractFacebookPageId(id) || String(id || '').trim()
+  return list.filter((p) => p.id !== target)
+}
+
+/** Junta paginas usadas recentemente com todas as fontes de nomes da Meta e salvas manualmente, sem duplicar. */
 export function mergeLaunchPages(input: {
   recent: { name: string; config: Partial<LaunchConfig> }[]
   promotePages?: { id: string; name?: string }[]
   businessPages?: { id: string; name?: string }[]
   accountPages?: { id: string; name?: string }[]
+  assignedPages?: { id: string; name?: string }[]
+  savedPages?: { id: string; name?: string }[]
+  creativePages?: { id: string; instagramId?: string }[]
   directPages?: { id: string; name?: string }[]
 }): LaunchPageOption[] {
   const names = new Map<string, string>()
@@ -361,9 +406,11 @@ export function mergeLaunchPages(input: {
       if (id && name && !names.has(id)) names.set(id, name)
     }
   }
+  add(input.savedPages)
   add(input.promotePages)
-  add(input.businessPages)
   add(input.accountPages)
+  add(input.assignedPages)
+  add(input.businessPages)
   add(input.directPages)
 
   const instagram = new Map<string, string>()
@@ -377,13 +424,30 @@ export function mergeLaunchPages(input: {
     if (r.name && !usedIn.has(id)) usedIn.set(id, r.name)
   }
 
+  const creativeIds: string[] = []
+  for (const cp of input.creativePages ?? []) {
+    const id = String(cp?.id || '').trim()
+    if (!id) continue
+    if (!creativeIds.includes(id)) creativeIds.push(id)
+    if (cp.instagramId && !instagram.has(id)) instagram.set(id, String(cp.instagramId))
+  }
+
+  const savedIds = (input.savedPages ?? []).map((p) => String(p?.id || '').trim()).filter(Boolean)
+  const accountIds = (input.accountPages ?? []).map((p) => String(p?.id || '').trim()).filter(Boolean)
   const promoteIds = (input.promotePages ?? []).map((p) => String(p?.id || '').trim()).filter(Boolean)
-  const ordered = [...new Set([...used, ...promoteIds, ...names.keys()])]
+  const businessIds = new Set((input.businessPages ?? []).map((p) => String(p?.id || '').trim()).filter(Boolean))
+  const savedSet = new Set(savedIds)
+  const accountSet = new Set(accountIds)
+  const usedSet = new Set(used)
+
+  const ordered = [...new Set([...used, ...savedIds, ...accountIds, ...promoteIds, ...creativeIds, ...names.keys()])]
   return ordered.map((id) => ({
     id,
     name: names.get(id) ?? (usedIn.has(id) ? `Sem nome (${id} · usada em ${usedIn.get(id)})` : `Página ${id}`),
     instagramId: instagram.get(id) ?? '',
-    used: used.includes(id),
+    used: usedSet.has(id),
+    personal: accountSet.has(id) && !businessIds.has(id),
+    saved: savedSet.has(id),
   }))
 }
 

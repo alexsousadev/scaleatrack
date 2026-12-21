@@ -491,7 +491,13 @@ export async function listMetaAdAccountsWithDiagnostics(accessToken: string): Pr
   if (!granted.has('business_management')) {
     diagnostics.warnings.push(
       'Token sem a permissao business_management: a Meta nao libera a lista de BMs. ' +
-        'Gere um novo token marcando business_management (alem de ads_read/ads_management).',
+        'Gere um novo token marcando business_management e pages_show_list (alem de ads_read/ads_management).',
+    )
+  }
+  if (!granted.has('pages_show_list')) {
+    diagnostics.warnings.push(
+      'Token sem a permissao pages_show_list: as paginas pessoais do perfil nao aparecem ao subir campanhas. ' +
+        'Gere um novo token de usuario marcando pages_show_list e pages_read_engagement (alem de ads_management, ads_read e business_management).',
     )
   }
 

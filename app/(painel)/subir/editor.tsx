@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { CTAS, EVENTS, EXTRAS, PLACEMENTS, PRESETS, STEPS, dailyTotal, duplicateCampaignInConfig, removeAdInConfig, removeCampaignInConfig, startChoices, launchIssues, launchPlan, withPreset, type LaunchAd, type LaunchCard, type LaunchConfig, type StepId } from '@/lib/launch'
+import { CTAS, EVENTS, EXTRAS, PLACEMENTS, PRESETS, STEPS, dailyTotal, duplicateCampaignInConfig, removeAdInConfig, removeCampaignInConfig, startChoices, launchIssues, launchPlan, withPreset, type LaunchAd, type LaunchCard, type LaunchConfig, type LaunchPageOption, type StepId } from '@/lib/launch'
 import Icon from '../../components/icons'
 import { Field, Modal, Switch, money, usePanel } from '../../components/ui'
 import { COUNTRIES, Choice, Group, LATAM, LOCALES, TagPicker, Toggle, Tree } from './fields'
@@ -11,9 +11,16 @@ import DuplicateDraftModal from './duplicate-modal'
 import PagePicker from './page-picker'
 import type { LaunchData, Opened } from './page'
 
+type PageDiagnostics = {
+  isSystemUser: boolean
+  missingPermissions: string[]
+  personalCount: number
+  promoteCount: number
+  errors: string[]
+}
 type Options = {
   currency: string; minBudget: number; warnings: string[]; business: { id: string; name: string } | null
-  pages: { id: string; name: string; instagramId: string; used: boolean }[]; pixels: { id: string; name: string }[]
+  pages: LaunchPageOption[]; pixels: { id: string; name: string }[]; pageDiagnostics?: PageDiagnostics
   recent: { id: string; name: string; config: Partial<LaunchConfig> }[]
 }
 type Upload = { id: string; name: string; progress: number; error?: string }
@@ -81,6 +88,39 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
     } finally {
       setRefreshingOptions(false)
     }
+  }
+
+  async function savePersonalPage(input: { id: string; name: string }) {
+    const res = await fetch('/api/launch/pages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dashboardId, ...input }),
+    }).catch(() => null)
+    const j = await res?.json().catch(() => null)
+    if (!res?.ok || !j?.page) throw new Error(j?.error || 'Não foi possível salvar a página.')
+    const saved = j.page as { id: string; name: string }
+    setOptions((old) => {
+      if (!old) return old
+      const prev = old.pages.find((p) => p.id === saved.id)
+      const nextPage: LaunchPageOption = {
+        id: saved.id,
+        name: saved.name,
+        instagramId: prev?.instagramId ?? '',
+        used: prev?.used ?? false,
+        personal: prev?.personal ?? false,
+        saved: true,
+      }
+      return { ...old, pages: [nextPage, ...old.pages.filter((p) => p.id !== saved.id)] }
+    })
+    set({ pageId: saved.id, instagramId: '' })
+    if (c.accountId) void fetchOptions(c.accountId, false).catch(() => {})
+  }
+
+  async function removePersonalPage(pageId: string) {
+    const res = await fetch(`/api/launch/pages?${new URLSearchParams({ dashboardId, id: pageId })}`, { method: 'DELETE' }).catch(() => null)
+    if (!res?.ok) return
+    setOptions((old) => (old ? { ...old, pages: old.pages.map((p) => (p.id === pageId ? { ...p, saved: false } : p)) } : old))
+    if (c.accountId) void fetchOptions(c.accountId, false).catch(() => {})
   }
 
   useEffect(() => {
@@ -562,6 +602,8 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                             disabled={!options || locked}
                             loading={!options && !!c.accountId}
                             onChange={(pageId, instagramId) => set({ pageId, instagramId })}
+                            onSavePage={savePersonalPage}
+                            onRemoveSavedPage={removePersonalPage}
                           />
                         </div>
                         <button
@@ -583,6 +625,19 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                           <span className="font-mono tabular-nums">ID {c.pageId}</span>
                         </div>
                       )}
+                      {options?.pageDiagnostics &&
+                        options.pageDiagnostics.personalCount === 0 &&
+                        (options.pageDiagnostics.isSystemUser ||
+                          options.pageDiagnostics.missingPermissions.includes('pages_show_list') ||
+                          options.pageDiagnostics.errors.length > 0) && (
+                          <p className="rounded-md border border-line bg-ink/40 px-3 py-2 text-xs text-muted">
+                            {options.pageDiagnostics.isSystemUser
+                              ? 'Páginas pessoais não vêm automaticamente porque este token é de Usuário do Sistema (BM). Você pode salvar qualquer página pessoal pelo ID no seletor acima ou conectar um token de usuário com pages_show_list em Integrações.'
+                              : options.pageDiagnostics.missingPermissions.includes('pages_show_list')
+                                ? 'Páginas pessoais não apareceram porque o token da Meta está sem a permissão pages_show_list. Gere um novo token marcando pages_show_list e pages_read_engagement em Integrações, ou salve a página pessoal pelo ID no seletor acima.'
+                                : 'A Meta não retornou páginas pessoais para este token. Você pode salvar qualquer página pessoal pelo ID no seletor acima.'}
+                          </p>
+                        )}
                     </div>
                     <Field label="ID do Instagram" hint={c.instagramId ? undefined : 'Sem ele, o anúncio aparece no Instagram com o nome da página.'}>
                       <input inputMode="numeric" value={c.instagramId} onChange={(e) => set({ instagramId: e.target.value.replace(/\D/g, '') })} placeholder="Opcional" className="field w-full" />

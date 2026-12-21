@@ -10,12 +10,16 @@ export default function PagePicker({
   disabled = false,
   loading = false,
   onChange,
+  onSavePage,
+  onRemoveSavedPage,
 }: {
   value: string
   pages: LaunchPageOption[]
   disabled?: boolean
   loading?: boolean
   onChange: (pageId: string, instagramId: string) => void
+  onSavePage?: (input: { id: string; name: string }) => Promise<void>
+  onRemoveSavedPage?: (id: string) => Promise<void>
 }) {
   const listId = useId()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -27,6 +31,12 @@ export default function PagePicker({
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
 
+  const [adding, setAdding] = useState(false)
+  const [draftId, setDraftId] = useState('')
+  const [draftName, setDraftName] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+
   const selected = pages.find((p) => p.id === value)
   const filtered = useMemo(() => filterLaunchPages(pages, query), [pages, query])
   const pastedId = useMemo(() => {
@@ -35,14 +45,20 @@ export default function PagePicker({
   }, [query, pages])
 
   const entries = useMemo(() => {
-    const list: { kind: 'custom' | 'page'; id: string; name: string; instagramId: string; used: boolean }[] = []
-    if (pastedId) list.push({ kind: 'custom', id: pastedId, name: `Usar página com ID ${pastedId}`, instagramId: '', used: false })
-    for (const p of filtered) list.push({ kind: 'page', id: p.id, name: p.name, instagramId: p.instagramId, used: p.used })
+    const list: { kind: 'custom' | 'page'; id: string; name: string; instagramId: string; used: boolean; personal: boolean; saved: boolean }[] = []
+    if (pastedId) list.push({ kind: 'custom', id: pastedId, name: `Usar página com ID ${pastedId}`, instagramId: '', used: false, personal: false, saved: false })
+    for (const p of filtered) {
+      list.push({ kind: 'page', id: p.id, name: p.name, instagramId: p.instagramId, used: p.used, personal: !!p.personal, saved: !!p.saved })
+    }
     return list
   }, [pastedId, filtered])
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setAdding(false)
+      setSaveError('')
+      return
+    }
     setActiveIndex(0)
     const frame = requestAnimationFrame(() => inputRef.current?.focus())
     const onDown = (e: MouseEvent) => {
@@ -69,6 +85,33 @@ export default function PagePicker({
     setOpen(false)
     setQuery('')
     triggerRef.current?.focus()
+  }
+
+  function openAddForm() {
+    setDraftId(pastedId || extractFacebookPageId(query) || '')
+    setDraftName('')
+    setSaveError('')
+    setAdding(true)
+  }
+
+  async function submitAdd(e: React.FormEvent) {
+    e.preventDefault()
+    if (!onSavePage) return
+    setSaving(true)
+    setSaveError('')
+    try {
+      await onSavePage({ id: draftId, name: draftName })
+      setAdding(false)
+      setDraftId('')
+      setDraftName('')
+      setQuery('')
+      setOpen(false)
+      triggerRef.current?.focus()
+    } catch (err: any) {
+      setSaveError(err?.message || 'Não foi possível salvar a página.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   function onInputKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -155,10 +198,34 @@ export default function PagePicker({
                         <span className="flex items-center gap-1.5">
                           <span className={`truncate text-sm font-medium ${entry.kind === 'custom' ? 'text-brand' : 'text-fg'}`}>{entry.name}</span>
                           {entry.used && <span className="tag shrink-0 bg-brand/15 text-brand">Recente</span>}
+                          {entry.personal && <span className="tag shrink-0 bg-panel-2 text-muted">Pessoal</span>}
+                          {entry.saved && <span className="tag shrink-0 bg-good/15 text-good">Salva</span>}
                         </span>
                         <span className="block font-mono text-[11px] tabular-nums text-muted">ID {entry.id}</span>
                       </span>
-                      {isSelected && <Icon name="check" className="h-4 w-4 text-brand" />}
+                      {entry.saved && onRemoveSavedPage && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Remover página salva ${entry.name}`}
+                          title="Remover página salva"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void onRemoveSavedPage(entry.id)
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              void onRemoveSavedPage(entry.id)
+                            }
+                          }}
+                          className="grid h-6 w-6 shrink-0 place-items-center rounded text-muted hover:bg-bad/15 hover:text-bad"
+                        >
+                          <Icon name="close" className="h-3.5 w-3.5" />
+                        </span>
+                      )}
+                      {isSelected && <Icon name="check" className="h-4 w-4 shrink-0 text-brand" />}
                     </button>
                   </li>
                 )
@@ -166,9 +233,45 @@ export default function PagePicker({
             )}
           </ul>
 
-          <p className="border-t border-line bg-ink/50 px-3 py-2 text-[11px] text-muted">
-            Página nova não apareceu? Atualize a lista (↻), cole o ID dela acima ou atribua a página ao usuário do token na BM.
-          </p>
+          <div className="border-t border-line bg-ink/50 px-3 py-2 space-y-2">
+            {onSavePage && (
+              adding ? (
+                <form onSubmit={submitAdd} className="space-y-2">
+                  <div className="text-[11px] font-medium text-fg">Salvar página pessoal</div>
+                  <input
+                    value={draftId}
+                    onChange={(e) => setDraftId(e.target.value)}
+                    placeholder="ID ou link da página (ex.: 1551837424679658)"
+                    aria-label="ID ou link da página"
+                    className="field w-full text-xs"
+                  />
+                  <input
+                    value={draftName}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    placeholder="Nome da página (ex.: Diego Herrera)"
+                    aria-label="Nome da página"
+                    className="field w-full text-xs"
+                  />
+                  {saveError && <p role="alert" className="text-[11px] text-bad">{saveError}</p>}
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => { setAdding(false); setSaveError('') }} className="btn py-1 text-xs">Cancelar</button>
+                    <button type="submit" disabled={saving} className="btn btn-primary py-1 text-xs">{saving ? 'Salvando...' : 'Salvar e usar'}</button>
+                  </div>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openAddForm}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-brand hover:underline"
+                >
+                  <Icon name="plus" className="h-3.5 w-3.5" /> Salvar página pessoal (ID + nome)
+                </button>
+              )
+            )}
+            <p className="text-[11px] text-muted">
+              Página nova não apareceu? Atualize a lista (↻), cole o ID acima ou salve ela aqui com nome.
+            </p>
+          </div>
         </div>
       )}
     </div>

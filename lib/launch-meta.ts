@@ -1,8 +1,9 @@
 import { unseal } from './secret-box'
 import { db, initDb } from './db'
 import {
-  adsetBody, campaignBody, creativeBody, launchFromAdset, launchPlan, launchProblems, mergeLaunchPages, normalizeLaunch, startTimeOf, videosOf, EXTRAS,
+  adsetBody, campaignBody, cleanSavedLaunchPages, creativeBody, launchFromAdset, launchPlan, launchProblems, mergeLaunchPages, normalizeLaunch, removeSavedLaunchPage, startTimeOf, upsertSavedLaunchPage, videosOf, EXTRAS,
   type LaunchConfig,
+  type SavedLaunchPage,
 } from './launch'
 import { GRAPH, graph, graphAll } from './meta'
 import { budgetRoom } from './budget-cap'
@@ -62,6 +63,46 @@ export async function launchAccount(dashboardId: string, accountId: string) {
 
 const CREATIVE = 'creative{object_story_spec,url_tags}'
 
+const savedPagesKey = (dashboardId: string) => `launch_pages:${dashboardId}`
+
+export async function getSavedLaunchPages(dashboardId: string): Promise<SavedLaunchPage[]> {
+  if (!dashboardId) return []
+  await initDb()
+  const row: any = (await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [savedPagesKey(dashboardId)] })).rows[0]
+  try {
+    return cleanSavedLaunchPages(JSON.parse(String(row?.value || '[]')))
+  } catch {
+    return []
+  }
+}
+
+export async function saveLaunchPage(dashboardId: string, input: { id: string; name: string }): Promise<{ page: SavedLaunchPage; pages: SavedLaunchPage[] }> {
+  if (!dashboardId) throw new LaunchError('Operação ausente.')
+  const current = await getSavedLaunchPages(dashboardId)
+  let updated: { pages: SavedLaunchPage[]; page: SavedLaunchPage }
+  try {
+    updated = upsertSavedLaunchPage(current, input)
+  } catch (e: any) {
+    throw new LaunchError(e?.message || 'Dados da página inválidos.')
+  }
+  await db.execute({
+    sql: `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    args: [savedPagesKey(dashboardId), JSON.stringify(updated.pages)],
+  })
+  return updated
+}
+
+export async function deleteLaunchPage(dashboardId: string, pageId: string): Promise<SavedLaunchPage[]> {
+  if (!dashboardId) throw new LaunchError('Operação ausente.')
+  const current = await getSavedLaunchPages(dashboardId)
+  const pages = removeSavedLaunchPage(current, pageId)
+  await db.execute({
+    sql: `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    args: [savedPagesKey(dashboardId), JSON.stringify(pages)],
+  })
+  return pages
+}
+
 /** Paginas, pixels e conjuntos recentes da conta: tudo que preenche a tela. So leitura. */
 export async function launchOptions(dashboardId: string, accountId: string) {
   const { token, currency } = await launchAccount(dashboardId, accountId)
@@ -70,22 +111,59 @@ export async function launchOptions(dashboardId: string, accountId: string) {
   const safe = <T>(label: string, p: Promise<T>, fallback: T) => p.catch((e: Error) => { warnings.push(`${label}: ${e.message}`); return fallback })
   const pagesOf = 'id,name'
   let businessWarning = ''
-  const [info, pixels, businesses, promotePages, accountPages, campaigns] = await Promise.all([
+  let promoteError = ''
+  let accountsError = ''
+  const [info, pixels, businesses, promotePages, accountPages, assignedPages, perms, meInfo, creatives, savedPages, campaigns] = await Promise.all([
     graph<any>(`${GRAPH}/act_${accountId}?fields=min_daily_budget,business{id,name}&${auth}`),
     safe('Pixels', graphAll<any>(`${GRAPH}/act_${accountId}/adspixels?fields=id,name&limit=100&${auth}`), []),
     graphAll<any>(`${GRAPH}/me/businesses?fields=id,name,owned_pages.limit(100){${pagesOf}},client_pages.limit(100){${pagesOf}}&limit=50&${auth}`)
       .catch((e: Error) => { businessWarning = `Páginas: ${e.message}`; return [] as any[] }),
-    graphAll<any>(`${GRAPH}/act_${accountId}/promote_pages?fields=id,name&limit=100&${auth}`).catch(() => [] as any[]),
-    graphAll<any>(`${GRAPH}/me/accounts?fields=id,name&limit=100&${auth}`).catch(() => [] as any[]),
+    graphAll<any>(`${GRAPH}/act_${accountId}/promote_pages?fields=id,name&limit=100&${auth}`)
+      .catch((e: Error) => { promoteError = e.message; return [] as any[] }),
+    graphAll<any>(`${GRAPH}/me/accounts?fields=id,name&limit=100&${auth}`)
+      .catch((e: Error) => { accountsError = e.message; return [] as any[] }),
+    graphAll<any>(`${GRAPH}/me/assigned_pages?fields=id,name&limit=100&${auth}`).catch(() => [] as any[]),
+    graph<{ data?: Array<{ permission: string; status: string }> }>(`${GRAPH}/me/permissions?${auth}`).catch(() => ({ data: [] })),
+    graph<any>(`${GRAPH}/me?fields=id,name&metadata=1&${auth}`).catch(() => null),
+    graph<{ data?: any[] }>(`${GRAPH}/act_${accountId}/adcreatives?fields=actor_id,object_story_spec{page_id,instagram_user_id}&limit=100&${auth}`)
+      .then((r) => r.data || [])
+      .catch(() => [] as any[]),
+    getSavedLaunchPages(dashboardId),
     safe('Campanhas recentes', graph<any>(
       `${GRAPH}/act_${accountId}/campaigns?fields=id,name,daily_budget,bid_strategy,objective,adsets.limit(1){id,name,daily_budget,bid_strategy,bid_amount,promoted_object,targeting,regional_regulated_categories,regional_regulation_identities,ads.limit(1){${CREATIVE}}}&limit=25&${auth}`,
     ).then((r) => r.data || []), [] as any[]),
   ])
-  if (businessWarning && !promotePages.length && !accountPages.length) warnings.push(businessWarning)
+  if (businessWarning && !promotePages.length && !accountPages.length && !assignedPages.length) warnings.push(businessWarning)
+
+  // Se este token nao listar paginas pessoais, tenta ate 3 outros tokens Meta da mesma operacao.
+  let extraAccountPages: any[] = []
+  if (accountPages.length === 0) {
+    const otherRows = await db.execute({
+      sql: `SELECT DISTINCT access_token FROM ad_accounts WHERE dashboard_id = ? AND platform = 'meta' AND access_token <> ''`,
+      args: [dashboardId],
+    }).catch(() => ({ rows: [] as any[] }))
+    const otherTokens = [...new Set(
+      (otherRows.rows as any[]).map((r) => unseal(r.access_token)).filter((t) => !!t && t !== token),
+    )].slice(0, 3)
+    if (otherTokens.length) {
+      extraAccountPages = (await Promise.all(
+        otherTokens.map((t) => graphAll<any>(`${GRAPH}/me/accounts?fields=id,name&limit=100&access_token=${encodeURIComponent(t)}`).catch(() => [])),
+      )).flat()
+    }
+  }
+  const allAccountPages = [...accountPages, ...extraAccountPages]
 
   const recent = (campaigns as any[])
     .filter((c) => c.objective === 'OUTCOME_SALES' && c.adsets?.data?.[0])
     .map((c) => ({ id: String(c.id), name: String(c.name), config: launchFromAdset(c, c.adsets.data[0]) }))
+
+  const creativePages: { id: string; instagramId?: string }[] = []
+  for (const cr of creatives as any[]) {
+    const pid = String(cr?.object_story_spec?.page_id || cr?.actor_id || '').trim()
+    if (!/^\d{5,25}$/.test(pid)) continue
+    const ig = String(cr?.object_story_spec?.instagram_user_id || '').trim()
+    creativePages.push({ id: pid, ...(ig ? { instagramId: ig } : {}) })
+  }
 
   const extraPageFetches: Promise<any[]>[] = []
   const seenBusinesses = new Set<string>()
@@ -107,20 +185,45 @@ export async function launchOptions(dashboardId: string, accountId: string) {
     ...extraBusinessPages,
   ]
   const known = new Set(
-    [...promotePages, ...businessPages, ...accountPages]
+    [...savedPages, ...promotePages, ...businessPages, ...allAccountPages, ...assignedPages]
       .filter((p: any) => p?.id && p?.name)
       .map((p: any) => String(p.id)),
   )
-  const missing = [...new Set(recent.map((r) => r.config.pageId).filter((id): id is string => !!id && !known.has(id)))].slice(0, 10)
+  const missing = [...new Set([
+    ...recent.map((r) => r.config.pageId).filter((id): id is string => !!id),
+    ...creativePages.map((p) => p.id),
+  ].filter((id) => !known.has(id)))].slice(0, 15)
   const directPages = (await Promise.all(
     missing.map((id) => graph<any>(`${GRAPH}/${encodeURIComponent(id)}?fields=id,name&${auth}`).catch(() => null)),
   )).filter((p): p is { id: string; name?: string } => Boolean(p?.id && p?.name))
 
-  const pages = mergeLaunchPages({ recent, promotePages, businessPages, accountPages, directPages })
+  const pages = mergeLaunchPages({
+    recent,
+    promotePages,
+    businessPages,
+    accountPages: allAccountPages,
+    assignedPages,
+    savedPages,
+    creativePages,
+    directPages,
+  })
+
+  const granted = new Set((perms.data || []).filter((p) => p.status === 'granted').map((p) => String(p.permission)))
+  const missingPermissions = perms.data?.length
+    ? ['pages_show_list', 'pages_read_engagement'].filter((p) => !granted.has(p))
+    : []
+  const isSystemUser = String(meInfo?.metadata?.type || '').toLowerCase() === 'system_user'
+  const pageDiagnostics = {
+    isSystemUser,
+    missingPermissions,
+    personalCount: allAccountPages.length,
+    promoteCount: promotePages.length,
+    errors: [accountsError, promoteError].filter(Boolean),
+  }
 
   return {
     business: info.business ? { id: String(info.business.id), name: String(info.business.name) } : null,
-    currency, minBudget: Number(info.min_daily_budget) || 0, pages, recent, warnings,
+    currency, minBudget: Number(info.min_daily_budget) || 0, pages, recent, warnings, pageDiagnostics,
     pixels: pixels.map((p) => ({ id: String(p.id), name: String(p.name) })),
   }
 }
