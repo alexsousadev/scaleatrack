@@ -33,6 +33,9 @@ const {
 const { findVisit } = require('../lib/orders.ts')
 const { offerOfPage } = require('../lib/offer-config.ts')
 const { recoverOrderCapi, recoverManualCapi } = require('../lib/capi-recover.ts')
+const { normalizeCakto } = require('../lib/adapters/cakto.ts')
+const { parseCheckoutUrl, parsePastedSaleText } = require('../lib/manual-order-parse.ts')
+const { createManualOrder } = require('../lib/manual-order.ts')
 
 const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex')
 
@@ -385,4 +388,205 @@ test('recoverOrderCapi e recoverManualCapi validam 7 dias, sem pixel, enriquecem
   const manualOld = await recoverManualCapi(dash, { eventName: 'Purchase', email, eventTimeIso: oldIso })
   assert.equal(manualOld.ok, false)
   assert.match(manualOld.error, /7 dias/)
+})
+
+test('normalizeCakto le pix_gerado, commissions, fees, address, checkoutUrl e autodetecta via generic', () => {
+  const visitor = '11111111222233334444555566667777'
+  const approved = {
+    event: 'purchase_approved',
+    data: {
+      id: 'ck-ord-1',
+      refId: 'REF123',
+      status: 'paid',
+      offer_type: 'main',
+      amount: 19.9,
+      fees: '3.43',
+      paymentMethod: 'credit_card',
+      installments: 1,
+      commissions: [{ userId: 'u1', type: 'producer', commissionPercentage: 100, commissionValue: 15.48 }],
+      address: { city: 'Curitiba', state: 'PR', zipcode: '80010-000', country: 'BR' },
+      customer: { name: 'Cliente Teste', email: 'cliente.fake@example.com', phone: '5511900000001' },
+      product: { id: 'prod-ck', name: 'Produto Sintetico' },
+      checkoutUrl: `https://pay.cakto.com.br/abc123?utm_source=FB&utm_campaign=CAMP%7C111111&utm_content=AD%7C222222&fbclid=FBCLID_FAKE_1&rt_vid=${visitor}`,
+      createdAt: '2026-12-19T18:50:00-03:00',
+    },
+  }
+
+  const order = normalizeCakto(approved)
+  assert.ok(order)
+  assert.equal(order.externalId, 'ck-ord-1')
+  assert.equal(order.status, 'paid')
+  assert.equal(order.grossCents, 1990)
+  assert.equal(order.netCents, 1548)
+  assert.equal(order.gatewayFeeCents, 343)
+  assert.equal(order.customerCity, 'Curitiba')
+  assert.equal(order.customerState, 'PR')
+  assert.equal(order.customerZip, '80010-000')
+  assert.equal(order.utms.utm_campaign, 'CAMP|111111')
+  assert.equal(order.clickIds.fbclid, 'FBCLID_FAKE_1')
+  assert.equal(order.visitorId, visitor)
+
+  const viaGeneric = normalize('generic', approved)
+  assert.equal(viaGeneric?.externalId, 'ck-ord-1')
+  assert.equal(viaGeneric?.netCents, 1548)
+
+  const pix = normalizeCakto({ event: 'pix_gerado', data: { refId: 'PIX9', amount: 29.9, paymentMethod: 'pix', product: { name: 'P' } } })
+  assert.equal(pix?.status, 'waiting_payment')
+  assert.equal(pix?.externalId, 'PIX9')
+
+  const boleto = normalizeCakto({ event: 'boleto_gerado', data: { id: 'BOL1', amount: 29.9, paymentMethod: 'boleto' } })
+  assert.equal(boleto?.status, 'waiting_payment')
+
+  assert.equal(normalizeCakto({ event: 'checkout_abandonment', data: { customer: { email: 'a@b.com' } } }), null)
+})
+
+test('parsePastedSaleText e parseCheckoutUrl lidam com rotulos colados da Cakto', () => {
+  const sample = `ID da venda
+
+FAKE123
+
+Status
+
+Pago
+
+E-mail de compra
+
+Não enviado
+
+Valor líquido
+
+R$ 26,42
+
+Produto
+
+Pacote Sintetico Teste
+
+Método de pagamento
+
+PIX
+
+Parcelas
+
+1
+
+URL do Checkout
+
+https://pay.cakto.com.br/xyz?utm_source=FB&utm_campaign=TESTE%7C999111&utm_content=CT1%7C999222&fbclid=TEST_FBCLID&rt_vid=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+
+Data de criação
+
+19/12/2026 12:35Nome
+
+Pessoa Exemplo
+
+E-mail
+
+pessoa.fake@example.com
+
+Celular
+
+5511900001234
+
+CPF
+
+00000000000
+
+IP
+
+-Valor base do produto
+
+R$ 28,91
+
+Valor Pago pelo Cliente
+
+R$ 29,90
+
+Taxas da plataforma
+
+R$ 2,49`
+
+  const draft = parsePastedSaleText(sample)
+  assert.equal(draft.platform, 'cakto')
+  assert.equal(draft.externalId, 'FAKE123')
+  assert.equal(draft.status, 'paid')
+  assert.equal(draft.productName, 'Pacote Sintetico Teste')
+  assert.equal(draft.gross, '29,90')
+  assert.equal(draft.net, '26,42')
+  assert.equal(draft.fee, '2,49')
+  assert.equal(draft.paymentMethod, 'pix')
+  assert.equal(draft.installments, '1')
+  assert.equal(draft.createdAtLocal, '2026-12-19T12:35')
+  assert.equal(draft.customerName, 'Pessoa Exemplo')
+  assert.equal(draft.customerEmail, 'pessoa.fake@example.com')
+  assert.equal(draft.customerPhone, '5511900001234')
+  assert.equal(draft.customerDoc, '00000000000')
+
+  const urlParsed = parseCheckoutUrl(draft.checkoutUrl)
+  assert.equal(urlParsed.platform, 'cakto')
+  assert.equal(urlParsed.utms.utm_campaign, 'TESTE|999111')
+  assert.equal(urlParsed.clickIds.fbclid, 'TEST_FBCLID')
+  assert.equal(urlParsed.visitorId, 'aaaaaaaabbbbccccddddeeeeeeeeeeee')
+})
+
+test('createManualOrder grava pedido com fbc/rt_vid, casa visita e dispara IC + Purchase na Meta', async () => {
+  await initDb()
+  const dash = newId()
+  const pixelId = newId()
+  const offerId = newId()
+  const visitor = '12345678123412341234123412345678'
+  const recent = new Date(Date.now() - 864e5).toISOString()
+
+  await db.batch([
+    { sql: `INSERT INTO dashboards (id, name, currency, tz_offset) VALUES (?, 'Dash Manual', 'BRL', -3)`, args: [dash] },
+    { sql: `INSERT INTO offers (id, dashboard_id, name, status) VALUES (?,?, 'Oferta Manual', 'active')`, args: [offerId, dash] },
+    { sql: `INSERT INTO pixels (id, dashboard_id, offer_id, name, enabled, send_initiate_checkout, send_value_type) VALUES (?,?,?,?,1,1,'commission')`, args: [pixelId, dash, offerId, 'Pixel Manual'] },
+    { sql: `INSERT INTO pixel_targets (id, pixel_id, platform_pixel_id, name, capi_token) VALUES (?,?,?,?,?)`, args: [newId(), pixelId, '999888777666555', 'Pixel Manual', 'fake-token'] },
+    { sql: `INSERT INTO visits (id, dashboard_id, visitor_id, session_id, fbp, city, state, country, created_at, offer_id) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      args: [newId(), dash, visitor, 's-man', 'fb.1.1.555', 'Salvador', 'BA', 'BR', new Date(Date.now() - 864e5 - 120e3).toISOString(), offerId] },
+  ], 'write')
+
+  const prevFetch = global.fetch
+  const sent = []
+  global.fetch = async (_url, init) => {
+    sent.push(JSON.parse(String(init.body)))
+    return { ok: true, status: 200, json: async () => ({ events_received: 1 }) }
+  }
+  try {
+    const created = await createManualOrder(dash, {
+      platform: 'cakto',
+      externalId: 'MAN-1',
+      status: 'paid',
+      productName: 'Oferta Manual',
+      gross: '19,90',
+      net: '15,48',
+      fee: '3,43',
+      paymentMethod: 'credit_card',
+      installments: 1,
+      createdAtIso: recent,
+      customerName: 'Teste Manual',
+      customerEmail: 'manual@example.com',
+      customerPhone: '5511900009999',
+      checkoutUrl: `https://pay.cakto.com.br/xyz?utm_source=FB&utm_campaign=C%7C111111&fbclid=FB_MAN_1&rt_vid=${visitor}`,
+      sendToMeta: true,
+    })
+
+    assert.equal(created.ok, true)
+    assert.equal(created.capi.ok, true)
+    assert.equal(created.capi.sent, 2)
+    const names = sent.map((s) => s.data[0].event_name).sort()
+    assert.deepEqual(names, ['InitiateCheckout', 'Purchase'])
+    const purchase = sent.find((s) => s.data[0].event_name === 'Purchase').data[0]
+    assert.match(purchase.user_data.fbc, /^fb\.1\.\d+\.FB_MAN_1$/)
+    assert.equal(purchase.user_data.fbp, 'fb.1.1.555')
+    assert.ok(purchase.user_data.ct)
+    assert.equal(purchase.custom_data.value, 15.48)
+
+    const saved = await db.execute({ sql: `SELECT fbc, net_cents, gateway_fee_cents, visitor_id FROM orders WHERE id = ?`, args: [created.orderId] })
+    assert.match(String(saved.rows[0].fbc), /^fb\.1\.\d+\.FB_MAN_1$/)
+    assert.equal(Number(saved.rows[0].net_cents), 1548)
+    assert.equal(Number(saved.rows[0].gateway_fee_cents), 343)
+    assert.equal(String(saved.rows[0].visitor_id), visitor)
+  } finally {
+    global.fetch = prevFetch
+  }
 })

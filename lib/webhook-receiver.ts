@@ -1,3 +1,4 @@
+import { createHmac } from 'crypto'
 import { after, NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { normalize } from '@/lib/adapters'
@@ -11,6 +12,7 @@ import { sameText } from '@/lib/auth-token'
 
 type WebhookPayload = {
   payload: any
+  rawText?: string
   validationOnly: boolean
   invalidJson: boolean
 }
@@ -25,13 +27,13 @@ async function readWebhookPayload(req: NextRequest): Promise<WebhookPayload> {
 
   const contentType = req.headers.get('content-type') || ''
   if (contentType.includes('application/x-www-form-urlencoded')) {
-    return { payload: Object.fromEntries(new URLSearchParams(raw)), validationOnly: false, invalidJson: false }
+    return { payload: Object.fromEntries(new URLSearchParams(raw)), rawText: raw, validationOnly: false, invalidJson: false }
   }
 
   try {
-    return { payload: JSON.parse(raw), validationOnly: false, invalidJson: false }
+    return { payload: JSON.parse(raw), rawText: raw, validationOnly: false, invalidJson: false }
   } catch {
-    return { payload: null, validationOnly: false, invalidJson: true }
+    return { payload: null, rawText: raw, validationOnly: false, invalidJson: true }
   }
 }
 
@@ -84,22 +86,29 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
   const { hook: h, response } = await findWebhook(platform, webhookId)
   if (response) return response
 
-  const { payload, validationOnly, invalidJson } = await readWebhookPayload(req)
+  const { payload, rawText, validationOnly, invalidJson } = await readWebhookPayload(req)
   if (validationOnly) return NextResponse.json({ ok: true, endpoint: 'webhook' })
   if (invalidJson) return NextResponse.json({ ok: true, ignored: 'payload_nao_json' })
 
+  const adapter = h.adapter || integrationPlatform(h.platform, h.name)
+  const hookId = h.apiTokenId ? `token:${h.id}` : `webhook:${h.id}`
+  const log = (result: string) => logWebhook(hookId, h.dashboard_id, adapter, payload, result)
+
   if (h.secret) {
-    const got = ((h.adapter || integrationPlatform(h.platform, h.name)) === 'hotmart' ? req.headers.get('x-hotmart-hottok') : null) || req.headers.get('x-webhook-secret') || req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || payload?.secret
-    if (!sameText(String(got ?? ''), String(h.secret))) return NextResponse.json({ ok: false, error: 'segredo invalido' }, { status: 401 })
+    const secret = String(h.secret)
+    const got = (adapter === 'hotmart' ? req.headers.get('x-hotmart-hottok') : null) || req.headers.get('x-webhook-secret') || req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || payload?.secret
+    const directOk = sameText(String(got ?? ''), secret)
+    const sig = req.headers.get('x-cakto-signature')
+    const hmacOk = Boolean(sig && rawText && sameText(sig, createHmac('sha256', secret).update(rawText).digest('hex')))
+    if (!directOk && !hmacOk) {
+      await log('secret_error')
+      return NextResponse.json({ ok: false, error: 'segredo invalido' }, { status: 401 })
+    }
   }
 
   if (h.apiTokenId) {
     await db.execute({ sql: `UPDATE api_tokens SET last_used_at = datetime('now') WHERE id = ?`, args: [h.apiTokenId] })
   }
-
-  const adapter = h.adapter || integrationPlatform(h.platform, h.name)
-  const hookId = h.apiTokenId ? `token:${h.id}` : `webhook:${h.id}`
-  const log = (result: string) => logWebhook(hookId, h.dashboard_id, adapter, payload, result)
   let order: ReturnType<typeof normalize>
   try {
     order = normalize(adapter, payload)

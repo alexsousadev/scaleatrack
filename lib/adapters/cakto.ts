@@ -1,9 +1,11 @@
+import { normalizeVisitorId } from '../attribution'
 import { NormalizedOrder, OrderStatus, currencyIn, extractUtms, mapStatus, pick, toCents, toIso } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
   PURCHASE_APPROVED: 'paid',
   PAID: 'paid',
   APPROVED: 'paid',
+  SUBSCRIPTION_RENEWED: 'paid',
   PURCHASE_REFUSED: 'refused',
   REFUSED: 'refused',
   REFUND: 'refunded',
@@ -11,23 +13,65 @@ const STATUS: Record<string, OrderStatus> = {
   CHARGEBACK: 'chargedback',
   WAITING_PAYMENT: 'waiting_payment',
   PENDING: 'waiting_payment',
-  // Carrinho abandonado nao e pedido: sem boleto/Pix gerado, nao entra como pendente nem vira Purchase.
+  PIX_GERADO: 'waiting_payment',
+  BOLETO_GERADO: 'waiting_payment',
+  PICPAY_GERADO: 'waiting_payment',
+  OPENFINANCE_NUBANK_GERADO: 'waiting_payment',
+}
+
+function mergeCheckoutUrl(
+  rawUrl: unknown,
+  utms: Record<string, string | null | undefined>,
+  clickIds: Record<string, string | null>,
+  visitorId: string | null,
+) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return visitorId
+  try {
+    const qs = new URL(rawUrl.trim()).searchParams
+    for (const key of ['src', 'sck', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']) {
+      const v = qs.get(key)?.trim()
+      if (v && !utms[key]) utms[key] = v
+    }
+    for (const key of ['fbclid', 'gclid', 'ttclid']) {
+      const v = qs.get(key)?.trim()
+      if (v && !clickIds[key]) clickIds[key] = v
+    }
+    return visitorId || normalizeVisitorId(qs.get('rt_vid') || qs.get('visitor_id'))
+  } catch {
+    return visitorId
+  }
 }
 
 export function normalizeCakto(payload: any): NormalizedOrder | null {
+  const evt = String(payload?.event || '').toUpperCase().replace(/[\s-]/g, '_')
+  if (evt === 'CHECKOUT_ABANDONMENT' || evt === 'ABANDONED_CART') return null
+
   const data = payload?.data ?? payload
-  const externalId = pick(data, ['id', 'transaction_id', 'order_id'])
+  const externalId = pick(data, ['id', 'transaction_id', 'order_id', 'refId'])
   if (!externalId) return null
 
   const status =
     mapStatus(pick(payload, ['event']), STATUS) ?? mapStatus(pick(data, ['status']), STATUS)
   if (!status) return null
 
-  const { utms, clickIds, visitorId } = extractUtms(payload)
+  const extracted = extractUtms(payload)
+  const utms = { ...extracted.utms } as Record<string, string | null | undefined>
+  const clickIds = { ...extracted.clickIds }
+  const visitorId = mergeCheckoutUrl(pick(data, ['checkoutUrl', 'checkout_url']), utms, clickIds, extracted.visitorId)
 
   const gross = toCents(pick(data, ['amount', 'baseAmount', 'total', 'offer.price']))
-  const commission = pick(data, ['commission', 'producerCommission', 'netAmount'])
-  const net = commission != null ? toCents(commission) : gross
+  const rawFees = pick(data, ['fees', 'fee'])
+  const fees = rawFees != null ? toCents(rawFees) : 0
+  const comms: any[] = Array.isArray(data?.commissions) ? data.commissions : []
+  const producer = comms.find((c) => String(c?.type || '').toLowerCase() === 'producer')
+  const affiliate = comms.find((c) => String(c?.type || '').toLowerCase() === 'affiliate')
+  const share = producer ?? affiliate
+  const commissionFallback = pick(data, ['commission', 'producerCommission', 'netAmount'])
+  const net = share?.commissionValue != null
+    ? toCents(share.commissionValue)
+    : commissionFallback != null
+      ? toCents(commissionFallback)
+      : Math.max(0, gross - fees)
 
   const product = pick(data, ['product']) ?? {}
   const offer = pick(data, ['offer']) ?? {}
@@ -57,21 +101,22 @@ export function normalizeCakto(payload: any): NormalizedOrder | null {
     paymentMethod: normalizeMethod(pick(data, ['paymentMethod', 'payment_method'])),
     installments: Number(pick(data, ['installments'])) || null,
     isRecurring: !!pick(data, ['subscription', 'subscriptionId']),
-    saleType: 'producer',
+    saleType: !producer && affiliate ? 'affiliate' : 'producer',
 
     customerName: pick(data, ['customer.name']) ?? null,
     customerEmail: pick(data, ['customer.email']) ?? null,
     customerPhone: pick(data, ['customer.phone']) ?? null,
     customerDoc: pick(data, ['customer.docNumber', 'customer.document']) ?? null,
-    customerCity: pick(data, ['customer.address.city', 'customer.city']) ?? null,
-    customerState: pick(data, ['customer.address.state', 'customer.state']) ?? null,
-    customerZip: pick(data, ['customer.address.zipcode', 'customer.address.zip_code', 'customer.zipcode']) ?? null,
-    customerCountry: pick(data, ['customer.country']) ?? null,
+    customerCity: pick(data, ['address.city', 'customer.address.city', 'customer.city']) ?? null,
+    customerState: pick(data, ['address.state', 'customer.address.state', 'customer.state']) ?? null,
+    customerZip: pick(data, ['address.zipcode', 'address.zip_code', 'customer.address.zipcode', 'customer.address.zip_code', 'customer.zipcode']) ?? null,
+    customerCountry: pick(data, ['address.country', 'customer.address.country', 'customer.country']) ?? null,
     customerIp: pick(data, ['customer.ip', 'ip']) ?? null,
 
     currency: currencyIn(payload, pick(data, ['amount', 'baseAmount', 'total', 'offer.price'])),
     grossCents: gross,
     netCents: net,
+    gatewayFeeCents: fees || Math.max(0, gross - net),
 
     utms,
     clickIds,

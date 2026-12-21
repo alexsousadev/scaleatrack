@@ -238,6 +238,10 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
     }
   }
 
+  const orderMs = Date.parse(order.createdAt)
+  const fallbackFbc = clickIds.fbclid ? `fb.1.${Number.isFinite(orderMs) ? orderMs : Date.now()}.${clickIds.fbclid}` : null
+  const fbc = order.fbc ?? visit?.fbc ?? fallbackFbc
+
   const id = newId()
   await db.execute({
     sql: `INSERT INTO orders (
@@ -288,7 +292,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
       order.currency ?? 'BRL', order.grossCents, order.netCents, order.gatewayFeeCents ?? 0, taxCents, costCents,
       utms.src ?? null, utms.sck ?? null, utms.utm_source ?? null, utms.utm_medium ?? null,
       utms.utm_campaign ?? null, utms.utm_content ?? null, utms.utm_term ?? null,
-      ref.trafficSource, accountId, campaignId, adsetId, adId, visitorId, order.fbp ?? visit?.fbp ?? null, order.fbc ?? visit?.fbc ?? null,
+      ref.trafficSource, accountId, campaignId, adsetId, adId, visitorId, order.fbp ?? visit?.fbp ?? null, fbc,
       order.createdAt, order.approvedAt ?? null, order.refundedAt ?? null,
       JSON.stringify(raw).slice(0, 20000), order.original?.currency ?? null, order.original?.netCents ?? null,
     ],

@@ -431,7 +431,7 @@ function UtmsTab() {
 }
 
 type HookEvent = { platform: string; event: string; result: string; total: number; last_at: string }
-const RESULT: Record<string, string> = { paid: 'venda paga', waiting_payment: 'pendente', refunded: 'reembolso', chargedback: 'chargeback', refused: 'recusada ou expirada', ignored: 'não usado pelo painel', error: 'falhou ao ler' }
+const RESULT: Record<string, string> = { paid: 'venda paga', waiting_payment: 'pendente', refunded: 'reembolso', chargedback: 'chargeback', refused: 'recusada ou expirada', ignored: 'não usado pelo painel', error: 'falhou ao ler', secret_error: 'segredo inválido (401)' }
 
 type Connection = { id: string; kind: 'token' | 'webhook'; name: string; platform: string; currency: string; urls: { title: string; url: string }[]; lastUsed?: string }
 

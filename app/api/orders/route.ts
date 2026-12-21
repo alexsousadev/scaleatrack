@@ -1,6 +1,7 @@
 import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { db, initDb } from '@/lib/db'
+import { dashboardExists, db, initDb } from '@/lib/db'
+import { createManualOrder } from '@/lib/manual-order'
 import { offerResolver } from '@/lib/offers'
 import { errorResponse, readContext } from '@/lib/request'
 
@@ -147,6 +148,23 @@ export async function GET(req: NextRequest) {
       return { ...o, offer: resolver.idOf(name) ? name : null }
     }), options })
   } catch (e) {
+    return errorResponse(e)
+  }
+}
+
+export async function POST(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
+  try {
+    const body = await req.json().catch(() => null)
+    const dashboardId = String(body?.dashboardId || '').trim()
+    if (!dashboardId || !(await dashboardExists(dashboardId))) {
+      return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
+    }
+    const result = await createManualOrder(dashboardId, body)
+    return NextResponse.json(result)
+  } catch (e: any) {
+    const msg = String(e?.message || '')
+    if (/Informe |valor maior/.test(msg)) return NextResponse.json({ error: msg }, { status: 400 })
     return errorResponse(e)
   }
 }
