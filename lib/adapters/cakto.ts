@@ -63,6 +63,9 @@ export function normalizeCakto(payload: any): NormalizedOrder | null {
     customerEmail: pick(data, ['customer.email']) ?? null,
     customerPhone: pick(data, ['customer.phone']) ?? null,
     customerDoc: pick(data, ['customer.docNumber', 'customer.document']) ?? null,
+    customerCity: pick(data, ['customer.address.city', 'customer.city']) ?? null,
+    customerState: pick(data, ['customer.address.state', 'customer.state']) ?? null,
+    customerZip: pick(data, ['customer.address.zipcode', 'customer.address.zip_code', 'customer.zipcode']) ?? null,
     customerCountry: pick(data, ['customer.country']) ?? null,
     customerIp: pick(data, ['customer.ip', 'ip']) ?? null,
 

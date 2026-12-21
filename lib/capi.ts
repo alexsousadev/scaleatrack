@@ -7,6 +7,90 @@ const VERSION = process.env.META_API_VERSION || 'v21.0'
 const sha256 = (v: string) => createHash('sha256').update(v.trim().toLowerCase()).digest('hex')
 /** "João" e "joao" precisam dar o mesmo hash: a Meta casa nomes sem acento e sem espaco. */
 const nameKey = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '')
+const stripAccents = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+
+const COUNTRY_ISO2: Record<string, string> = {
+  bra: 'br', brasil: 'br', brazil: 'br',
+  usa: 'us', 'united states': 'us', 'united states of america': 'us', 'estados unidos': 'us', eua: 'us',
+  prt: 'pt', portugal: 'pt',
+  esp: 'es', espana: 'es', espanha: 'es', spain: 'es',
+  mex: 'mx', mexico: 'mx',
+  arg: 'ar', argentina: 'ar',
+  col: 'co', colombia: 'co',
+  chl: 'cl', chile: 'cl',
+  per: 'pe', peru: 'pe',
+  ury: 'uy', uruguai: 'uy', uruguay: 'uy',
+  pry: 'py', paraguai: 'py', paraguay: 'py',
+  ecu: 'ec', equador: 'ec', ecuador: 'ec',
+  bol: 'bo', bolivia: 'bo',
+  ven: 've', venezuela: 've',
+  can: 'ca', canada: 'ca',
+  gbr: 'gb', uk: 'gb', 'united kingdom': 'gb', 'reino unido': 'gb', inglaterra: 'gb',
+  fra: 'fr', franca: 'fr', france: 'fr',
+  ita: 'it', italia: 'it', italy: 'it',
+  deu: 'de', alemanha: 'de', germany: 'de',
+  aus: 'au', australia: 'au',
+  jpn: 'jp', japao: 'jp', japan: 'jp',
+  nld: 'nl', holanda: 'nl', netherlands: 'nl', 'paises baixos': 'nl',
+  che: 'ch', suica: 'ch', switzerland: 'ch',
+  irl: 'ie', irlanda: 'ie', ireland: 'ie',
+  pan: 'pa', panama: 'pa',
+  cri: 'cr', 'costa rica': 'cr',
+  dom: 'do', 'republica dominicana': 'do', 'dominican republic': 'do',
+  gtm: 'gt', guatemala: 'gt',
+  hnd: 'hn', honduras: 'hn',
+  slv: 'sv', 'el salvador': 'sv',
+  nic: 'ni', nicaragua: 'ni',
+  ang: 'ao', ago: 'ao', angola: 'ao',
+  moz: 'mz', mocambique: 'mz', mozambique: 'mz',
+}
+
+const BR_STATES: Record<string, string> = {
+  acre: 'ac', alagoas: 'al', amapa: 'ap', amazonas: 'am', bahia: 'ba', ceara: 'ce',
+  'distrito federal': 'df', 'espirito santo': 'es', goias: 'go', maranhao: 'ma',
+  'mato grosso': 'mt', 'mato grosso do sul': 'ms', 'minas gerais': 'mg', para: 'pa',
+  paraiba: 'pb', parana: 'pr', pernambuco: 'pe', piaui: 'pi', 'rio de janeiro': 'rj',
+  'rio grande do norte': 'rn', 'rio grande do sul': 'rs', rondonia: 'ro', roraima: 'rr',
+  'santa catarina': 'sc', 'sao paulo': 'sp', sergipe: 'se', tocantins: 'to',
+}
+
+/** ISO 3166-1 alpha-2 em minusculo (ex.: "Brasil" -> "br"). */
+export function normalizeCountry(v: string): string | null {
+  const s = stripAccents(v).replace(/\s+/g, ' ')
+  if (!s) return null
+  if (/^[a-z]{2}$/.test(s)) return s === 'uk' ? 'gb' : s
+  return COUNTRY_ISO2[s] ?? null
+}
+
+/** Cidade sem acento, espaco ou pontuacao (ex.: "São Paulo" -> "saopaulo"). */
+export function normalizeCity(v: string): string | null {
+  const s = nameKey(v)
+  return s || null
+}
+
+/** Estado em sigla de 2 letras minusculas (ex.: "São Paulo" -> "sp"). */
+export function normalizeState(v: string): string | null {
+  const s = stripAccents(v).replace(/\s+/g, ' ')
+  if (!s) return null
+  if (/^[a-z]{2}$/.test(s)) return s
+  return BR_STATES[s] ?? null
+}
+
+/** CEP/ZIP em minusculo, so letras e digitos (ex.: "01310-100" -> "01310100"). */
+export function normalizeZip(v: string): string | null {
+  const s = v.toLowerCase().replace(/[^a-z0-9]/g, '')
+  return s || null
+}
+
+export function hashEmail(email: string): string | null {
+  const clean = email.trim().toLowerCase()
+  return clean && clean.includes('@') ? sha256(clean) : null
+}
+
+export function hashPhone(phone: string, country?: string | null, currency?: string | null): string | null {
+  const ph = normalizePhone(phone, country, currency)
+  return ph ? sha256(ph) : null
+}
 
 /** Telefone com DDI, so digitos. BR sem DDI (10-11 digitos) ganha 55. */
 export function normalizePhone(phone: string, country?: string | null, currency?: string | null): string | null {
@@ -19,16 +103,24 @@ export function normalizePhone(phone: string, country?: string | null, currency?
 }
 
 export type CapiEvent = {
-  eventName: 'Purchase' | 'InitiateCheckout' | 'Lead' | 'AddToCart' | 'PageView' | 'ViewContent'
+  eventName: 'Purchase' | 'InitiateCheckout' | 'AddPaymentInfo' | 'Lead' | 'AddToCart' | 'PageView' | 'ViewContent'
   eventId: string
   eventTime: number // epoch em segundos
   sourceUrl?: string | null
   valueCents?: number
   currency?: string
+  orderId?: string | null
+  contentIds?: string[] | null
+  contentName?: string | null
+  contentType?: string | null
+  numItems?: number | null
   email?: string | null
   phone?: string | null
   firstName?: string | null
   lastName?: string | null
+  city?: string | null
+  state?: string | null
+  zip?: string | null
   country?: string | null
   ip?: string | null
   userAgent?: string | null
@@ -51,16 +143,24 @@ export async function enqueueCapi(dashboardId: string, pixelId: string, event: C
 
 export function buildPayload(e: CapiEvent, sendIpRule: string) {
   const user: Record<string, unknown> = {}
-  if (e.email) user.em = [sha256(e.email)]
-  const ph = e.phone ? normalizePhone(e.phone, e.country, e.currency) : null
-  if (ph) user.ph = [sha256(ph)]
+  const em = e.email ? hashEmail(e.email) : null
+  if (em) user.em = [em]
+  const ph = e.phone ? hashPhone(e.phone, e.country, e.currency) : null
+  if (ph) user.ph = [ph]
   const fn = e.firstName ? nameKey(e.firstName) : ''
   if (fn) user.fn = [sha256(fn)]
   const ln = e.lastName ? nameKey(e.lastName) : ''
   if (ln) user.ln = [sha256(ln)]
-  if (e.country) user.country = [sha256(e.country)]
+  const ct = e.city ? normalizeCity(e.city) : null
+  if (ct) user.ct = [sha256(ct)]
+  const st = e.state ? normalizeState(e.state) : null
+  if (st) user.st = [sha256(st)]
+  const zp = e.zip ? normalizeZip(e.zip) : null
+  if (zp) user.zp = [sha256(zp)]
+  const country = e.country ? normalizeCountry(e.country) : null
+  if (country) user.country = [sha256(country)]
   // O mesmo external_id em todos os eventos liga a visita a compra.
-  const externalIds = [e.visitorId, e.email].filter(Boolean).map((v) => sha256(v!))
+  const externalIds = [...new Set([e.visitorId, e.email].filter(Boolean).map((v) => sha256(v!)))]
   if (externalIds.length) user.external_id = externalIds
   if (e.fbp) user.fbp = e.fbp
   if (e.fbc) user.fbc = e.fbc
@@ -79,6 +179,13 @@ export function buildPayload(e: CapiEvent, sendIpRule: string) {
     custom.value = e.valueCents / 100
     custom.currency = e.currency || 'BRL'
   }
+  if (e.orderId) custom.order_id = e.orderId
+  if (e.contentIds?.length) {
+    custom.content_ids = e.contentIds
+    custom.content_type = e.contentType || 'product'
+  }
+  if (e.contentName) custom.content_name = e.contentName
+  if (e.numItems != null && e.numItems > 0) custom.num_items = e.numItems
 
   return {
     event_name: e.eventName,

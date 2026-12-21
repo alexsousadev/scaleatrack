@@ -2,17 +2,18 @@ import { db, initDb } from './db'
 
 /** Peso de cada dado no EMQ estimado (soma 10). A Meta nao publica a formula: e uma aproximacao. */
 export const QUALITY_FIELDS = [
-  { key: 'em', label: 'E-mail', path: 'email', weight: 3, tip: 'Maior peso na Meta. Garanta que o gateway envie o e-mail do comprador.' },
-  { key: 'fbc', label: 'fbc (clique)', path: 'fbc', weight: 2, tip: 'Vem do fbclid do anúncio. Falta quando a venda não passa pelo script ou o link perde o fbclid.' },
-  { key: 'fbp', label: 'fbp (navegador)', path: 'fbp', weight: 1.5, tip: 'Cookie do pixel. Instale o t.js na página de vendas para cobrir mais compras.' },
-  { key: 'ph', label: 'Telefone', path: 'phone', weight: 1, tip: 'Peça o telefone no checkout ou ative o campo no gateway.' },
-  { key: 'ip', label: 'IP', path: 'ip', weight: 1, tip: 'Sem IP o pixel perde correspondência. Confira a regra de IP do pixel.' },
-  { key: 'ua', label: 'User agent', path: 'userAgent', weight: 0.5, tip: 'Vem da visita na página. Falta em vendas sem jornada.' },
-  { key: 'fn', label: 'Nome', path: 'firstName', weight: 0.5, tip: 'Costuma vir junto com o e-mail.' },
-  { key: 'ext', label: 'ID do visitante', path: 'visitorId', weight: 0.5, tip: 'Liga a visita à compra. Depende do código de rastreio no checkout.' },
+  { key: 'em', label: 'E-mail', paths: ['email'], weight: 2.5, tip: 'Maior peso na Meta. Garanta que o gateway envie o e-mail do comprador.' },
+  { key: 'fbc', label: 'fbc (clique)', paths: ['fbc'], weight: 2, tip: 'Vem do fbclid do anúncio. Falta quando a venda não passa pelo script ou o link perde o fbclid.' },
+  { key: 'fbp', label: 'fbp (navegador)', paths: ['fbp'], weight: 1.5, tip: 'Cookie do pixel. Instale o t.js na página de vendas para cobrir mais compras.' },
+  { key: 'ph', label: 'Telefone', paths: ['phone'], weight: 1, tip: 'Peça o telefone no checkout ou ative o campo no gateway.' },
+  { key: 'ip', label: 'IP', paths: ['ip'], weight: 1, tip: 'Sem IP o pixel perde correspondência. Confira a regra de IP do pixel.' },
+  { key: 'ua', label: 'User agent', paths: ['userAgent'], weight: 0.5, tip: 'Vem da visita na página. Falta em vendas sem jornada.' },
+  { key: 'fn', label: 'Nome', paths: ['firstName'], weight: 0.5, tip: 'Costuma vir junto com o e-mail.' },
+  { key: 'ext', label: 'ID do visitante', paths: ['visitorId'], weight: 0.5, tip: 'Liga a visita à compra. Depende do código de rastreio no checkout.' },
+  { key: 'loc', label: 'Cidade/CEP', paths: ['city', 'state', 'zip'], weight: 0.5, tip: 'Cidade, estado ou CEP elevam o EMQ. Vem da visita e do endereço no checkout.' },
 ] as const
 
-const has = (path: string) => `SUM(COALESCE(json_extract(q.payload, '$.${path}'), '') <> '')`
+const has = (paths: readonly string[]) => `SUM(${paths.map((p) => `COALESCE(json_extract(q.payload, '$.${p}'), '') <> ''`).join(' OR ')})`
 
 export type QualityRow = {
   pixelId: string; pixel: string; offer: string | null; total: number
@@ -26,7 +27,7 @@ export async function getPixelQuality(dashboardId: string) {
   for (const days of [7, 30] as const) {
     const res = await db.execute({
       sql: `SELECT q.pixel_id AS id, p.name AS pixel, o.name AS offer, COUNT(*) AS total,
-                   ${QUALITY_FIELDS.map((f) => `${has(f.path)} AS ${f.key}`).join(', ')}
+                   ${QUALITY_FIELDS.map((f) => `${has(f.paths)} AS ${f.key}`).join(', ')}
             FROM capi_queue q JOIN pixels p ON p.id = q.pixel_id LEFT JOIN offers o ON o.id = p.offer_id
             WHERE q.dashboard_id = ? AND q.event_name = 'Purchase' AND q.created_at >= datetime('now', ?)
             GROUP BY q.pixel_id ORDER BY total DESC`,

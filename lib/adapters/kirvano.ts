@@ -43,6 +43,9 @@ export function normalizeKirvano(payload: any): NormalizedOrder | null {
     customerEmail: pick(payload, ['customer.email']) ?? null,
     customerPhone: pick(payload, ['customer.phone_number', 'customer.phone']) ?? null,
     customerDoc: pick(payload, ['customer.document']) ?? null,
+    customerCity: pick(payload, ['customer.address.city', 'customer.city']) ?? null,
+    customerState: pick(payload, ['customer.address.state', 'customer.state']) ?? null,
+    customerZip: pick(payload, ['customer.address.zipcode', 'customer.address.zip_code', 'customer.zipcode']) ?? null,
     customerCountry: pick(payload, ['customer.country']) ?? null,
     customerIp: pick(payload, ['customer.ip', 'ip']) ?? null,
 

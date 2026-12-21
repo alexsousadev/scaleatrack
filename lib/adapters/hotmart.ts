@@ -98,6 +98,9 @@ export function normalizeHotmart(payload: any): NormalizedOrder | null {
     customerEmail: buyer.email ?? null,
     customerPhone: pick(buyer, ['checkout_phone', 'phone']) ?? null,
     customerDoc: pick(buyer, ['document']) ?? null,
+    customerCity: pick(buyer, ['address.city']) ?? null,
+    customerState: pick(buyer, ['address.state']) ?? null,
+    customerZip: pick(buyer, ['address.zipcode', 'address.zip_code']) ?? null,
     customerCountry: pick(buyer, ['address.country_iso', 'address.country']) ?? null,
     customerIp: pick(buyer, ['ip']) ?? null,
 

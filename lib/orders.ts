@@ -2,11 +2,13 @@ import { db, initDb, linkBumps, newId } from './db'
 import { dropMacros, parseAdRef, splitNameId, type Utms } from './utm'
 import { fbclidFromFbc } from './attribution'
 import { normalize, type NormalizedOrder } from './adapters'
+import { hashEmail, hashPhone } from './capi'
 import { converter } from './fx'
 
 export type MatchedVisit = {
   visitor_id: string; fbp: string | null; fbc: string | null; ip: string | null; user_agent: string | null
   landing_url: string | null; offer_id: string | null
+  city: string | null; state: string | null; zip: string | null; country: string | null
 }
 
 /**
@@ -38,19 +40,67 @@ export async function resolveAdRef(dashboardId: string, utms: Utms, clickIds: No
   return { ...ref, accountId, campaignId, adsetId, adId }
 }
 
-/** Visita que originou a venda: pelo codigo do visitante ou, na falta dele, pelo mesmo clique da Meta. */
-async function findVisit(dashboardId: string, order: NormalizedOrder): Promise<any | null> {
+/** Visita que originou a venda: identificador direto primeiro, depois hashes e IP em janelas curtas. */
+export async function findVisit(dashboardId: string, order: NormalizedOrder): Promise<any | null> {
+  const orderMs = Date.parse(order.createdAt)
+  const safeMs = Number.isFinite(orderMs) ? orderMs : Date.now()
+  // Folga de 10 min: o relogio do gateway pode estar atrasado em relacao ao nosso.
+  const upper = new Date(safeMs + 600000).toISOString()
   const fbclid = order.clickIds?.fbclid || fbclidFromFbc(order.fbc)
+
   for (const [column, value] of [['visitor_id', order.visitorId], ['fbclid', fbclid], ['fbp', order.fbp]] as const) {
     if (!value) continue
     const r = await db.execute({
       sql: `SELECT * FROM visits WHERE dashboard_id = ? AND ${column} = ? AND created_at <= ?
             ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
-      // Folga de 10 min: o relogio do gateway pode estar atrasado em relacao ao nosso.
-      args: [dashboardId, value, new Date(Date.parse(order.createdAt) + 600000).toISOString()],
+      args: [dashboardId, value, upper],
     })
     if (r.rows[0]) return r.rows[0]
   }
+
+  // Fallback por hash SHA-256 de e-mail ou telefone (janela de 30 dias).
+  const lower30d = new Date(safeMs - 30 * 864e5).toISOString()
+  const emailHash = order.customerEmail ? hashEmail(order.customerEmail) : null
+  if (emailHash) {
+    const r = await db.execute({
+      sql: `SELECT * FROM visits WHERE dashboard_id = ? AND email_hash = ? AND created_at BETWEEN ? AND ?
+            ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
+      args: [dashboardId, emailHash, lower30d, upper],
+    })
+    if (r.rows[0]) return r.rows[0]
+  }
+
+  const phoneHash = order.customerPhone ? hashPhone(order.customerPhone, order.customerCountry, order.currency) : null
+  if (phoneHash) {
+    const r = await db.execute({
+      sql: `SELECT * FROM visits WHERE dashboard_id = ? AND phone_hash = ? AND created_at BETWEEN ? AND ?
+            ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
+      args: [dashboardId, phoneHash, lower30d, upper],
+    })
+    if (r.rows[0]) return r.rows[0]
+  }
+
+  // Fallback curto por aparelho (IP + UA em 60 min) ou so IP (20 min).
+  if (order.customerIp && order.userAgent) {
+    const lower60m = new Date(safeMs - 60 * 60e3).toISOString()
+    const r = await db.execute({
+      sql: `SELECT * FROM visits WHERE dashboard_id = ? AND ip = ? AND user_agent = ? AND created_at BETWEEN ? AND ?
+            ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
+      args: [dashboardId, order.customerIp, order.userAgent, lower60m, upper],
+    })
+    if (r.rows[0]) return r.rows[0]
+  }
+
+  if (order.customerIp) {
+    const lower20m = new Date(safeMs - 20 * 60e3).toISOString()
+    const r = await db.execute({
+      sql: `SELECT * FROM visits WHERE dashboard_id = ? AND ip = ? AND created_at BETWEEN ? AND ?
+            ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
+      args: [dashboardId, order.customerIp, lower20m, upper],
+    })
+    if (r.rows[0]) return r.rows[0]
+  }
+
   return null
 }
 

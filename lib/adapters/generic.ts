@@ -1,6 +1,7 @@
 import { normalizeLowify } from './lowify'
 import { normalizeHotmart } from './hotmart'
 import { normalizeWiapy } from './wiapy'
+import { normalizeKiwify } from './kiwify'
 import { NormalizedOrder, OrderStatus, currencyIn, extractUtms, mapStatus, pick, toCents, toIso } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
@@ -22,6 +23,7 @@ const STATUS: Record<string, OrderStatus> = {
  */
 export function normalizeGeneric(payload: any): NormalizedOrder | null {
   if (payload?.order_id && payload.sale_amount != null && String(payload.event || '').startsWith('sale.')) return normalizeLowify(payload)
+  if ((payload?.order_id || payload?.order_ref) && (payload?.Commissions || payload?.TrackingParameters || payload?.webhook_event_type)) return normalizeKiwify(payload)
   if (payload?.data?.purchase?.transaction) return normalizeHotmart(payload)
   // So e Wiapy quando o payment traz id; senao um gateway generico com { payment: { method } } era descartado.
   if (payload?.payment && typeof payload.payment === 'object' && payload.payment.id) return normalizeWiapy(payload)
@@ -47,6 +49,9 @@ export function normalizeGeneric(payload: any): NormalizedOrder | null {
     customerEmail: pick(payload, ['customer.email', 'buyer.email', 'customer_email']) ?? null,
     customerPhone: pick(payload, ['customer.phone', 'buyer.phone']) ?? null,
     customerDoc: pick(payload, ['customer.document']) ?? null,
+    customerCity: pick(payload, ['customer.city', 'customer.address.city', 'buyer.address.city']) ?? null,
+    customerState: pick(payload, ['customer.state', 'customer.address.state', 'buyer.address.state']) ?? null,
+    customerZip: pick(payload, ['customer.zipcode', 'customer.zip_code', 'customer.zip', 'customer.address.zipcode', 'customer.address.zip_code', 'buyer.address.zipcode', 'buyer.address.zip_code']) ?? null,
     customerCountry: pick(payload, ['customer.country']) ?? null,
     customerIp: pick(payload, ['customer.ip', 'ip']) ?? null,
 

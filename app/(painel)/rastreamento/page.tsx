@@ -5,7 +5,13 @@ import { cachedJson } from '../../components/cached-json'
 import { Card, CardGroup, Loading, Table, money, num, pct, usePanel, useQuery } from '../../components/ui'
 
 const EVENT_LABELS: Record<string, string> = {
-  PageView: 'Visita', InitiateCheckout: 'Checkout iniciado', Purchase: 'Compra', Lead: 'Lead', AddToCart: 'Carrinho',
+  PageView: 'Visita',
+  ViewContent: 'Visualização de conteúdo',
+  InitiateCheckout: 'Checkout iniciado',
+  AddPaymentInfo: 'Pagamento iniciado (PIX/boleto)',
+  Purchase: 'Compra',
+  Lead: 'Lead',
+  AddToCart: 'Carrinho',
 }
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
@@ -153,20 +159,59 @@ export default function TrackingPage() {
   const [data, setData] = useState<any>(null)
   const [error, setError] = useState('')
   const [origin, setOrigin] = useState('')
+  const [domainInput, setDomainInput] = useState('')
+  const [savedDomain, setSavedDomain] = useState('')
+  const [domainBusy, setDomainBusy] = useState(false)
+  const [domainMsg, setDomainMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   useEffect(() => setOrigin(window.location.origin), [])
   useEffect(() => {
     if (!query) return
     let active = true
     setError('')
-    cachedJson(`/api/metrics/tracking?${query}`, (j) => { if (active) setData(j) })
+    cachedJson(`/api/metrics/tracking?${query}`, (j) => {
+      if (!active) return
+      setData(j)
+      const d = String(j?.trackingDomain || '')
+      setSavedDomain(d)
+      setDomainInput((prev) => prev || d)
+    })
       .catch((e) => active && setError(e?.message || 'Não foi possível carregar o rastreamento.'))
     return () => { active = false }
   }, [query])
 
+  async function saveDomain(e: React.FormEvent) {
+    e.preventDefault()
+    setDomainBusy(true)
+    setDomainMsg(null)
+    try {
+      const r = await fetch('/api/metrics/tracking', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dashboardId, trackingDomain: domainInput }),
+      })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || j.error) {
+        setDomainMsg({ ok: false, text: j.error || 'Não foi possível salvar o domínio.' })
+      } else {
+        setSavedDomain(j.trackingDomain || '')
+        setDomainInput(j.trackingDomain || '')
+        setDomainMsg({
+          ok: true,
+          text: j.trackingDomain ? `Salvo: https://${j.trackingDomain}/t.js` : 'Domínio próprio removido. Usando o domínio padrão do painel.',
+        })
+      }
+    } catch {
+      setDomainMsg({ ok: false, text: 'Não foi possível conectar ao servidor.' })
+    } finally {
+      setDomainBusy(false)
+    }
+  }
+
   if (error) return <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</p>
   if (!data) return <Loading rows={5} />
 
+  const scriptOrigin = savedDomain ? `https://${savedDomain}` : origin
   const total = data.coverage.reduce((s: any, c: any) => ({ total: s.total + c.total, campaign: s.campaign + c.campaign, ad: s.ad + c.ad, visitor: s.visitor + c.visitor }), { total: 0, campaign: 0, ad: 0, visitor: 0 })
 
   return (
@@ -190,10 +235,29 @@ export default function TrackingPage() {
         ) : <p className="text-sm text-good">Nenhum problema encontrado no período.</p>}
       </Section>
 
-      <Section title="Instalação" hint="O script vai no <head> de todas as páginas de venda. Os parâmetros vão no campo “Parâmetros de URL” de cada anúncio.">
-        <div className="space-y-3">
-          <Copyable label="Script" text={`<script src="${origin}/t.js" data-id="${dashboardId}" defer></script>`} />
-          <Copyable label="Script com consentimento (só rastreia depois que o aviso de cookies chamar Tracker.grantConsent())" text={`<script src="${origin}/t.js" data-id="${dashboardId}" data-consent="required" defer></script>`} />
+      <Section
+        title="Instalação"
+        hint="O script vai no <head> de todas as páginas de venda. Quando usar o t.js com o pixel no navegador ativo, não mantenha outro código base do Meta Pixel no <head> — o t.js já carrega o pixel com deduplicação (event_id), Advanced Matching, ViewContent automático e captura de formulários/popups."
+      >
+        <div className="space-y-4">
+          <form onSubmit={saveDomain} className="rounded-md border border-line bg-ink/40 p-3 space-y-2">
+            <div className="text-xs font-medium">Domínio próprio de rastreamento (First-Party, opcional)</div>
+            <p className="text-xs text-muted">
+              Aponte um subdomínio do seu site (ex.: <code>t.seudominio.com</code>) via CNAME para o domínio deste painel na Vercel e adicione-o nas configurações de domínio do projeto. Com isso, <code>_rt_vid</code>, <code>_fbp</code> e <code>_fbc</code> são gravados como cookies HTTP first-party.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={domainInput}
+                onChange={(e) => setDomainInput(e.target.value)}
+                placeholder="t.seudominio.com"
+                className="field min-w-0 flex-1"
+              />
+              <button type="submit" disabled={domainBusy} className="btn btn-primary">{domainBusy ? 'Salvando…' : 'Salvar domínio'}</button>
+            </div>
+            {domainMsg && <p role="status" className={`text-xs ${domainMsg.ok ? 'text-good' : 'text-bad'}`}>{domainMsg.text}</p>}
+          </form>
+          <Copyable label="Script" text={`<script src="${scriptOrigin}/t.js" data-id="${dashboardId}" defer></script>`} />
+          <Copyable label="Script com consentimento (só rastreia depois que o aviso de cookies chamar Tracker.grantConsent())" text={`<script src="${scriptOrigin}/t.js" data-id="${dashboardId}" data-consent="required" defer></script>`} />
           <Copyable label="Parâmetros de URL" text={data.urlTemplate} />
         </div>
       </Section>

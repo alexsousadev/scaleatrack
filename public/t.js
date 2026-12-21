@@ -7,13 +7,16 @@
  * O que ele faz, em ordem:
  *   1. le as UTMs e os click ids (fbclid/gclid/ttclid) da URL;
  *   2. guarda em localStorage + cookie no dominio raiz, com janela de atribuicao;
- *   3. carimba TODOS os links da pagina com essas UTMs, pra elas atravessarem
- *      ate o checkout (e voltarem pra gente no webhook do gateway);
- *   4. manda page_view e initiate_checkout pro coletor, e dispara o pixel da Meta
- *      no navegador com o mesmo event_id, pra ela nao contar em dobro.
+ *   3. carimba TODOS os links da pagina com essas UTMs (e pre-popula checkouts
+ *      quando nome/e-mail/telefone foram capturados ou informados via Tracker.identify);
+ *   4. manda page_view, view_content, initiate_checkout, add_to_cart e lead pro
+ *      coletor (CAPI) e dispara o pixel da Meta no navegador com o mesmo event_id,
+ *      para ela nao contar em dobro.
  *
- * Consentimento (LGPD): com data-consent="required" nada e lido, gravado ou enviado
- * ate a pagina chamar Tracker.grantConsent() (ex.: no botao "Aceitar" do aviso).
+ * Opcoes no <script>:
+ *   data-consent="required"  espera Tracker.grantConsent() (LGPD)
+ *   data-vc="off"            desliga ViewContent automatico (10s ou 25% scroll)
+ *   data-capture="off"       desliga captura segura de formularios/popups
  */
 (function () {
   'use strict'
@@ -54,11 +57,18 @@
   var ENDPOINT = tag.getAttribute('data-endpoint') || new URL(tag.src, location.href).origin
   var WINDOW_DAYS = parseInt(tag.getAttribute('data-window') || '30', 10)
   var MODEL = tag.getAttribute('data-model') || 'last' // last | first
+  var AUTO_VC = tag.getAttribute('data-vc') !== 'off'
+  var AUTO_CAPTURE = tag.getAttribute('data-capture') !== 'off'
   var STORE = '_rt_attr'
+  var USER_STORE = '_rt_user'
   var VISITOR = '_rt_vid'
   var SESSION = '_rt_sid'
   var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck']
   var CLICK_KEYS = ['fbclid', 'gclid', 'ttclid']
+  var MULTI_TENANT = /^(vercel\.app|netlify\.app|pages\.dev|herokuapp\.com|github\.io|onrender\.com|fly\.dev|railway\.app)$/i
+  var TWO_LEVEL = /^(com|net|org|gov|edu|co)\.[a-z]{2}$/i
+  var CHECKOUT_HOST_RE = /(^|\.)(hotmart\.com|kiwify\.com(\.br)?|wiapy\.com|wiapay\.com\.br|lowify\.com\.br|kirvano\.com|cakto\.com\.br|eduzz\.com|monetizze\.com\.br|braip\.com|ticto\.com\.br|greenn\.com\.br|yampi\.com\.br|cartpanda\.com)$/i
+  var SENSITIVE_RE = /card|cartao|credit|cvv|cvc|expir|cc-|senha|pass|cpf|cnpj|doc/i
 
   /* ---------------- utilidades ---------------- */
 
@@ -70,14 +80,37 @@
     })
   }
 
+  function rootOf(host) {
+    var h = String(host || '').toLowerCase().replace(/\.+$/, '').split(':')[0]
+    if (!h || h === 'localhost' || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(h)) return null
+    var parts = h.split('.')
+    if (parts.length < 2) return null
+    var lastTwo = parts.slice(-2).join('.')
+    if (MULTI_TENANT.test(lastTwo)) return h
+    if (TWO_LEVEL.test(lastTwo)) return parts.length >= 3 ? parts.slice(-3).join('.') : null
+    return lastTwo
+  }
+
   /** Dominio raiz, pra o cookie valer em www., checkout., pay. etc. */
   function rootDomain() {
-    var parts = location.hostname.split('.')
-    if (parts.length <= 2) return location.hostname
-    // co.uk, com.br: mantem 3 rotulos
-    var twoLevel = /^(com|net|org|gov|edu|co)\.[a-z]{2}$/i
-    return twoLevel.test(parts.slice(-2).join('.')) ? parts.slice(-3).join('.') : parts.slice(-2).join('.')
+    return rootOf(location.hostname) || location.hostname
   }
+
+  function sameOriginOrRoot(endpointOrigin) {
+    try {
+      var ep = new URL(endpointOrigin, location.href)
+      if (ep.hostname.toLowerCase() === location.hostname.toLowerCase()) return true
+      var er = rootOf(ep.hostname)
+      var lr = rootOf(location.hostname)
+      return !!(er && lr && er === lr)
+    } catch (e) {
+      return false
+    }
+  }
+
+  var isFirstParty = sameOriginOrRoot(ENDPOINT)
+  var unloading = false
+  window.addEventListener('pagehide', function () { unloading = true })
 
   function setCookie(name, value, days) {
     var d = new Date()
@@ -98,16 +131,10 @@
   }
 
   function lsGet(k) {
-    try {
-      return localStorage.getItem(k)
-    } catch (e) {
-      return null
-    }
+    try { return localStorage.getItem(k) } catch (e) { return null }
   }
   function lsSet(k, v) {
-    try {
-      localStorage.setItem(k, v)
-    } catch (e) {}
+    try { localStorage.setItem(k, v) } catch (e) {}
   }
 
   function readStore() {
@@ -129,6 +156,104 @@
     setCookie(STORE, raw, WINDOW_DAYS)
   }
 
+  function cleanText(v, max) {
+    if (typeof v !== 'string') return null
+    var s = v.trim()
+    return s ? s.slice(0, max || 160) : null
+  }
+
+  function stripAccents(v) {
+    var s = String(v || '').toLowerCase().trim()
+    return s.normalize ? s.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : s
+  }
+
+  function digitsOnly(v) {
+    return String(v || '').replace(/\D/g, '')
+  }
+
+  /* ---------------- dados do usuario (somente localStorage) ---------------- */
+
+  function readUser() {
+    var raw = lsGet(USER_STORE)
+    if (!raw) return {}
+    try {
+      var obj = JSON.parse(raw)
+      if (!obj || !obj.ts || Date.now() - obj.ts > WINDOW_DAYS * 864e5) return {}
+      return obj
+    } catch (e) {
+      return {}
+    }
+  }
+
+  function mergeUser(target, src) {
+    if (!src || typeof src !== 'object') return false
+    var changed = false
+    var fields = ['email', 'phone', 'name', 'firstName', 'lastName', 'city', 'state', 'zip', 'country']
+    fields.forEach(function (k) {
+      var val = cleanText(src[k], k === 'email' ? 200 : 160)
+      if (k === 'email' && val) {
+        val = val.toLowerCase()
+        if (val.indexOf('@') === -1) val = null
+      }
+      if (k === 'phone' && val) {
+        var d = digitsOnly(val)
+        val = d.length >= 8 ? val : null
+      }
+      if (val && target[k] !== val) {
+        target[k] = val
+        changed = true
+      }
+    })
+    if (target.name && (!target.firstName || !target.lastName)) {
+      var parts = target.name.trim().split(/\s+/)
+      if (!target.firstName && parts[0]) { target.firstName = parts[0]; changed = true }
+      if (!target.lastName && parts.length > 1) { target.lastName = parts.slice(1).join(' '); changed = true }
+    }
+    if (!target.name && target.firstName) {
+      target.name = target.lastName ? target.firstName + ' ' + target.lastName : target.firstName
+      changed = true
+    }
+    return changed
+  }
+
+  var userData = readUser()
+
+  function userPayload() {
+    var out = {}
+    var has = false
+    ;['email', 'phone', 'name', 'firstName', 'lastName', 'city', 'state', 'zip', 'country'].forEach(function (k) {
+      if (userData[k]) {
+        out[k] = userData[k]
+        has = true
+      }
+    })
+    return has ? out : null
+  }
+
+  function pixelMatchData() {
+    var match = { external_id: visitorId.replace(/-/g, '') }
+    if (userData.email) match.em = userData.email.trim().toLowerCase()
+    if (userData.phone) {
+      var ph = digitsOnly(userData.phone).replace(/^0+/, '')
+      var isBr = !userData.country || /^(br|bra|brasil|brazil)$/i.test(stripAccents(userData.country))
+      if (isBr && (ph.length === 10 || ph.length === 11)) ph = '55' + ph
+      if (ph.length >= 8) match.ph = ph
+    }
+    if (userData.firstName) match.fn = stripAccents(userData.firstName).replace(/[^a-z]/g, '')
+    if (userData.lastName) match.ln = stripAccents(userData.lastName).replace(/[^a-z]/g, '')
+    if (userData.city) match.ct = stripAccents(userData.city).replace(/[^a-z]/g, '')
+    if (userData.state) {
+      var st = stripAccents(userData.state).replace(/[^a-z]/g, '')
+      if (st.length === 2) match.st = st
+    }
+    if (userData.zip) match.zp = userData.zip.toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (userData.country) {
+      var ct = stripAccents(userData.country)
+      if (/^[a-z]{2}$/.test(ct)) match.country = ct
+    }
+    return match
+  }
+
   /* ---------------- identidade ---------------- */
 
   var visitorId = lsGet(VISITOR) || getCookie(VISITOR)
@@ -142,9 +267,7 @@
   try { sessionId = sessionStorage.getItem(SESSION) } catch (e) {}
   if (!sessionId) {
     sessionId = uuid()
-    try {
-      sessionStorage.setItem(SESSION, sessionId)
-    } catch (e) {}
+    try { sessionStorage.setItem(SESSION, sessionId) } catch (e) {}
   }
 
   /* ---------------- captura de atribuicao ---------------- */
@@ -186,16 +309,49 @@
     setCookie('_fbc', 'fb.1.' + (attr.ts || Date.now()) + '.' + attr.fbclid, 90)
   }
 
-  /* ---------------- carimbo nos links ---------------- */
+  /* ---------------- carimbo nos links e pre-populacao ---------------- */
+
+  /** "https://www.pay.x.com/ABC/?off=1" -> "pay.x.com/abc": os parametros mudam a cada visita. */
+  function linkKey(href) {
+    try {
+      var u = new URL(href, location.href)
+      return (u.hostname.replace(/^www\./, '') + u.pathname).toLowerCase().replace(/\/+$/, '')
+    } catch (e) {
+      return null
+    }
+  }
+
+  var offerCheckoutKeys = []
+  var offerMeta = { id: OFFER || null, name: null }
+
+  function isCheckoutUrl(u) {
+    if (CHECKOUT_HOST_RE.test(u.hostname.toLowerCase())) return true
+    if (!offerCheckoutKeys.length) return false
+    var key = linkKey(u.toString())
+    return !!key && offerCheckoutKeys.indexOf(key) !== -1
+  }
+
+  function applyPrepopulate(u, userObj) {
+    if (!userObj) return
+    var host = u.hostname.toLowerCase()
+    var name = userObj.name || ([userObj.firstName, userObj.lastName].filter(Boolean).join(' ') || null)
+    var email = userObj.email || null
+    var phone = userObj.phone ? digitsOnly(userObj.phone) : null
+    if (name && !u.searchParams.get('name')) u.searchParams.set('name', name)
+    if (email && !u.searchParams.get('email')) u.searchParams.set('email', email)
+    if (phone) {
+      if (/(^|\.)hotmart\.com$/.test(host)) {
+        if (!u.searchParams.get('phonenumber')) u.searchParams.set('phonenumber', phone)
+      } else {
+        if (!u.searchParams.get('phone')) u.searchParams.set('phone', phone)
+      }
+    }
+  }
 
   function paramsToAppend() {
     var out = {}
-    UTM_KEYS.forEach(function (k) {
-      if (attr[k]) out[k] = attr[k]
-    })
-    CLICK_KEYS.forEach(function (k) {
-      if (attr[k]) out[k] = attr[k]
-    })
+    UTM_KEYS.forEach(function (k) { if (attr[k]) out[k] = attr[k] })
+    CLICK_KEYS.forEach(function (k) { if (attr[k]) out[k] = attr[k] })
     out.rt_vid = visitorId
     return out
   }
@@ -206,7 +362,7 @@
     return m ? m[1] : '0'
   }
 
-  /** Codigo curto que a Hotmart devolve no webhook. Formato em lib/attribution.ts. */
+  /** Codigo curto que a Hotmart e Kiwify devolvem no webhook. Formato em lib/attribution.ts. */
   function trackingCode() {
     var source = String(attr.utm_source || (attr.fbclid ? 'fb' : '')).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)
     return ['rt1', visitorId.replace(/-/g, ''), adId(attr.utm_campaign), adId(attr.utm_medium), adId(attr.utm_content), source].join('-')
@@ -220,6 +376,9 @@
       // Nao sobrescreve: outro rastreador da pagina pode ja ter preenchido.
       if (!u.searchParams.get('sck')) u.searchParams.set('sck', trackingCode())
       if (!u.searchParams.get('xcod')) u.searchParams.set('xcod', trackingCode())
+    } else if (/(^|\.)kiwify\.com(\.br)?$/.test(host)) {
+      if (!u.searchParams.get('sck')) u.searchParams.set('sck', trackingCode())
+      if (!u.searchParams.get('src')) u.searchParams.set('src', attr.src || trackingCode())
     } else if (/wiap|lowify|kirvano|cakto/.test(host)) {
       var term = u.searchParams.get('utm_term') || ''
       if (term.indexOf('::') === -1) u.searchParams.set('utm_term', term + '::rt-' + visitorId.replace(/-/g, ''))
@@ -243,7 +402,24 @@
       if (!u.searchParams.get(k)) u.searchParams.set(k, add[k])
     })
     addCheckoutCode(u)
+    var usr = userPayload()
+    if (usr && isCheckoutUrl(u)) applyPrepopulate(u, usr)
     return u.toString()
+  }
+
+  function prepopulate(href, userOverride) {
+    if (userOverride && typeof userOverride === 'object') {
+      identify(userOverride)
+    }
+    var decorated = decorate(href)
+    try {
+      var u = new URL(decorated, location.href)
+      var usr = userPayload()
+      if (usr) applyPrepopulate(u, usr)
+      return u.toString()
+    } catch (e) {
+      return decorated
+    }
   }
 
   function decorateAll(root) {
@@ -287,8 +463,10 @@
     // Instalacao antiga (data-id = ID do pixel): so da pra enviar depois que a config troca pelo painel.
     if (legacyId && !configLoaded) { waiting.push([type, extra]); return }
     // clique duplo no botao nao vira dois checkouts
-    if (type !== 'page_view' && lastSent[type] && Date.now() - lastSent[type] < 10000) return
-    lastSent[type] = Date.now()
+    if (type !== 'page_view' && type !== 'identify' && lastSent[type] && Date.now() - lastSent[type] < 10000) return
+    if (type !== 'identify') lastSent[type] = Date.now()
+
+    var usr = userPayload()
     var body = {
       dashboardId: DASHBOARD,
       offerId: OFFER || null,
@@ -313,32 +491,55 @@
       clickIds: { fbclid: attr.fbclid || null, gclid: attr.gclid || null, ttclid: attr.ttclid || null },
       screen: screen.width + 'x' + screen.height,
       lang: navigator.language,
+      contentName: offerMeta.name || cleanText(document.title, 120) || null,
+      contentIds: offerMeta.id ? [offerMeta.id] : null,
     }
+    if (usr) body.user = usr
     if (extra) for (var k in extra) body[k] = extra[k]
 
-    // Antes da config, um fbq na pagina so pode ser o pixel proprio dela: o PageView dela ja vale.
-    if (type === 'page_view' && (pagePixel || (!configLoaded && window.fbq))) body.skipCapi = true
-    else firePixel(type, body.eventId)
+    // Nao suprime o envio CAPI do PageView: se a pagina ja tinha pixel proprio,
+    // pulamos apenas o disparo duplicado no navegador para manter o server-side ativo.
+    var skipBrowserPv = type === 'page_view' && (pagePixel || (!configLoaded && window.fbq))
+    if (type !== 'identify' && !skipBrowserPv) firePixel(type, body.eventId, body)
 
     var json = JSON.stringify(body)
     var endpoint = ENDPOINT + '/api/collect'
+
+    // Em modo first-party (fora do descarregamento), fetch com credentials:'include'
+    // garante que o navegador grave os headers Set-Cookie HTTP.
+    if (isFirstParty && !unloading) {
+      fetch(endpoint, {
+        method: 'POST',
+        body: json,
+        headers: { 'Content-Type': 'text/plain' },
+        keepalive: true,
+        mode: 'cors',
+        credentials: 'include',
+      }).catch(function () {})
+      return
+    }
     try {
       if (navigator.sendBeacon) {
         // text/plain evita o preflight de CORS, que o navegador recusa no sendBeacon com JSON.
-        // sendBeacon devolve false quando recusa o envio: ai segue pro fetch
         if (navigator.sendBeacon(endpoint, new Blob([json], { type: 'text/plain' }))) return
       }
     } catch (e) {}
-    fetch(endpoint, { method: 'POST', body: json, headers: { 'Content-Type': 'text/plain' }, keepalive: true, mode: 'cors' }).catch(
-      function () {}
-    )
+    fetch(endpoint, {
+      method: 'POST',
+      body: json,
+      headers: { 'Content-Type': 'text/plain' },
+      keepalive: true,
+      mode: 'cors',
+      credentials: isFirstParty ? 'include' : 'omit',
+    }).catch(function () {})
   }
 
   /* ---------------- pixel da Meta no navegador ---------------- */
 
   var pixels = []
-  /** true quando a pagina ja tinha o proprio pixel: o PageView dela vale, o nosso sairia em dobro. */
+  /** true quando a pagina ja tinha o proprio pixel: o PageView dela vale no navegador, o nosso sairia em dobro. */
   var pagePixel = false
+  var initedIds = []
 
   function setupPixel() {
     var ids = []
@@ -370,22 +571,106 @@
       js.src = 'https://connect.facebook.net/en_US/fbevents.js'
       document.head.appendChild(js)
     }
+    var match = pixelMatchData()
     ids.forEach(function (id) {
-      if (known.indexOf(id) === -1) window.fbq('init', id, { external_id: visitorId.replace(/-/g, '') })
+      if (known.indexOf(id) === -1) window.fbq('init', id, match)
+      if (initedIds.indexOf(id) === -1) initedIds.push(id)
     })
   }
 
-  function firePixel(type, eventId) {
+  function reinitPixels() {
+    if (!window.fbq || !initedIds.length) return
+    var match = pixelMatchData()
+    initedIds.forEach(function (id) {
+      window.fbq('init', id, match)
+    })
+  }
+
+  function firePixel(type, eventId, body) {
     if (!window.fbq || !FB_EVENTS[type]) return
+    var cd = {}
+    if (type !== 'page_view' && body) {
+      if (body.contentName) cd.content_name = body.contentName
+      if (body.contentIds && body.contentIds.length) {
+        cd.content_ids = body.contentIds
+        cd.content_type = 'product'
+      }
+      if (typeof body.valueCents === 'number') {
+        cd.value = body.valueCents / 100
+        cd.currency = body.currency || 'BRL'
+      } else if (typeof body.value === 'number') {
+        cd.value = body.value
+        cd.currency = body.currency || 'BRL'
+      }
+    }
     pixels.forEach(function (p) {
       if (!p.browser) return
       ;(p.metaIds || []).forEach(function (id) {
-        window.fbq('trackSingle', id, FB_EVENTS[type], {}, { eventID: eventId })
+        window.fbq('trackSingle', id, FB_EVENTS[type], cd, { eventID: eventId })
       })
     })
   }
 
-  /* ---------------- configuracao e page_view ---------------- */
+  /* ---------------- identificacao e formularios ---------------- */
+
+  function identify(data, opts) {
+    if (!data || typeof data !== 'object') return
+    var next = readUser()
+    var changed = mergeUser(next, data)
+    if (!changed && !(opts && opts.force)) return
+    next.ts = Date.now()
+    userData = next
+    lsSet(USER_STORE, JSON.stringify(userData))
+    reinitPixels()
+    decorateAll(document)
+    if (!(opts && opts.silent)) send('identify')
+    if (opts && opts.track) send(opts.track)
+  }
+
+  function captureForm(form) {
+    if (!form || !form.querySelectorAll) return
+    var inputs = form.querySelectorAll('input, select')
+    var found = {}
+    for (var i = 0; i < inputs.length; i++) {
+      var el = inputs[i]
+      if (el.disabled) continue
+      var type = String(el.type || 'text').toLowerCase()
+      if (type === 'password' || type === 'hidden' || type === 'file' || type === 'checkbox' || type === 'radio' || type === 'submit' || type === 'button') continue
+      var meta = [el.name, el.id, el.placeholder, el.getAttribute('autocomplete')].join(' ').toLowerCase()
+      if (SENSITIVE_RE.test(meta)) continue
+      var val = cleanText(el.value, 200)
+      if (!val) continue
+
+      if (type === 'email' || /e-?mail/.test(meta)) {
+        if (!found.email && val.indexOf('@') !== -1) found.email = val
+      } else if (type === 'tel' || /phone|tel|whats|cel|fone|mobile/.test(meta)) {
+        if (!found.phone && digitsOnly(val).length >= 8) found.phone = val
+      } else if (/first.?name|primeiro.?nome|fname/.test(meta)) {
+        if (!found.firstName) found.firstName = val
+      } else if (/last.?name|sobrenome|lname/.test(meta)) {
+        if (!found.lastName) found.lastName = val
+      } else if (/(^|[\s_-])(name|nome|full.?name|nome.?completo)($|[\s_-])/.test(meta)) {
+        if (!found.name) found.name = val
+      } else if (/city|cidade/.test(meta)) {
+        if (!found.city) found.city = val
+      } else if (/state|estado|(^|[\s_-])uf($|[\s_-])/.test(meta)) {
+        if (!found.state) found.state = val
+      } else if (/zip|cep|postal/.test(meta)) {
+        if (!found.zip) found.zip = val
+      }
+    }
+    if (found.email || found.phone) {
+      identify(found, { track: form.hasAttribute('data-track-lead') ? 'lead' : null })
+    }
+  }
+
+  if (AUTO_CAPTURE) {
+    document.addEventListener('submit', function (ev) {
+      try { captureForm(ev.target) } catch (e) {}
+    }, true)
+  }
+
+  /* ---------------- configuracao, page_view e view_content ---------------- */
 
   function allowedHere(rules) {
     var list = String(rules || '').split(/[\n,]+/).map(function (item) {
@@ -409,13 +694,25 @@
   var configLoaded = false
   var legacyId = /^\d{8,}$/.test(DASHBOARD)
   var waiting = []
+  var vcPending = false
+  var vcSent = false
+  var viewed = false
+
+  function maybeViewContent() {
+    if (!AUTO_VC || vcSent) return
+    if (!configLoaded) { vcPending = true; return }
+    vcSent = true
+    send('view_content')
+  }
+
   function configDone() {
     configLoaded = true
     var q = waiting
     waiting = []
     q.forEach(function (w) { send(w[0], w[1]) })
+    if (vcPending) { vcPending = false; maybeViewContent() }
   }
-  var viewed = false
+
   function pageView() {
     if (viewed) return
     viewed = true
@@ -424,12 +721,31 @@
   setTimeout(pageView, 4000)
   window.addEventListener('pagehide', pageView)
 
-  fetch(ENDPOINT + '/api/pixel-config?id=' + encodeURIComponent(DASHBOARD) + (OFFER ? '&offer=' + encodeURIComponent(OFFER) : ''))
+  if (AUTO_VC) {
+    setTimeout(maybeViewContent, 10000)
+  }
+
+  fetch(
+    ENDPOINT + '/api/pixel-config?id=' + encodeURIComponent(DASHBOARD) + (OFFER ? '&offer=' + encodeURIComponent(OFFER) : ''),
+    { credentials: isFirstParty ? 'include' : 'omit' }
+  )
     .then(function (r) { return r.json() })
     .then(function (c) {
       if (c && c.dashboardId) DASHBOARD = c.dashboardId
+      if (c && c.offerId) offerMeta.id = c.offerId
+      if (c && c.offerName) offerMeta.name = c.offerName
       pixels = ((c && c.pixels) || []).filter(function (p) { return allowedHere(p.allowedDomain) })
+      offerCheckoutKeys = []
+      pixels.forEach(function (p) {
+        if (p.initiateCheckout && p.initiateCheckout.type === 'checkout_links' && Array.isArray(p.initiateCheckout.value)) {
+          p.initiateCheckout.value.forEach(function (link) {
+            var k = linkKey(link)
+            if (k && offerCheckoutKeys.indexOf(k) === -1) offerCheckoutKeys.push(k)
+          })
+        }
+      })
       setupPixel()
+      if (userPayload()) decorateAll(document)
     })
     .catch(function () {})
     .then(function () {
@@ -452,6 +768,7 @@
     var h = Math.max(d.scrollHeight - window.innerHeight, 1)
     var p = Math.round(((window.pageYOffset || d.scrollTop || 0) / h) * 100)
     if (p > maxScroll) maxScroll = Math.min(p, 100)
+    if (AUTO_VC && !vcSent && maxScroll >= 25) maybeViewContent()
   }
   window.addEventListener('scroll', onScroll, { passive: true })
   function sendMetrics() {
@@ -471,16 +788,6 @@
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') sendMetrics() })
   window.addEventListener('pagehide', sendMetrics)
-
-  /** "https://www.pay.x.com/ABC/?off=1" -> "pay.x.com/abc": os parametros mudam a cada visita. */
-  function linkKey(href) {
-    try {
-      var u = new URL(href, location.href)
-      return (u.hostname.replace(/^www\./, '') + u.pathname).toLowerCase().replace(/\/+$/, '')
-    } catch (e) {
-      return null
-    }
-  }
 
   /** Botao de construtor de pagina que redireciona por JS: tira a URL de dentro do onclick. */
   function onclickUrl(el) {
@@ -537,7 +844,7 @@
 
   /* ---------------- API publica ---------------- */
 
-  // API publica, pra disparar evento na mao: Tracker.track('lead')
+  // API publica: Tracker.track('lead'), Tracker.identify({ email, phone, name }), Tracker.prepopulate(url, user)
   window.Tracker = {
     visitorId: visitorId,
     sessionId: sessionId,
@@ -545,6 +852,8 @@
     track: function (type, extra) {
       send(type, extra)
     },
+    identify: identify,
+    prepopulate: prepopulate,
     decorate: decorate,
     grantConsent: function () {},
   }

@@ -24,6 +24,9 @@ export type NormalizedOrder = {
   customerEmail?: string | null
   customerPhone?: string | null
   customerDoc?: string | null
+  customerCity?: string | null
+  customerState?: string | null
+  customerZip?: string | null
   customerCountry?: string | null
   customerIp?: string | null
   userAgent?: string | null

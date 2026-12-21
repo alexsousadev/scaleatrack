@@ -156,10 +156,12 @@ function MetaTab({ dashboardId }: { dashboardId: string }) {
 
 function PixelsTab({ dashboardId }: { dashboardId: string }) {
   const [pixels, setPixels] = useState<any[]>([])
+  const [trackingDomain, setTrackingDomain] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<any | null>(null)
   const [msg, setMsg] = useState('')
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const scriptOrigin = trackingDomain ? `https://${trackingDomain}` : origin
 
   const emptyForm = {
     name: 'Meta Pixel',
@@ -186,7 +188,10 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
   const load = () =>
     fetch(`/api/integrations/pixels?dashboardId=${dashboardId}`)
       .then((r) => r.json())
-      .then((j) => setPixels(j.pixels || []))
+      .then((j) => {
+        setPixels(j.pixels || [])
+        setTrackingDomain(String(j.trackingDomain || ''))
+      })
 
   useEffect(() => {
     load()
@@ -283,7 +288,7 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
                 key={p.id}
                 pixel={p}
                 dashboardId={dashboardId}
-                snippet={`<script src="${origin}/t.js" data-id="${dashboardId}" defer></script>`}
+                snippet={`<script src="${scriptOrigin}/t.js" data-id="${dashboardId}" defer></script>`}
                 onToggle={(enabled) => toggle(p.id, enabled)}
                 onEdit={() => openEdit(p)}
                 onRemove={() => remove(p.id)}
@@ -316,7 +321,7 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
                 <div className="space-y-2">
                   <select
                     value={
-                      ['pay.hotmart.com', 'checkout.wiapay.com.br', 'checkout.lowify.com.br', 'checkout'].includes(
+                      ['pay.hotmart.com', 'pay.kiwify.com.br', 'checkout.wiapay.com.br', 'checkout.lowify.com.br', 'checkout'].includes(
                         form.icDetectionValue || ''
                       )
                         ? form.icDetectionValue
@@ -333,13 +338,14 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
                     className="field w-full"
                   >
                     <option value="pay.hotmart.com">Hotmart (pay.hotmart.com)</option>
+                    <option value="pay.kiwify.com.br">Kiwify (pay.kiwify.com.br)</option>
                     <option value="checkout.wiapay.com.br">Wiapay (wiapay)</option>
                     <option value="checkout.lowify.com.br">Lowify (lowify)</option>
                     <option value="checkout">Genérico (checkout)</option>
                     <option value="outro">Outro (digitar manual)...</option>
                   </select>
 
-                  {(!['pay.hotmart.com', 'checkout.wiapay.com.br', 'checkout.lowify.com.br', 'checkout'].includes(
+                  {(!['pay.hotmart.com', 'pay.kiwify.com.br', 'checkout.wiapay.com.br', 'checkout.lowify.com.br', 'checkout'].includes(
                     form.icDetectionValue || ''
                   ) ||
                     form.icDetectionValue === '') && (
@@ -363,9 +369,9 @@ function PixelsTab({ dashboardId }: { dashboardId: string }) {
             </Field>
           </div>
           <Field label="Domínios autorizados (opcional)" hint="1 por linha. Vazio aceita qualquer lugar. Use domínio ou URL completa."><textarea value={form.allowedDomain} onChange={(e) => setForm({ ...form, allowedDomain: e.target.value })} className="field h-auto min-h-20 w-full py-2" placeholder={'meusite.com.br\nmeusite.com.br/p/123/produto-x'} /></Field>
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={form.browserPixel} onChange={(e) => setForm({ ...form, browserPixel: e.target.checked })} /><span>Disparar também o pixel no navegador<span className="block text-xs text-muted">O script instala o pixel e usa o mesmo ID do servidor, para a Meta não contar em dobro. Remova da página eventos InitiateCheckout disparados por outro codigo.</span></span></label>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={form.browserPixel} onChange={(e) => setForm({ ...form, browserPixel: e.target.checked })} /><span>Disparar também o pixel no navegador<span className="block text-xs text-muted">O script instala o pixel e usa o mesmo ID do servidor (event_id), para a Meta não contar em dobro. Remova do &lt;head&gt; qualquer outro código base do Meta Pixel ou eventos InitiateCheckout duplicados.</span></span></label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.sendPageView} onChange={(e) => setForm({ ...form, sendPageView: e.target.checked })} />Enviar visitas (PageView) pelo servidor</label>
-          <details className="rounded-md border border-line bg-ink/35 p-3"><summary className="cursor-pointer text-xs text-muted">Opções avançadas</summary><div className="mt-3 grid gap-2"><select value={form.sendPurchaseType} onChange={(e) => setForm({ ...form, sendPurchaseType: e.target.value })} className="field"><option value="paid_sales_only">Purchase so vendas pagas</option><option value="paid_and_pending_sales">Purchase pagas e pendentes</option></select><select value={form.sendValueType} onChange={(e) => setForm({ ...form, sendValueType: e.target.value })} className="field"><option value="commission">Valor: comissão</option><option value="gross">Valor: bruto</option><option value="no_value">Sem valor</option></select><input value={form.testCode} onChange={(e) => setForm({ ...form, testCode: e.target.value })} className="field" placeholder="Código de teste" /></div></details>
+          <details className="rounded-md border border-line bg-ink/35 p-3"><summary className="cursor-pointer text-xs text-muted">Opções avançadas</summary><div className="mt-3 grid gap-2"><select value={form.sendPurchaseType} onChange={(e) => setForm({ ...form, sendPurchaseType: e.target.value })} className="field"><option value="paid_sales_only">Purchase só vendas pagas</option><option value="paid_plus_payment_info">Purchase pagas + AddPaymentInfo em pendentes</option><option value="paid_and_pending_sales">Purchase pagas e pendentes</option></select><select value={form.sendValueType} onChange={(e) => setForm({ ...form, sendValueType: e.target.value })} className="field"><option value="commission">Valor: comissão</option><option value="gross">Valor: bruto</option><option value="no_value">Sem valor</option></select><input value={form.testCode} onChange={(e) => setForm({ ...form, testCode: e.target.value })} className="field" placeholder="Código de teste" /></div></details>
           {msg && <p className="text-xs text-bad">{msg}</p>}
           <div className="flex justify-end gap-2"><button onClick={() => setModalOpen(false)} className="btn">Cancelar</button><button onClick={save} className="btn btn-primary">{editing ? 'Salvar' : 'Criar Pixel'}</button></div>
         </Modal>
@@ -431,6 +437,7 @@ type Connection = { id: string; kind: 'token' | 'webhook'; name: string; platfor
 
 /** So plataformas com leitor de webhook em lib/adapters. Listar outras faria a venda se perder. */
 const SALES_PLATFORMS = [
+  { id: 'kiwify', name: 'Kiwify', short: 'Kw', tile: 'bg-[#19a861] text-white', about: 'Vendas, Pix e boleto gerados, reembolsos e chargebacks', where: 'Na Kiwify: Apps -> Webhooks -> Criar webhook.' },
   { id: 'hotmart', name: 'Hotmart', short: 'H', tile: 'bg-[#f04e23] text-white', about: 'Vendas, pendentes, reembolsos e chargebacks', where: 'Na Hotmart: Ferramentas, depois Webhook.', tip: 'Marque o produto principal e todos os order bumps. O que ficar desmarcado não chega ao painel, e o faturamento aparece menor que o real.' },
   { id: 'wiapy', name: 'Wiapy', short: 'W', tile: 'bg-[#2f9e58] text-white', about: 'Pagamentos aprovados, pendentes e estornos', where: 'Na Wiapy: configurações de webhook do produto.' },
   { id: 'lowify', name: 'Lowify', short: 'Lo', tile: 'bg-[#5aa845] text-white', about: 'Vendas pagas, pendentes e reembolsadas', where: 'Na Lowify: configurações de webhook, campo “URL para enviar (POST)”.' },

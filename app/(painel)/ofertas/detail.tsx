@@ -18,8 +18,16 @@ import { OfferForm, STEPS, doneCount, sendOffer, stepDone, type OfferRow, type O
 
 const URL_TEMPLATE =
   'utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}&utm_term={{placement}}&src={{site_source_name}}'
-const PLATFORMS = [['hotmart', 'Hotmart'], ['wiapy', 'Wiapy'], ['lowify', 'Lowify'], ['kirvano', 'Kirvano'], ['cakto', 'Cakto'], ['generic', 'Outra']]
-const EVENT_LABELS: Record<string, string> = { PageView: 'Visita', InitiateCheckout: 'Checkout iniciado', Purchase: 'Compra', Lead: 'Lead', AddToCart: 'Carrinho' }
+const PLATFORMS = [['kiwify', 'Kiwify'], ['hotmart', 'Hotmart'], ['wiapy', 'Wiapy'], ['lowify', 'Lowify'], ['kirvano', 'Kirvano'], ['cakto', 'Cakto'], ['generic', 'Outra']]
+const EVENT_LABELS: Record<string, string> = {
+  PageView: 'Visita',
+  ViewContent: 'Visualização de conteúdo',
+  InitiateCheckout: 'Checkout iniciado',
+  AddPaymentInfo: 'Pagamento iniciado',
+  Purchase: 'Compra',
+  Lead: 'Lead',
+  AddToCart: 'Carrinho',
+}
 
 type StepProps = { offer: OfferRow; save: (patch: Record<string, unknown>) => Promise<void> }
 
@@ -125,7 +133,7 @@ function Configuration({ offer, data, save, done, onFinish }: StepProps & { data
                 {expanded && (
                   <div className="border-t border-line p-4 md:p-5">
                     {s.id === 'pixel' && <PixelStep offer={offer} save={save} />}
-                    {s.id === 'script' && <ScriptStep offer={offer} save={save} />}
+                    {s.id === 'script' && <ScriptStep offer={offer} save={save} trackingDomain={data.trackingDomain} />}
                     {s.id === 'links' && <LinksStep offer={offer} save={save} />}
                     {s.id === 'utms' && <UtmsStep offer={offer} save={save} connected={data.connected} />}
                   </div>
@@ -220,15 +228,15 @@ function ManualDone({ offer, step, run, busy, label }: { offer: OfferRow; step: 
   return <button disabled={busy} onClick={() => run({ step, done: !marked })} className={`btn ${marked ? '' : 'btn-primary'}`}>{marked ? 'Desmarcar conclusão' : label}</button>
 }
 
-function ScriptStep({ offer, save }: StepProps) {
+function ScriptStep({ offer, save, trackingDomain }: StepProps & { trackingDomain?: string }) {
   const { dashboardId } = usePanel()
   const { busy, run, message } = useSave(save)
   const [consent, setConsent] = useState(false)
-  const origin = window.location.origin
+  const origin = trackingDomain ? `https://${trackingDomain}` : window.location.origin
   const local = /\/\/(localhost|127\.)/.test(origin)
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted">Cole dentro da tag &lt;head&gt; da página de vendas, sem alterar nada. Se a página já tinha o script geral deste painel, troque por este.</p>
+      <p className="text-sm text-muted">Cole dentro da tag &lt;head&gt; da página de vendas, sem alterar nada. Não mantenha outro código base do Meta Pixel no &lt;head&gt;: o t.js já carrega o pixel com deduplicação (event_id), Advanced Matching e pré-população de checkout a partir de formulários/popups.</p>
       <CopyBox text={`<script src="${origin}/t.js" data-id="${dashboardId}" data-offer="${offer.id}"${consent ? ' data-consent="required"' : ''} defer></script>`} />
       {local && <p className="text-sm text-warn">Este código aponta para o seu computador. Copie pelo painel publicado.</p>}
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={consent} onChange={(e) => setConsent(e.target.checked)} /><span>Esperar o aviso de cookies<span className="block text-xs text-muted">Só rastreia depois que o aviso chamar Tracker.grantConsent().</span></span></label>

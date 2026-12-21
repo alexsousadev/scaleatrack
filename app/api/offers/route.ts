@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
-    const [offers, pixels, visits, products, hooks, landings, resolver] = await Promise.all([
+    const [offers, pixels, visits, products, hooks, landings, resolver, domainRow] = await Promise.all([
       listOffers(dashboardId),
       db.execute({
         sql: `SELECT p.offer_id, t.platform_pixel_id, t.test_code,
@@ -41,6 +41,7 @@ export async function GET(req: NextRequest) {
         args: [dashboardId],
       }),
       offerResolver(dashboardId),
+      db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [`tracking_domain:${dashboardId}`] }),
     ])
     // Pagina para quem nao cadastrou: o destino mais usado nos anuncios da oferta (ativos pesam mais).
     const score = new Map<string, Map<string, number>>()
@@ -74,6 +75,7 @@ export async function GET(req: NextRequest) {
       products: (products.rows as any[]).map((p) => ({ name: String(p.name), sales: Number(p.sales), bump: !!Number(p.bump) })),
       // Nome antigo tambem conta: integracoes velhas foram gravadas como "generic".
       connected: [...new Set((hooks.rows as any[]).flatMap((h) => [h.platform, h.name]).map((v) => String(v || '').toLowerCase()))],
+      trackingDomain: String((domainRow.rows[0] as any)?.value || ''),
     })
   } catch (e) {
     return errorResponse(e)

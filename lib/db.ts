@@ -744,6 +744,12 @@ async function migrate() {
       // Nulo = pixel geral da operacao / pagina sem oferta.
       await addColumn('pixels', 'offer_id', 'TEXT')
       await addColumn('visits', 'offer_id', 'TEXT')
+      // Localizacao e hashes SHA-256 (sem PII crua) para casar venda sem UTM e elevar EMQ.
+      await addColumn('visits', 'city', 'TEXT')
+      await addColumn('visits', 'state', 'TEXT')
+      await addColumn('visits', 'zip', 'TEXT')
+      await addColumn('visits', 'email_hash', 'TEXT')
+      await addColumn('visits', 'phone_hash', 'TEXT')
       await addColumn('events', 'offer_id', 'TEXT')
       await addColumn('capi_queue', 'event_id', 'TEXT')
       await addColumn('capi_queue', 'next_attempt_at', 'TEXT')
@@ -755,6 +761,9 @@ async function migrate() {
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_dash_date ON visits (dashboard_id, created_at)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_fbclid ON visits (dashboard_id, fbclid)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_fbp ON visits (dashboard_id, fbp)`)
+      await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_email_hash ON visits (dashboard_id, email_hash)`)
+      await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_phone_hash ON visits (dashboard_id, phone_hash)`)
+      await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_ip ON visits (dashboard_id, ip, created_at)`)
       // A fila e lida o tempo todo por situacao e horario; a visita, pela sessao.
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_capi_due ON capi_queue (status, next_attempt_at, created_at)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS idx_visits_session ON visits (dashboard_id, visitor_id, session_id, created_at)`)

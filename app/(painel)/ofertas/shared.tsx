@@ -9,7 +9,7 @@ export type OfferRow = {
   merged: { id: string; name: string }[]; linked: string[]
 }
 export type Product = { name: string; sales: number; bump: boolean }
-export type OffersData = { offers: OfferRow[]; products: Product[]; connected: string[] }
+export type OffersData = { offers: OfferRow[]; products: Product[]; connected: string[]; trackingDomain?: string }
 
 export const STEPS = [
   { id: 'pixel', short: 'Pixel + API' },

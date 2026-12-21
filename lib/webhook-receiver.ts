@@ -129,27 +129,43 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
   const eventTime = Math.floor(new Date(order.approvedAt || order.createdAt).getTime() / 1000)
   const tooOld = Date.now() / 1000 - eventTime > 7 * 86400
   const visit = result.visit
+  const contentIds = order.items.map((i) => String(i.productId || i.productName)).filter(Boolean).slice(0, 20)
+  const numItems = order.items.reduce((sum, i) => sum + (i.quantity || 1), 0) || 1
   for (const p of tooOld || result.stale ? [] : pixels) {
     // Com a pagina de origem conhecida, a compra vai so pro pixel daquele dominio.
     if (!pixelAllowed(p, visit?.landing_url)) continue
-    const sendsPending = p.send_purchase_type === 'paid_and_pending_sales'
-    if (order.status !== 'paid' && !(wantPending && sendsPending)) continue
+    const sendsPendingAsPurchase = p.send_purchase_type === 'paid_and_pending_sales'
+    const sendsPendingAsPaymentInfo = p.send_purchase_type === 'paid_plus_payment_info'
+
+    let eventName: 'Purchase' | 'AddPaymentInfo' | null = null
+    if (order.status === 'paid') eventName = 'Purchase'
+    else if (wantPending && sendsPendingAsPurchase) eventName = 'Purchase'
+    else if (wantPending && sendsPendingAsPaymentInfo) eventName = 'AddPaymentInfo'
+    if (!eventName) continue
 
     const valueCents =
       p.send_value_type === 'no_value' ? undefined : p.send_value_type === 'gross' ? order.grossCents : order.netCents
 
     await enqueueCapi(h.dashboard_id, String(p.id), {
-      eventName: 'Purchase',
-      eventId: `${h.platform}-${order.externalId}`,
+      eventName,
+      eventId: eventName === 'AddPaymentInfo' ? `${h.platform}-pi-${order.externalId}` : `${h.platform}-${order.externalId}`,
       eventTime,
       sourceUrl: visit?.landing_url,
       valueCents,
       currency: order.currency || 'BRL',
+      orderId: order.externalId,
+      contentIds: contentIds.length ? contentIds : null,
+      contentName: main?.productName || null,
+      contentType: 'product',
+      numItems,
       email: order.customerEmail,
       phone: order.customerPhone,
       firstName: order.customerName?.trim().split(/\s+/)[0] || null,
       lastName: order.customerName?.trim().split(/\s+/).slice(1).join(' ') || null,
-      country: order.customerCountry,
+      city: order.customerCity ?? visit?.city ?? null,
+      state: order.customerState ?? visit?.state ?? null,
+      zip: order.customerZip ?? visit?.zip ?? null,
+      country: order.customerCountry ?? visit?.country ?? null,
       // IP e navegador precisam ser do mesmo aparelho: ou os dois da visita, ou os dois do checkout.
       ip: visit?.user_agent ? visit.ip : order.customerIp,
       userAgent: visit?.user_agent ?? order.userAgent,

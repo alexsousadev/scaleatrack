@@ -4,11 +4,13 @@ import { normalizeCakto } from './cakto'
 import { normalizeHotmart } from './hotmart'
 import { normalizeWiapy } from './wiapy'
 import { normalizeLowify } from './lowify'
+import { normalizeKiwify } from './kiwify'
 import { normalizeGeneric } from './generic'
 
-export type Platform = 'kirvano' | 'cakto' | 'hotmart' | 'lowify' | 'wiapy' | 'generic'
+export type Platform = 'kirvano' | 'cakto' | 'hotmart' | 'lowify' | 'wiapy' | 'kiwify' | 'generic'
 
 export const PLATFORMS: { id: Platform; label: string }[] = [
+  { id: 'kiwify', label: 'Kiwify' },
   { id: 'lowify', label: 'Lowify' },
   { id: 'wiapy', label: 'Wiapy' },
   { id: 'hotmart', label: 'Hotmart' },
@@ -18,6 +20,7 @@ export const PLATFORMS: { id: Platform; label: string }[] = [
 ]
 
 const MAP: Record<Platform, (p: any) => NormalizedOrder | null> = {
+  kiwify: normalizeKiwify,
   kirvano: normalizeKirvano,
   cakto: normalizeCakto,
   hotmart: normalizeHotmart,

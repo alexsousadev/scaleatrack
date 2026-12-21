@@ -3,15 +3,16 @@ import { dashboardExists, db, newId } from '@/lib/db'
 import { findOffer } from '@/lib/offer-config'
 import { normalizeVisitorId } from '@/lib/attribution'
 import { splitNameId } from '@/lib/utm'
+import { corsHeaders } from '@/lib/first-party'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-}
+const metricsCors = (req: NextRequest) =>
+  corsHeaders(req.headers.get('origin'), req.headers.get('x-forwarded-host') || req.headers.get('host'), {
+    methods: 'POST, OPTIONS',
+    allowHeaders: 'Content-Type',
+  })
 const MAX_BYTES = 2048
 const PER_MINUTE = 60
 const hits = new Map<string, { count: number; reset: number }>()
@@ -28,23 +29,24 @@ const clamp = (v: unknown, max: number) => {
   return v == null || v === '' || !Number.isFinite(n) || n < 0 ? null : Math.min(Math.round(n), max)
 }
 
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: CORS })
+export async function OPTIONS(req: NextRequest) {
+  return new NextResponse(null, { status: 204, headers: metricsCors(req).headers })
 }
 
 export async function POST(req: NextRequest) {
+  const headers = metricsCors(req).headers
   const ip = req.headers.get('x-vercel-forwarded-for') || req.headers.get('x-real-ip') || req.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown'
-  if (tooMany(ip)) return NextResponse.json({ ok: false }, { status: 429, headers: CORS })
+  if (tooMany(ip)) return NextResponse.json({ ok: false }, { status: 429, headers })
   let body: any
   try {
     const raw = await req.text()
-    if (raw.length > MAX_BYTES) return NextResponse.json({ ok: false }, { status: 413, headers: CORS })
+    if (raw.length > MAX_BYTES) return NextResponse.json({ ok: false }, { status: 413, headers })
     body = JSON.parse(raw)
   } catch {
-    return NextResponse.json({ ok: false }, { status: 400, headers: CORS })
+    return NextResponse.json({ ok: false }, { status: 400, headers })
   }
   const dashboardId = text(body?.dashboardId, 64)
-  if (!dashboardId || !(await dashboardExists(dashboardId))) return NextResponse.json({ ok: false }, { status: 404, headers: CORS })
+  if (!dashboardId || !(await dashboardExists(dashboardId))) return NextResponse.json({ ok: false }, { status: 404, headers })
 
   const ua = req.headers.get('user-agent') || ''
   const device = /mobi|android|iphone|ipad/i.test(ua) ? 'mobile' : 'desktop'
@@ -61,5 +63,5 @@ export async function POST(req: NextRequest) {
       clamp(body.ttfb, 60000), clamp(body.lcp, 120000), clamp(body.scroll, 100), clamp(body.time, 3600000),
     ],
   })
-  return NextResponse.json({ ok: true }, { headers: CORS })
+  return NextResponse.json({ ok: true }, { headers })
 }

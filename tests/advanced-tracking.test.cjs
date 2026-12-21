@@ -1,0 +1,278 @@
+const assert = require('node:assert/strict')
+const crypto = require('node:crypto')
+const fs = require('node:fs')
+const path = require('node:path')
+const test = require('node:test')
+const ts = require('typescript')
+
+require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, filename)
+
+process.env.TURSO_DATABASE_URL ||= 'file::memory:'
+
+const { db, initDb, newId } = require('../lib/db.ts')
+const {
+  normalizeCountry,
+  normalizeCity,
+  normalizeState,
+  normalizeZip,
+  hashEmail,
+  hashPhone,
+  buildPayload,
+} = require('../lib/capi.ts')
+const { normalize } = require('../lib/adapters/index.ts')
+const { normalizeKiwify } = require('../lib/adapters/kiwify.ts')
+const {
+  rootDomainOf,
+  sameRootDomain,
+  corsHeaders,
+  firstPartyCookieHeaders,
+  cleanTrackingDomain,
+} = require('../lib/first-party.ts')
+const { findVisit } = require('../lib/orders.ts')
+
+const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex')
+
+test('normalizadores CAPI padronizam pais, cidade, estado e CEP', () => {
+  assert.equal(normalizeCountry('BR'), 'br')
+  assert.equal(normalizeCountry('BRA'), 'br')
+  assert.equal(normalizeCountry('Brasil'), 'br')
+  assert.equal(normalizeCountry('Brazil'), 'br')
+  assert.equal(normalizeCountry('Estados Unidos'), 'us')
+  assert.equal(normalizeCountry('UK'), 'gb')
+  assert.equal(normalizeCountry('Desconhecido XYZ'), null)
+
+  assert.equal(normalizeCity('São Paulo'), 'saopaulo')
+  assert.equal(normalizeCity('Belo Horizonte - MG'), 'belohorizontemg')
+  assert.equal(normalizeCity('   '), null)
+
+  assert.equal(normalizeState('São Paulo'), 'sp')
+  assert.equal(normalizeState('Rio de Janeiro'), 'rj')
+  assert.equal(normalizeState('RJ'), 'rj')
+  assert.equal(normalizeState('SP'), 'sp')
+  assert.equal(normalizeState('Estado Inexistente'), null)
+
+  assert.equal(normalizeZip('01310-100'), '01310100')
+  assert.equal(normalizeZip('12.345-678'), '12345678')
+  assert.equal(normalizeZip('---'), null)
+})
+
+test('buildPayload envia ct, st, zp, country ISO-2, custom_data completo e AddPaymentInfo', () => {
+  const payload = buildPayload({
+    eventName: 'Purchase',
+    eventId: 'evt-1',
+    eventTime: 1700000000,
+    valueCents: 9700,
+    currency: 'BRL',
+    orderId: 'ORD-123',
+    contentIds: ['prod-1', 'prod-2'],
+    contentName: 'Guia Completo',
+    numItems: 2,
+    email: '  Cliente@Exemplo.com ',
+    phone: '(11) 98765-4321',
+    city: 'São Paulo',
+    state: 'São Paulo',
+    zip: '01310-100',
+    country: 'Brasil',
+    visitorId: 'vis-1',
+  }, 'ipv6_fallback_ipv4')
+
+  assert.deepEqual(payload.user_data.em, [sha256('cliente@exemplo.com')])
+  assert.deepEqual(payload.user_data.ct, [sha256('saopaulo')])
+  assert.deepEqual(payload.user_data.st, [sha256('sp')])
+  assert.deepEqual(payload.user_data.zp, [sha256('01310100')])
+  assert.deepEqual(payload.user_data.country, [sha256('br')])
+  assert.equal(payload.user_data.external_id.length, 2)
+  assert.deepEqual(payload.custom_data, {
+    value: 97,
+    currency: 'BRL',
+    order_id: 'ORD-123',
+    content_ids: ['prod-1', 'prod-2'],
+    content_type: 'product',
+    content_name: 'Guia Completo',
+    num_items: 2,
+  })
+
+  const pi = buildPayload({ eventName: 'AddPaymentInfo', eventId: 'kiwify-pi-1', eventTime: 1700000000, email: 'a@b.com' }, 'no_ip')
+  assert.equal(pi.event_name, 'AddPaymentInfo')
+  assert.equal(pi.user_data.external_id.length, 1)
+
+  // external_id duplicado quando visitorId === email vira item unico.
+  const dup = buildPayload({ eventName: 'Lead', eventId: 'l1', eventTime: 1700000000, email: 'a@b.com', visitorId: 'a@b.com' }, 'no_ip')
+  assert.equal(dup.user_data.external_id.length, 1)
+})
+
+test('adapter Kiwify normaliza venda paga, pendente, reembolso, abandona carrinho e autodetecta via generic', () => {
+  const visitor = '11111111222233334444555566667777'
+  const paidPayload = {
+    order_id: 'kw-100',
+    order_status: 'paid',
+    webhook_event_type: 'order_approved',
+    payment_method: 'pix',
+    installments: 1,
+    created_at: '2026-12-01 12:00:00',
+    approved_date: '2026-12-01 12:02:00',
+    Product: { product_id: 'p1', product_name: 'Curso Teste', product_offer_name: 'Oferta A' },
+    Customer: {
+      full_name: 'Maria Souza',
+      email: 'maria@exemplo.com',
+      mobile: '11999998888',
+      CPF: '12345678901',
+      city: 'Curitiba',
+      state: 'Paraná',
+      zipcode: '80010-000',
+      country: 'BR',
+      ip: '177.10.20.30',
+    },
+    Commissions: {
+      charge_amount: 10000,
+      kiwify_fee: 890,
+      my_commission: 9110,
+      currency: 'BRL',
+      commissioned_stores: [{ type: 'producer' }],
+    },
+    TrackingParameters: {
+      sck: `rt1-${visitor}-111111-222222-333333-fb`,
+      utm_source: 'FB',
+    },
+  }
+
+  const order = normalizeKiwify(paidPayload)
+  assert.ok(order)
+  assert.equal(order.externalId, 'kw-100')
+  assert.equal(order.status, 'paid')
+  assert.equal(order.paymentMethod, 'pix')
+  assert.equal(order.grossCents, 10000)
+  assert.equal(order.netCents, 9110)
+  assert.equal(order.gatewayFeeCents, 890)
+  assert.equal(order.currency, 'BRL')
+  assert.equal(order.customerCity, 'Curitiba')
+  assert.equal(order.customerState, 'Paraná')
+  assert.equal(order.customerZip, '80010-000')
+  assert.equal(order.customerCountry, 'BR')
+  assert.equal(order.visitorId, '11111111222233334444555566667777')
+  assert.equal(order.items[0].productId, 'p1')
+  assert.equal(order.items[0].productName, 'Curso Teste')
+
+  const viaGeneric = normalize('generic', paidPayload)
+  assert.equal(viaGeneric.externalId, 'kw-100')
+  assert.equal(viaGeneric.netCents, 9110)
+
+  const pending = normalizeKiwify({ ...paidPayload, order_id: 'kw-101', order_status: 'waiting_payment', webhook_event_type: 'pix_generated' })
+  assert.equal(pending.status, 'waiting_payment')
+
+  const refunded = normalizeKiwify({ ...paidPayload, order_id: 'kw-102', order_status: 'refunded', webhook_event_type: 'order_refunded' })
+  assert.equal(refunded.status, 'refunded')
+
+  assert.equal(normalizeKiwify({ ...paidPayload, webhook_event_type: 'cart_abandoned', order_status: 'abandoned' }), null)
+})
+
+test('first-party calcula rootDomain, CORS com credenciais, cookies seguros e limpa subdominio', () => {
+  assert.equal(rootDomainOf('lp.meusite.com.br'), 'meusite.com.br')
+  assert.equal(rootDomainOf('t.meusite.com'), 'meusite.com')
+  assert.equal(rootDomainOf('localhost:3000'), null)
+  assert.equal(rootDomainOf('127.0.0.1'), null)
+  assert.equal(rootDomainOf('app-a.vercel.app'), 'app-a.vercel.app')
+
+  const same = sameRootDomain('https://lp.meusite.com.br', 't.meusite.com.br')
+  assert.equal(same.same, true)
+  assert.equal(same.rootDomain, 'meusite.com.br')
+  assert.equal(same.secure, true)
+
+  // Subdominios irmaos em plataforma compartilhada nao sao mesmo first-party.
+  const siblingVercel = sameRootDomain('https://site-a.vercel.app', 'site-b.vercel.app')
+  assert.equal(siblingVercel.same, false)
+
+  const cross = corsHeaders('https://outro.com', 't.meusite.com.br', { cacheControl: 'public, max-age=300' })
+  assert.equal(cross.headers['Access-Control-Allow-Origin'], '*')
+  assert.equal(cross.headers['Cache-Control'], 'public, max-age=300')
+  assert.equal(cross.headers['Access-Control-Allow-Credentials'], undefined)
+
+  const fp = corsHeaders('https://lp.meusite.com.br', 't.meusite.com.br', { cacheControl: 'public, max-age=300' })
+  assert.equal(fp.headers['Access-Control-Allow-Origin'], 'https://lp.meusite.com.br')
+  assert.equal(fp.headers['Access-Control-Allow-Credentials'], 'true')
+  assert.equal(fp.headers['Cache-Control'], 'private, max-age=300')
+  assert.equal(fp.headers.Vary, 'Origin')
+
+  const cookies = firstPartyCookieHeaders('meusite.com.br', true, {
+    visitorId: '11111111-2222-3333-4444-555566667777',
+    fbp: 'fb.1.1700000000.123456',
+    fbc: 'bad;Set-Cookie=evil\r\n',
+  })
+  assert.equal(cookies.length, 2)
+  assert.match(cookies[0], /^_rt_vid=11111111-2222-3333-4444-555566667777; Max-Age=31536000; Path=\/; SameSite=Lax; Domain=\.meusite\.com\.br; Secure$/)
+  assert.doesNotMatch(cookies[0], /HttpOnly/i)
+  assert.match(cookies[1], /^_fbp=fb\.1\.1700000000\.123456; Max-Age=7776000;/)
+
+  assert.deepEqual(cleanTrackingDomain('https://T.MeuSite.com.br/t.js'), { value: 't.meusite.com.br' })
+  assert.deepEqual(cleanTrackingDomain(''), { value: null })
+  assert.ok(cleanTrackingDomain('nao valido!').error)
+})
+
+test('findVisit casa por email_hash, phone_hash e IP+UA dentro da janela, preservando geo', async () => {
+  await initDb()
+  const dash = newId()
+  const baseMs = Date.parse('2026-12-10T12:00:00.000Z')
+  const email = 'lead@exemplo.com'
+  const phone = '11988887777'
+
+  await db.batch([
+    {
+      sql: `INSERT INTO visits (id, dashboard_id, visitor_id, session_id, utm_campaign, fbclid, ip, user_agent, city, state, zip, country, email_hash, phone_hash, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      args: [newId(), dash, 'v-email', 's1', 'Camp|123456', 'fbc-1', '1.1.1.1', 'UA-1', 'São Paulo', 'SP', '01310-100', 'BR', hashEmail(email), null, new Date(baseMs - 2 * 864e5).toISOString()],
+    },
+    {
+      sql: `INSERT INTO visits (id, dashboard_id, visitor_id, session_id, utm_campaign, fbclid, ip, user_agent, city, state, zip, country, email_hash, phone_hash, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      args: [newId(), dash, 'v-phone', 's2', 'Camp|222222', 'fbc-2', '2.2.2.2', 'UA-2', 'Recife', 'PE', '50010-000', 'BR', null, hashPhone(phone, 'BR', 'BRL'), new Date(baseMs - 5 * 864e5).toISOString()],
+    },
+    {
+      sql: `INSERT INTO visits (id, dashboard_id, visitor_id, session_id, utm_campaign, fbclid, ip, user_agent, city, state, zip, country, email_hash, phone_hash, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      args: [newId(), dash, 'v-ipua', 's3', 'Camp|333333', 'fbc-3', '3.3.3.3', 'UA-3', 'Manaus', 'AM', null, 'BR', null, null, new Date(baseMs - 30 * 60e3).toISOString()],
+    },
+    {
+      sql: `INSERT INTO visits (id, dashboard_id, visitor_id, session_id, utm_campaign, fbclid, ip, user_agent, city, state, zip, country, email_hash, phone_hash, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      args: [newId(), dash, 'v-old-ip', 's4', 'Camp|444444', 'fbc-4', '4.4.4.4', 'UA-4', 'Belém', 'PA', null, 'BR', null, null, new Date(baseMs - 90 * 60e3).toISOString()],
+    },
+  ], 'write')
+
+  const baseOrder = {
+    externalId: 'o1',
+    status: 'paid',
+    grossCents: 1000,
+    netCents: 900,
+    utms: {},
+    items: [],
+    createdAt: new Date(baseMs).toISOString(),
+  }
+
+  const byEmail = await findVisit(dash, { ...baseOrder, customerEmail: email })
+  assert.equal(byEmail?.visitor_id, 'v-email')
+  assert.equal(byEmail?.city, 'São Paulo')
+  assert.equal(byEmail?.state, 'SP')
+  assert.equal(byEmail?.zip, '01310-100')
+
+  const byPhone = await findVisit(dash, { ...baseOrder, customerPhone: '(11) 98888-7777', customerCountry: 'BR' })
+  assert.equal(byPhone?.visitor_id, 'v-phone')
+  assert.equal(byPhone?.city, 'Recife')
+
+  const byIpUa = await findVisit(dash, { ...baseOrder, customerIp: '3.3.3.3', userAgent: 'UA-3' })
+  assert.equal(byIpUa?.visitor_id, 'v-ipua')
+
+  const tooOldIpUa = await findVisit(dash, { ...baseOrder, customerIp: '4.4.4.4', userAgent: 'UA-4' })
+  assert.equal(tooOldIpUa, null)
+})
+
+test('public/t.js nao suprime PageView no CAPI e mantem APIs novas', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 't.js'), 'utf8')
+  assert.doesNotMatch(src, /skipCapi/)
+  assert.match(src, /identify:\s*identify/)
+  assert.match(src, /prepopulate:\s*prepopulate/)
+  assert.match(src, /view_content/)
+  assert.match(src, /kiwify\\\.com/)
+  assert.match(src, /phonenumber/)
+})

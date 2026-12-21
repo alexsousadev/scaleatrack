@@ -14,7 +14,10 @@ export async function GET(req: NextRequest) {
   try {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
-    const pixels = await db.execute({ sql: `SELECT * FROM pixels WHERE dashboard_id = ? AND offer_id IS NULL ORDER BY created_at DESC`, args: [dashboardId] })
+    const [pixels, domainRow] = await Promise.all([
+      db.execute({ sql: `SELECT * FROM pixels WHERE dashboard_id = ? AND offer_id IS NULL ORDER BY created_at DESC`, args: [dashboardId] }),
+      db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [`tracking_domain:${dashboardId}`] }),
+    ])
     const out = []
     for (const p of pixels.rows as any[]) {
       const t = await db.execute({
@@ -24,7 +27,7 @@ export async function GET(req: NextRequest) {
       const targets = (t.rows as any[]).map(({ capi_token, ...rest }) => ({ ...rest, capi_token_suffix: secretSuffix(capi_token, 6) }))
       out.push({ ...p, targets }) // capi_token nunca sai daqui
     }
-    return NextResponse.json({ pixels: out })
+    return NextResponse.json({ pixels: out, trackingDomain: String((domainRow.rows[0] as any)?.value || '') })
   } catch (e) {
     return errorResponse(e)
   }

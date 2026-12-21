@@ -20,7 +20,7 @@ function normalizePlatform(value: unknown): Platform {
 function urlsFor(req: NextRequest, platform: string, id: string) {
   const root = integrationUrl(req, platform, id)
   const urls = [{ title: 'URL padrao', url: root }]
-  if (platform === 'kirvano' || platform === 'hotmart' || platform === 'cakto') {
+  if (platform === 'kirvano' || platform === 'hotmart' || platform === 'cakto' || platform === 'kiwify') {
     urls.push(
       { title: 'URL para afiliados', url: `${root}?saleType=affiliate` },
       { title: 'URL para co-produtores', url: `${root}?saleType=co-producer` },

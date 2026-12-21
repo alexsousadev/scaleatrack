@@ -1,20 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { findOffer, pixelsFor } from '@/lib/offer-config'
+import { corsHeaders } from '@/lib/first-party'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' }
+const configCors = (req: NextRequest) =>
+  corsHeaders(req.headers.get('origin'), req.headers.get('x-forwarded-host') || req.headers.get('host'), {
+    methods: 'GET, OPTIONS',
+    cacheControl: 'public, max-age=300',
+  }).headers
 
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: { ...CORS, 'Access-Control-Allow-Methods': 'GET, OPTIONS' } })
+export async function OPTIONS(req: NextRequest) {
+  return new NextResponse(null, { status: 204, headers: configCors(req) })
 }
 
 /** Config publica que o t.js usa pra detectar cliques e disparar o pixel. Nunca inclui tokens. */
 export async function GET(req: NextRequest) {
+  const headers = configCors(req)
   const id = req.nextUrl.searchParams.get('id')
-  if (!id) return NextResponse.json({ pixels: [] }, { headers: CORS })
+  if (!id) return NextResponse.json({ pixels: [] }, { headers })
 
   await initDb()
   // Instalacoes antigas usam o id do pixel no lugar do id da operacao.
@@ -27,6 +33,8 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(
     {
       dashboardId: single ? dashboardId : null,
+      offerId: offer?.id ?? null,
+      offerName: offer?.name ?? null,
       pixels: rows.map((p) => ({
         metaIds: String(p.meta_ids || '').split(',').filter((v) => /^\d+$/.test(v)),
         browser: !!p.browser_pixel,
@@ -36,6 +44,6 @@ export async function GET(req: NextRequest) {
         addToCart: p.send_add_to_cart ? { type: p.atc_detection_type, value: p.atc_detection_value } : null,
       })),
     },
-    { headers: CORS }
+    { headers }
   )
 }
