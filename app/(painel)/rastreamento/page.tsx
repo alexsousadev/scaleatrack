@@ -1,7 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { cachedJson } from '../../components/cached-json'
+import { cachedJson, clearCachedJson } from '../../components/cached-json'
+import Icon from '../../components/icons'
+import ManualOrderModal from '../../components/manual-order-modal'
 import { Card, CardGroup, Field, Loading, Modal, Table, money, num, pct, usePanel, useQuery } from '../../components/ui'
 
 const EVENT_LABELS: Record<string, string> = {
@@ -163,6 +165,7 @@ export default function TrackingPage() {
   const [savedDomain, setSavedDomain] = useState('')
   const [domainBusy, setDomainBusy] = useState(false)
   const [domainMsg, setDomainMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [creatingSale, setCreatingSale] = useState(false)
 
   useEffect(() => setOrigin(window.location.origin), [])
   useEffect(() => {
@@ -299,9 +302,26 @@ export default function TrackingPage() {
 
       <Section title="Envios para a Meta" hint="Eventos enviados pelo servidor (API de Conversões).">
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <RecoverEventButton dashboardId={dashboardId} pixels={data.pixels || []} onSent={() => void cachedJson(`/api/metrics/tracking?${query}`, (j) => setData(j)).catch(() => {})} />
-          <span className="text-xs text-muted">Envia IC ou compra perdidos com a data original (aceito pela Meta em até 7 dias).</span>
+          <button type="button" onClick={() => setCreatingSale(true)} className="btn btn-primary">
+            <Icon name="plus" /> Cadastrar venda perdida
+          </button>
+          <RecoverEventButton
+            dashboardId={dashboardId}
+            pixels={data.pixels || []}
+            onSent={() => void cachedJson(`/api/metrics/tracking?${query}`, (j) => setData(j)).catch(() => {})}
+            onSwitchToSale={() => setCreatingSale(true)}
+          />
+          <span className="text-xs text-muted">Para entrar em Vendas + campanha + Meta, use “Cadastrar venda perdida”.</span>
         </div>
+        {creatingSale && (
+          <ManualOrderModal
+            onClose={() => setCreatingSale(false)}
+            onSaved={() => {
+              clearCachedJson()
+              void cachedJson(`/api/metrics/tracking?${query}`, (j) => setData(j)).catch(() => {})
+            }}
+          />
+        )}
         <Table rows={data.queue} empty="Nenhum evento enviado nesse período." columns={[
           { key: 'event_name', label: 'Evento', render: (r) => EVENT_LABELS[r.event_name] || r.event_name },
           { key: 'sent', label: 'Enviados', align: 'right', render: (r) => num(r.sent) },
@@ -332,10 +352,12 @@ function RecoverEventButton({
   dashboardId,
   pixels,
   onSent,
+  onSwitchToSale,
 }: {
   dashboardId: string
   pixels: { id: string; name: string; offer: string | null; hasToken: boolean }[]
   onSent: () => void
+  onSwitchToSale: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [eventName, setEventName] = useState<'InitiateCheckout' | 'Purchase'>('InitiateCheckout')
@@ -392,10 +414,16 @@ function RecoverEventButton({
   return (
     <>
       <button type="button" onClick={() => { setMsg(null); setOpen(true) }} className="btn">
-        Registrar evento perdido (&lt; 7 dias)
+        Só reenviar evento Meta (&lt; 7 dias)
       </button>
       {open && (
-        <Modal title="Registrar evento perdido (< 7 dias)" description="Envia um evento retroativo pela API de Conversões com a data original e aproveita a visita do cliente se houver." onClose={() => setOpen(false)}>
+        <Modal title="Só reenviar evento Meta (< 7 dias)" description="Envia apenas o evento para a API de Conversões da Meta com a data original (sem cadastrar em Vendas nem conectar à campanha)." onClose={() => setOpen(false)}>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs">
+            <span className="min-w-0 flex-1">Este formulário <strong>não salva</strong> o pedido em Vendas nem vincula à campanha.</span>
+            <button type="button" onClick={() => { setOpen(false); onSwitchToSale() }} className="btn shrink-0">
+              Cadastrar venda perdida
+            </button>
+          </div>
           <form onSubmit={submit} className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Evento">

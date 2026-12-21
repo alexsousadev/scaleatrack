@@ -34,8 +34,10 @@ const { findVisit } = require('../lib/orders.ts')
 const { offerOfPage } = require('../lib/offer-config.ts')
 const { recoverOrderCapi, recoverManualCapi } = require('../lib/capi-recover.ts')
 const { normalizeCakto } = require('../lib/adapters/cakto.ts')
-const { parseCheckoutUrl, parsePastedSaleText } = require('../lib/manual-order-parse.ts')
+const { extractAdTargetsFromDraft, parseCheckoutUrl, parsePastedSaleText } = require('../lib/manual-order-parse.ts')
 const { createManualOrder } = require('../lib/manual-order.ts')
+const { getAdObjects, buildRange } = require('../lib/metrics.ts')
+const { reprocessOrder } = require('../lib/order-reprocess.ts')
 
 const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex')
 
@@ -586,6 +588,233 @@ test('createManualOrder grava pedido com fbc/rt_vid, casa visita e dispara IC + 
     assert.equal(Number(saved.rows[0].net_cents), 1548)
     assert.equal(Number(saved.rows[0].gateway_fee_cents), 343)
     assert.equal(String(saved.rows[0].visitor_id), visitor)
+  } finally {
+    global.fetch = prevFetch
+  }
+})
+
+test('parsePastedSaleText sem URL do Checkout le UTMs soltas e origem Anuncios da Meta', () => {
+  const sample = `ID da venda
+
+NOURL1
+
+Status
+
+Pago
+
+Valor líquido
+
+R$ 20,00
+
+Produto
+
+Guia Teste Sem URL
+
+Método de pagamento
+
+PIX
+
+Origem
+
+Novo
+Anúncios da Meta
+
+CAMP-SEM-URL | AD-SEM-URL
+
+utm_source
+
+FB
+
+utm_campaign
+
+Não informado
+
+utm_medium
+
+-
+
+utm_content
+
+Não informado
+
+utm_term
+
+Instagram_Feed
+
+sck
+
+Não informado
+
+Data de criação
+
+20/12/2026 10:15Nome
+
+Pessoa Sem URL
+
+Valor Pago pelo Cliente
+
+R$ 25,00`
+
+  const draft = parsePastedSaleText(sample)
+  assert.equal(draft.externalId, 'NOURL1')
+  assert.equal(draft.campaignHint, 'CAMP-SEM-URL')
+  assert.equal(draft.adHint, 'AD-SEM-URL')
+  assert.equal(draft.utms?.utm_campaign, 'CAMP-SEM-URL')
+  assert.equal(draft.utms?.utm_content, 'AD-SEM-URL')
+  assert.equal(draft.utms?.utm_source, 'FB')
+  assert.equal(draft.utms?.utm_term, 'Instagram_Feed')
+  assert.equal(draft.utms?.utm_medium, undefined)
+  assert.equal(draft.utms?.sck, undefined)
+
+  const targets = extractAdTargetsFromDraft({ checkoutUrl: '', utms: draft.utms })
+  assert.equal(targets.campaignName, 'CAMP-SEM-URL')
+  assert.equal(targets.adName, 'AD-SEM-URL')
+  assert.equal(targets.campaignId, null)
+  assert.equal(targets.trafficSource, 'meta')
+})
+
+test('createManualOrder vincula campanha/conjunto/anuncio explicito, sobrescreve pedido solto e conta em getAdObjects', async () => {
+  await initDb()
+  const dash = newId()
+  const accId = '900111'
+  const campId = '120200000000000001'
+  const adsetId = '120200000000000002'
+  const adId = '120200000000000003'
+  const otherCampId = '120200000000000099'
+  const otherAdId = '120200000000000098'
+  const day = '2026-12-19'
+  const orderIso = '2026-12-19T15:00:00.000Z'
+
+  await db.batch([
+    { sql: `INSERT INTO dashboards (id, name, currency, tz_offset) VALUES (?, 'Dash Vinculo', 'BRL', -3)`, args: [dash] },
+    { sql: `INSERT INTO ad_accounts (id, dashboard_id, platform, account_id, name, enabled) VALUES (?,?, 'meta', ?, 'Conta Teste', 1)`, args: [newId(), dash, accId] },
+    { sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, name, status, effective_status) VALUES (?, 'meta', 'campaign', ?, ?, ?, '19-DEZ-TESTE', 'ACTIVE', 'ACTIVE')`, args: [dash, campId, accId, campId] },
+    { sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, adset_id, name, status, effective_status) VALUES (?, 'meta', 'adset', ?, ?, ?, ?, 'CJ-1', 'ACTIVE', 'ACTIVE')`, args: [dash, adsetId, accId, campId, adsetId] },
+    { sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, adset_id, ad_id, name, status, effective_status) VALUES (?, 'meta', 'ad', ?, ?, ?, ?, ?, 'AD-1', 'ACTIVE', 'ACTIVE')`, args: [dash, adId, accId, campId, adsetId, adId] },
+    { sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, name, status, effective_status) VALUES (?, 'meta', 'campaign', ?, ?, ?, 'OUTRA-CAMP', 'ACTIVE', 'ACTIVE')`, args: [dash, otherCampId, accId, otherCampId] },
+    { sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, adset_id, ad_id, name, status, effective_status) VALUES (?, 'meta', 'ad', ?, ?, ?, '120200000000000097', ?, 'AD-OUTRO', 'ACTIVE', 'ACTIVE')`, args: [dash, otherAdId, accId, otherCampId, otherAdId] },
+    { sql: `INSERT INTO orders (id, dashboard_id, platform, external_id, status, currency, gross_cents, net_cents, traffic_source, created_at) VALUES (?,?, 'cakto', 'EXP-1', 'paid', 'BRL', 2990, 2642, 'organic', ?)`, args: [newId(), dash, orderIso] },
+  ], 'write')
+
+  // Rejeita anuncio que nao pertence a campanha escolhida
+  await assert.rejects(
+    () => createManualOrder(dash, {
+      platform: 'cakto',
+      externalId: 'BAD-LINK',
+      productName: 'Produto X',
+      net: '20,00',
+      campaignId: campId,
+      adId: otherAdId,
+      sendToMeta: false,
+    }),
+    /não pertence à campanha/,
+  )
+
+  const created = await createManualOrder(dash, {
+    platform: 'cakto',
+    externalId: 'EXP-1',
+    status: 'paid',
+    productName: 'Produto X',
+    gross: '29,90',
+    net: '26,42',
+    createdAtIso: orderIso,
+    campaignId: campId,
+    adsetId,
+    adId,
+    sendToMeta: false,
+  })
+  assert.equal(created.trafficSource, 'meta')
+  assert.equal(created.accountId, accId)
+  assert.equal(created.campaignId, campId)
+  assert.equal(created.campaignName, '19-DEZ-TESTE')
+  assert.equal(created.adsetId, adsetId)
+  assert.equal(created.adId, adId)
+  assert.equal(created.adName, 'AD-1')
+
+  const row = (await db.execute({ sql: `SELECT traffic_source, account_id, campaign_id, adset_id, ad_id, utm_campaign, utm_content FROM orders WHERE id = ?`, args: [created.orderId] })).rows[0]
+  assert.equal(row.traffic_source, 'meta')
+  assert.equal(row.account_id, accId)
+  assert.equal(row.campaign_id, campId)
+  assert.equal(row.adset_id, adsetId)
+  assert.equal(row.ad_id, adId)
+  assert.equal(row.utm_campaign, `19-DEZ-TESTE|${campId}`)
+  assert.equal(row.utm_content, `AD-1|${adId}`)
+
+  const range = buildRange(day, day, -3)
+  const camps = await getAdObjects(dash, 'campaign', range)
+  const sets = await getAdObjects(dash, 'adset', range)
+  const ads = await getAdObjects(dash, 'ad', range)
+  assert.equal(camps.find((c) => c.id === campId)?.approvedOrders, 1)
+  assert.equal(camps.find((c) => c.id === campId)?.revenue, 2642)
+  assert.equal(sets.find((s) => s.id === adsetId)?.approvedOrders, 1)
+  assert.equal(ads.find((a) => a.id === adId)?.approvedOrders, 1)
+})
+
+test('createManualOrder casa campanha/anuncio por nome nas UTMs e reprocessOrder funciona em pedido manual', async () => {
+  await initDb()
+  const dash = newId()
+  const accId = '900222'
+  const campId = '120200000000000101'
+  const adsetId = '120200000000000102'
+  const adId = '120200000000000103'
+
+  await db.batch([
+    { sql: `INSERT INTO dashboards (id, name, currency, tz_offset) VALUES (?, 'Dash Nome', 'BRL', -3)`, args: [dash] },
+    { sql: `INSERT INTO ad_accounts (id, dashboard_id, platform, account_id, name, enabled) VALUES (?,?, 'meta', ?, 'Conta Nome', 1)`, args: [newId(), dash, accId] },
+    { sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, name, status, effective_status) VALUES (?, 'meta', 'campaign', ?, ?, ?, '19-DEZ-FG', 'ACTIVE', 'ACTIVE')`, args: [dash, campId, accId, campId] },
+    { sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, adset_id, name, status, effective_status) VALUES (?, 'meta', 'adset', ?, ?, ?, ?, '19-DEZ-FG-CJ', 'ACTIVE', 'ACTIVE')`, args: [dash, adsetId, accId, campId, adsetId] },
+    { sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, adset_id, ad_id, name, status, effective_status) VALUES (?, 'meta', 'ad', ?, ?, ?, ?, ?, '19-DEZ-FG-CT3', 'ACTIVE', 'ACTIVE')`, args: [dash, adId, accId, campId, adsetId, adId] },
+  ], 'write')
+
+  const created = await createManualOrder(dash, {
+    platform: 'cakto',
+    externalId: 'BYNAME-1',
+    productName: 'Produto Nome',
+    net: '15,48',
+    utms: { utm_source: 'FB', utm_campaign: '19-DEZ-FG', utm_content: '19-DEZ-FG-CT3' },
+    sendToMeta: false,
+  })
+  assert.equal(created.trafficSource, 'meta')
+  assert.equal(created.campaignId, campId)
+  assert.equal(created.adsetId, adsetId)
+  assert.equal(created.adId, adId)
+  assert.equal(created.accountId, accId)
+
+  const rep = await reprocessOrder(dash, created.orderId)
+  assert.deepEqual(rep, { ok: true, trafficSource: 'meta' })
+})
+
+test('recoverOrderCapi acha pixel exclusivo da oferta via campaign_id quando nome do produto tem prefixo', async () => {
+  await initDb()
+  const dash = newId()
+  const offerId = newId()
+  const pixelId = newId()
+  const campId = '120200000000000201'
+  const orderId = newId()
+  const recentIso = new Date(Date.now() - 864e5).toISOString()
+
+  await db.batch([
+    { sql: `INSERT INTO dashboards (id, name, currency, tz_offset) VALUES (?, 'Dash Pixel Camp', 'BRL', -3)`, args: [dash] },
+    { sql: `INSERT INTO offers (id, dashboard_id, name, products, status) VALUES (?,?, 'Oferta X', '[]', 'active')`, args: [offerId, dash] },
+    { sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, name, status, effective_status) VALUES (?, 'meta', 'campaign', ?, 'acc-x', ?, 'CAMP-X', 'ACTIVE', 'ACTIVE')`, args: [dash, campId, campId] },
+    { sql: `INSERT INTO offer_links (dashboard_id, object_id, level, offer_id) VALUES (?,?, 'campaign', ?)`, args: [dash, campId, offerId] },
+    { sql: `INSERT INTO pixels (id, dashboard_id, offer_id, name, enabled, send_initiate_checkout, send_value_type) VALUES (?,?,?,?,1,1,'commission')`, args: [pixelId, dash, offerId, 'Pixel Exclusivo X'] },
+    { sql: `INSERT INTO pixel_targets (id, pixel_id, platform_pixel_id, name, capi_token) VALUES (?,?,?,?,?)`, args: [newId(), pixelId, '777666555444333', 'Pixel Exclusivo X', 'fake-token'] },
+    { sql: `INSERT INTO orders (id, dashboard_id, platform, external_id, status, customer_email, currency, gross_cents, net_cents, campaign_id, created_at) VALUES (?,?, 'cakto', 'PX-CAMP-1', 'paid', 'comprador@example.com', 'BRL', 1990, 1548, ?, ?)`, args: [orderId, dash, campId, recentIso] },
+    { sql: `INSERT INTO order_items (id, order_id, dashboard_id, product_name, quantity, price_cents, is_bump) VALUES (?,?,?, 'Pacote Completo Oferta X', 1, 1990, 0)`, args: [newId(), orderId, dash] },
+  ], 'write')
+
+  const prevFetch = global.fetch
+  const sent = []
+  global.fetch = async (_url, init) => {
+    sent.push(JSON.parse(String(init.body)))
+    return { ok: true, status: 200, json: async () => ({ events_received: 1 }) }
+  }
+  try {
+    const res = await recoverOrderCapi(dash, orderId, ['InitiateCheckout', 'Purchase'])
+    assert.equal(res.ok, true)
+    assert.equal(res.sent, 2)
+    assert.equal(sent.length, 2)
   } finally {
     global.fetch = prevFetch
   }

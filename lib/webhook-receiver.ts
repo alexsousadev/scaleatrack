@@ -6,6 +6,7 @@ import { ingestOrder } from '@/lib/orders'
 import { integrationPlatform } from '@/lib/integration-platform'
 import { enqueueCapi, flushCapiQueue } from '@/lib/capi'
 import { offerOfSale, pixelAllowed, pixelsFor } from '@/lib/offer-config'
+import { offerResolver } from '@/lib/offers'
 import { notifyOrder } from '@/lib/notifications'
 import { tickRules } from '@/lib/rules'
 import { sameText } from '@/lib/auth-token'
@@ -133,7 +134,13 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
 
   const wantPending = order.status === 'waiting_payment'
   const main = order.items.find((i) => !i.isBump) ?? order.items[0]
-  const pixels = await pixelsFor(h.dashboard_id, await offerOfSale(h.dashboard_id, result.parentProduct ?? main?.productName, result.visit?.offer_id))
+  let offerId = await offerOfSale(h.dashboard_id, result.parentProduct ?? main?.productName, result.visit?.offer_id)
+  if (!offerId && result.campaignId) {
+    const resolver = await offerResolver(h.dashboard_id)
+    const offerName = resolver.ofCampaign(String(result.campaignId))
+    if (offerName) offerId = resolver.idOf(offerName)
+  }
+  const pixels = await pixelsFor(h.dashboard_id, offerId)
   // A Meta recusa eventos com mais de 7 dias (a Hotmart reenvia vendas antigas).
   const eventTime = Math.floor(new Date(order.approvedAt || order.createdAt).getTime() / 1000)
   const tooOld = Date.now() / 1000 - eventTime > 7 * 86400

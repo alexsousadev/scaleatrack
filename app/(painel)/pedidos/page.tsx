@@ -1,13 +1,13 @@
 'use client'
 
 import { toCsv } from '@/lib/csv'
-import { parseCheckoutUrl, parsePastedSaleText } from '@/lib/manual-order-parse'
 import { useEffect, useMemo, useState } from 'react'
-import { cachedJson } from '../../components/cached-json'
+import { cachedJson, clearCachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
 import LinkSale, { undoSaleLink, type Sale } from '../../components/link-sale'
 import LinkOffer from '../../components/link-offer'
-import { Empty, Field, Loading, Modal, money, num, usePanel, useQuery } from '../../components/ui'
+import ManualOrderModal from '../../components/manual-order-modal'
+import { Empty, Loading, money, num, usePanel, useQuery } from '../../components/ui'
 import { RecoveryBadge, RecoveryPanel } from './recovery'
 
 const STATUS_LABEL: Record<string, { label: string; color: string }> = {
@@ -183,7 +183,15 @@ export default function PedidosPage() {
       )}
       {sale && <LinkSale sale={sale} onClose={() => setSale(null)} />}
       {linking && <LinkOffer product={linking} onClose={() => setLinking('')} />}
-      {creating && <ManualOrderModal onClose={() => setCreating(false)} />}
+      {creating && (
+        <ManualOrderModal
+          onClose={() => setCreating(false)}
+          onSaved={(saved) => {
+            if (status && status !== saved.status) setStatus('')
+            setExpanded(saved.orderId)
+          }}
+        />
+      )}
 
       {loading ? (
         <Loading rows={6} />
@@ -380,6 +388,7 @@ function CapiStatusBlock({ row }: { row: any }) {
     } else {
       setNote({ text: `${event === 'InitiateCheckout' ? 'IC' : 'Compra'} enviado para a Meta!` })
     }
+    clearCachedJson()
     window.dispatchEvent(new Event('scaletrack:meta-sync'))
   }
 
@@ -429,7 +438,10 @@ function OrderInspector({ id }: { id: string }) {
     const j = await res?.json().catch(() => null)
     setBusy(false)
     setNote(res?.ok ? 'Reprocessado. Atualize a lista para ver a atribuição.' : j?.error || 'Não foi possível reprocessar.')
-    if (res?.ok) window.dispatchEvent(new Event('scaletrack:meta-sync'))
+    if (res?.ok) {
+      clearCachedJson()
+      window.dispatchEvent(new Event('scaletrack:meta-sync'))
+    }
   }
   return (
     <div className="space-y-2 pt-2">
@@ -445,216 +457,5 @@ function OrderInspector({ id }: { id: string }) {
         </div>
       )}
     </div>
-  )
-}
-
-function defaultNowLocal() {
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-function ManualOrderModal({ onClose }: { onClose: () => void }) {
-  const { dashboardId } = usePanel()
-  const [rawText, setRawText] = useState('')
-  const [platform, setPlatform] = useState('cakto')
-  const [externalId, setExternalId] = useState('')
-  const [status, setStatus] = useState<'paid' | 'waiting_payment'>('paid')
-  const [productName, setProductName] = useState('')
-  const [gross, setGross] = useState('')
-  const [net, setNet] = useState('')
-  const [fee, setFee] = useState('')
-  const [paymentMethod, setPaymentMethod] = useState('pix')
-  const [installments, setInstallments] = useState('1')
-  const [createdAtLocal, setCreatedAtLocal] = useState(defaultNowLocal)
-  const [customerName, setCustomerName] = useState('')
-  const [customerEmail, setCustomerEmail] = useState('')
-  const [customerPhone, setCustomerPhone] = useState('')
-  const [customerDoc, setCustomerDoc] = useState('')
-  const [checkoutUrl, setCheckoutUrl] = useState('')
-  const [sendToMeta, setSendToMeta] = useState(true)
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState<{ bad?: boolean; text: string } | null>(null)
-
-  const parsedUrl = useMemo(() => parseCheckoutUrl(checkoutUrl), [checkoutUrl])
-  const hasTracking = Boolean(parsedUrl.utms.utm_campaign || parsedUrl.clickIds.fbclid || parsedUrl.visitorId)
-
-  function applyParsed(text: string) {
-    const p = parsePastedSaleText(text)
-    if (p.platform) setPlatform(p.platform)
-    if (p.externalId) setExternalId(p.externalId)
-    if (p.status) setStatus(p.status)
-    if (p.productName) setProductName(p.productName)
-    if (p.gross) setGross(p.gross)
-    if (p.net) setNet(p.net)
-    if (p.fee) setFee(p.fee)
-    if (p.paymentMethod) setPaymentMethod(p.paymentMethod)
-    if (p.installments) setInstallments(p.installments)
-    if (p.createdAtLocal) setCreatedAtLocal(p.createdAtLocal)
-    if (p.customerName) setCustomerName(p.customerName)
-    if (p.customerEmail) setCustomerEmail(p.customerEmail)
-    if (p.customerPhone) setCustomerPhone(p.customerPhone)
-    if (p.customerDoc) setCustomerDoc(p.customerDoc)
-    if (p.checkoutUrl) setCheckoutUrl(p.checkoutUrl)
-  }
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    setBusy(true)
-    setMsg(null)
-    const res = await fetch('/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        dashboardId,
-        platform,
-        externalId,
-        status,
-        productName,
-        gross,
-        net,
-        fee,
-        paymentMethod,
-        installments,
-        createdAtLocal,
-        customerName,
-        customerEmail,
-        customerPhone,
-        customerDoc,
-        checkoutUrl,
-        sendToMeta,
-      }),
-    }).catch(() => null)
-    const j = await res?.json().catch(() => null)
-    setBusy(false)
-    if (!res?.ok || j?.error) {
-      setMsg({ bad: true, text: j?.error || 'Não foi possível cadastrar a venda.' })
-      return
-    }
-    const capi = j.capi
-    let detail = 'Venda cadastrada no painel.'
-    if (sendToMeta && capi) {
-      if (capi.error) detail += ` Meta: ${capi.error}`
-      else if (capi.failed > 0) detail += ` Meta falhou: ${(capi.errors || []).join(' · ')}`
-      else detail += ` Meta: ${capi.sent || 0} evento(s) enviado(s)${capi.alreadySent ? `, ${capi.alreadySent} já enviado(s)` : ''}.`
-    }
-    setMsg({ bad: Boolean(capi?.error || capi?.failed > 0), text: `${detail} Ajuste o filtro de período (ex.: 3 dias) para vê-la na lista.` })
-    window.dispatchEvent(new Event('scaletrack:meta-sync'))
-  }
-
-  return (
-    <Modal wide title="Cadastrar venda manual" description="Cole o resumo da venda da Cakto para preencher tudo em 1 clique, gravar no faturamento e enviar IC + Compra para a Meta." onClose={onClose}>
-      <form onSubmit={submit} className="space-y-4">
-        <div className="space-y-2 rounded-lg border border-line bg-ink/40 p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-medium">Colar texto da venda (Cakto)</span>
-            <button type="button" onClick={() => applyParsed(rawText)} disabled={!rawText.trim()} className="btn py-1 text-xs">
-              Preencher campos
-            </button>
-          </div>
-          <textarea
-            value={rawText}
-            onChange={(e) => setRawText(e.target.value)}
-            onPaste={(e) => {
-              const pasted = e.clipboardData.getData('text')
-              if (pasted && !externalId) window.setTimeout(() => applyParsed(pasted), 0)
-            }}
-            rows={4}
-            placeholder="Cole aqui o texto copiado da tela de detalhes da venda na Cakto..."
-            className="field h-auto min-h-20 w-full py-2 text-xs"
-          />
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Plataforma">
-            <select value={platform} onChange={(e) => setPlatform(e.target.value)} className="field w-full">
-              <option value="cakto">Cakto</option>
-              <option value="hotmart">Hotmart</option>
-              <option value="kiwify">Kiwify</option>
-              <option value="wiapy">Wiapy</option>
-              <option value="lowify">Lowify</option>
-              <option value="kirvano">Kirvano</option>
-              <option value="generic">Outra</option>
-            </select>
-          </Field>
-          <Field label="ID da venda">
-            <input value={externalId} onChange={(e) => setExternalId(e.target.value)} placeholder="Ex: 5r37WZg" className="field w-full" required />
-          </Field>
-          <Field label="Status">
-            <select value={status} onChange={(e) => setStatus(e.target.value as 'paid' | 'waiting_payment')} className="field w-full">
-              <option value="paid">Pago</option>
-              <option value="waiting_payment">Pendente</option>
-            </select>
-          </Field>
-        </div>
-
-        <Field label="Produto">
-          <input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="Nome do produto" className="field w-full" required />
-        </Field>
-
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Valor pago / bruto (R$)">
-            <input inputMode="decimal" value={gross} onChange={(e) => setGross(e.target.value)} placeholder="19,90" className="field w-full" />
-          </Field>
-          <Field label="Valor líquido (R$)">
-            <input inputMode="decimal" value={net} onChange={(e) => setNet(e.target.value)} placeholder="15,48" className="field w-full" />
-          </Field>
-          <Field label="Taxa (R$)">
-            <input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} placeholder="3,43" className="field w-full" />
-          </Field>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Método">
-            <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="field w-full">
-              <option value="pix">PIX</option>
-              <option value="credit_card">Cartão de crédito</option>
-              <option value="boleto">Boleto</option>
-            </select>
-          </Field>
-          <Field label="Parcelas">
-            <input inputMode="numeric" value={installments} onChange={(e) => setInstallments(e.target.value.replace(/\D/g, ''))} className="field w-full" />
-          </Field>
-          <Field label="Data e hora da venda">
-            <input type="datetime-local" value={createdAtLocal} onChange={(e) => setCreatedAtLocal(e.target.value)} className="field w-full" required />
-          </Field>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Nome">
-            <input value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="field w-full" />
-          </Field>
-          <Field label="E-mail">
-            <input type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} className="field w-full" />
-          </Field>
-          <Field label="Telefone">
-            <input value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="field w-full" />
-          </Field>
-          <Field label="CPF / CNPJ">
-            <input value={customerDoc} onChange={(e) => setCustomerDoc(e.target.value)} className="field w-full" />
-          </Field>
-        </div>
-
-        <Field label="URL do Checkout (opcional, traz UTMs, fbclid e rt_vid)">
-          <input type="url" value={checkoutUrl} onChange={(e) => setCheckoutUrl(e.target.value)} placeholder="https://pay.cakto.com.br/..." className="field w-full" />
-          {hasTracking && (
-            <span className="block text-xs text-good">
-              Rastreamento detectado: {[parsedUrl.utms.utm_campaign && 'UTM campanha', parsedUrl.clickIds.fbclid && 'fbclid', parsedUrl.visitorId && 'rt_vid'].filter(Boolean).join(' · ')}
-            </span>
-          )}
-        </Field>
-
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={sendToMeta} onChange={(e) => setSendToMeta(e.target.checked)} />
-          Enviar IC + Compra para a Meta (se dentro de 7 dias)
-        </label>
-
-        {msg && <p role="status" className={`text-xs ${msg.bad ? 'text-bad' : 'text-good'}`}>{msg.text}</p>}
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="btn">Fechar</button>
-          <button type="submit" disabled={busy} className="btn btn-primary">{busy ? 'Salvando...' : 'Cadastrar venda'}</button>
-        </div>
-      </form>
-    </Modal>
   )
 }

@@ -1,5 +1,5 @@
 import { normalizeVisitorId } from './attribution'
-import type { Utms } from './utm'
+import { parseAdRef, type TrafficSource, type Utms } from './utm'
 
 export type ParsedCheckoutUrl = {
   platform?: string
@@ -24,6 +24,53 @@ export type ParsedSaleDraft = {
   customerPhone?: string
   customerDoc?: string
   checkoutUrl?: string
+  utms?: Utms
+  clickIds?: { fbclid?: string | null; gclid?: string | null; ttclid?: string | null }
+  visitorId?: string | null
+  campaignHint?: string
+  adHint?: string
+}
+
+const UTM_KEYS = ['src', 'sck', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const
+
+export function cleanUtmValue(raw: string | null | undefined): string | null {
+  const v = String(raw ?? '').trim()
+  if (!v) return null
+  if (/^(?:n[aã]o\s+informado|-|—|none|null)$/i.test(v)) return null
+  return v
+}
+
+export function extractAdTargetsFromDraft(input: { checkoutUrl?: string | null; utms?: Utms | null }): {
+  utms: Utms
+  clickIds: { fbclid?: string | null; gclid?: string | null; ttclid?: string | null }
+  visitorId: string | null
+  trafficSource: TrafficSource
+  campaignId: string | null
+  adsetId: string | null
+  adId: string | null
+  campaignName: string | null
+  adsetName: string | null
+  adName: string | null
+} {
+  const fromUrl = parseCheckoutUrl(String(input.checkoutUrl || ''))
+  const merged: Record<string, string | null> = {}
+  for (const key of UTM_KEYS) {
+    const val = cleanUtmValue(fromUrl.utms[key]) ?? cleanUtmValue(input.utms?.[key])
+    if (val) merged[key] = val
+  }
+  const ref = parseAdRef(merged as Utms, fromUrl.clickIds)
+  return {
+    utms: merged as Utms,
+    clickIds: fromUrl.clickIds,
+    visitorId: fromUrl.visitorId,
+    trafficSource: ref.trafficSource,
+    campaignId: ref.campaignId,
+    adsetId: ref.adsetId,
+    adId: ref.adId,
+    campaignName: ref.campaignName,
+    adsetName: ref.adsetName,
+    adName: ref.adName,
+  }
 }
 
 function detectPlatformFromHost(host: string): string | undefined {
@@ -158,6 +205,29 @@ export function parsePastedSaleText(rawText: string): ParsedSaleDraft {
   const checkoutUrl = checkoutMatch ? checkoutMatch[1].trim() : undefined
   const parsedUrl = checkoutUrl ? parseCheckoutUrl(checkoutUrl) : undefined
 
+  const utms: Record<string, string | null> = {}
+  for (const key of UTM_KEYS) {
+    const val = cleanUtmValue(parsedUrl?.utms[key]) ?? cleanUtmValue(extractLabeledValue(normalized, key))
+    if (val) utms[key] = val
+  }
+
+  // Origem exibida pela Cakto: "Anúncios da Meta\n\nCAMPANHA | ANÚNCIO"
+  const metaOriginMatch = /An[uú]ncios da Meta\s*\n+\s*([^\n]+)/i.exec(normalized)
+  let campaignHint: string | undefined
+  let adHint: string | undefined
+  if (metaOriginMatch) {
+    const parts = metaOriginMatch[1].split('|').map((s) => cleanUtmValue(s)).filter(Boolean) as string[]
+    if (parts[0]) campaignHint = parts[0]
+    if (parts[1]) adHint = parts[1]
+  }
+  if (!utms.utm_campaign && campaignHint) {
+    utms.utm_campaign = campaignHint
+    utms.utm_source ||= 'FB'
+  }
+  if (!utms.utm_content && adHint) {
+    utms.utm_content = adHint
+  }
+
   const statusRaw = (extractLabeledValue(normalized, 'Status') || '').toLowerCase()
   const status: 'paid' | 'waiting_payment' | undefined =
     statusRaw.includes('pago') || statusRaw.includes('paid') || statusRaw.includes('aprovad')
@@ -188,5 +258,10 @@ export function parsePastedSaleText(rawText: string): ParsedSaleDraft {
     customerPhone: (extractLabeledValue(normalized, 'Celular') || extractLabeledValue(normalized, 'Telefone') || '').replace(/[^\d+]/g, '') || undefined,
     customerDoc: docRaw ? docRaw.replace(/\D/g, '') : undefined,
     checkoutUrl,
+    utms: Object.keys(utms).length ? (utms as Utms) : undefined,
+    clickIds: parsedUrl?.clickIds,
+    visitorId: parsedUrl?.visitorId ?? null,
+    campaignHint,
+    adHint,
   }
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Thumb, { type Media } from './ad-thumb'
+import { clearCachedJson } from './cached-json'
 import Icon from './icons'
 import { Modal, money, usePanel } from './ui'
 
@@ -18,6 +19,7 @@ async function api(url: string, body?: object) {
 /** Volta a venda para o que era antes do vinculo manual. */
 export async function undoSaleLink(dashboardId: string, orderId: string) {
   await api('/api/orders/link', { dashboardId, orderId, undo: true })
+  clearCachedJson()
   window.dispatchEvent(new Event('scaletrack:meta-sync'))
 }
 
@@ -55,6 +57,7 @@ export default function LinkSale({ sale, onClose }: { sale: Sale; onClose: () =>
     setError('')
     try {
       await api('/api/orders/link', { dashboardId, orderId: sale.id, campaignId: campaign!.id, ...picked })
+      clearCachedJson()
       window.dispatchEvent(new Event('scaletrack:meta-sync'))
       onClose()
     } catch (e: any) { setError(e.message); setBusy(false) }

@@ -164,7 +164,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result)
   } catch (e: any) {
     const msg = String(e?.message || '')
-    if (/Informe |valor maior/.test(msg)) return NextResponse.json({ error: msg }, { status: 400 })
+    if (/Informe |valor maior|não pertence à campanha/.test(msg)) return NextResponse.json({ error: msg }, { status: 400 })
     return errorResponse(e)
   }
 }

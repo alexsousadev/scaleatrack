@@ -1,6 +1,16 @@
 const cache = new Map<string, unknown>()
 const pending = new Map<string, Promise<any>>()
 
+export function clearCachedJson(prefix?: string) {
+  if (!prefix) {
+    cache.clear()
+    return
+  }
+  for (const key of cache.keys()) {
+    if (key.startsWith(prefix)) cache.delete(key)
+  }
+}
+
 /**
  * Entrega na hora a ultima resposta desta URL, se houver, e depois a nova.
  * Voltar a uma tela nao mostra carregamento de novo; o dado se atualiza em seguida.

@@ -1,6 +1,7 @@
 import { db, initDb, newId } from './db'
 import { capiInsert, flushCapiQueue, hashEmail, hashPhone, type CapiEvent } from './capi'
 import { offerOfSale, pixelAllowed, pixelsFor } from './offer-config'
+import { offerResolver } from './offers'
 
 const SEVEN_DAYS_SEC = 7 * 86400
 
@@ -155,7 +156,12 @@ export async function recoverOrderCapi(
   const items = itemsRes.rows as any[]
   const main = items.find((i) => !Number(i.is_bump)) ?? items[0]
   const parentProduct = parentRes.rows[0] ? String((parentRes.rows[0] as any).product_name) : null
-  const offerId = await offerOfSale(dashboardId, parentProduct ?? main?.product_name, visit?.offer_id)
+  let offerId = await offerOfSale(dashboardId, parentProduct ?? main?.product_name, visit?.offer_id)
+  if (!offerId && o.campaign_id) {
+    const resolver = await offerResolver(dashboardId)
+    const offerName = resolver.ofCampaign(String(o.campaign_id))
+    if (offerName) offerId = resolver.idOf(offerName)
+  }
   const candidates = await pixelsFor(dashboardId, offerId)
   if (!candidates.length) return { ok: false, error: 'Nenhum pixel ativo encontrado para esta oferta.' }
 

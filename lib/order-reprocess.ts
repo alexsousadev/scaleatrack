@@ -1,6 +1,7 @@
 import { normalize } from './adapters'
 import { db, initDb } from './db'
 import { integrationPlatform } from './integration-platform'
+import { createManualOrder } from './manual-order'
 import { ingestOrder } from './orders'
 
 /** Refaz a leitura e a atribuicao do pedido a partir do webhook original guardado em orders.raw. */
@@ -10,6 +11,10 @@ export async function reprocessOrder(dashboardId: string, id: string): Promise<{
   if (!o) return { error: 'Pedido não encontrado.' }
   let payload: any
   try { payload = JSON.parse(String(o.raw ?? '')) } catch { return { error: 'O webhook original não está guardado inteiro, não dá para reprocessar.' } }
+  if (payload?.manual === true) {
+    const r = await createManualOrder(dashboardId, { ...payload, sendToMeta: false })
+    return { ok: true, trafficSource: r.trafficSource }
+  }
   const order = normalize(integrationPlatform(o.platform, o.integration_name), payload)
   if (!order) return { error: 'O adaptador não reconheceu este webhook.' }
   const [kind, hookId] = String(o.integration_id || '').split(':')
