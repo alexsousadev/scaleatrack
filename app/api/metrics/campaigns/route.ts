@@ -23,12 +23,13 @@ export async function GET(req: NextRequest) {
     const orders = (where: string, columns: string, tail: string) =>
       db.execute({ sql: `SELECT ${columns} FROM orders o WHERE o.dashboard_id = ? AND o.created_at BETWEEN ? AND ?${orderSql} AND ${where} ${tail}`, args: orderArgs })
 
-    const [offers, s, hourly, countries, open, noAd, ads] = await Promise.all([
+    const [offers, s, hourly, countries, open, refusedRows, noAd, ads] = await Promise.all([
       getOffers(dashboardId, range),
       getSummary(dashboardId, range, scope),
       db.execute({ sql: `SELECT hour, SUM(spend_cents) AS spend FROM ad_hourly WHERE dashboard_id = ? AND date BETWEEN ? AND ?${campaignSql} GROUP BY hour`, args: campaignArgs }),
       orders(`o.status = 'paid'`, `UPPER(COALESCE(o.customer_country, '')) AS country, SUM(o.parent_id IS NULL) AS sales, SUM(o.net_cents) AS revenue`, `GROUP BY 1 ORDER BY sales DESC, revenue DESC`),
       orders(`o.status = 'waiting_payment'`, `o.id, o.net_cents AS value, o.created_at, o.payment_method AS method, o.customer_name AS customer, ${product}`, `ORDER BY o.created_at DESC LIMIT 20`),
+      orders(`o.status = 'refused' AND o.parent_id IS NULL`, `o.id, o.net_cents AS value, o.original_currency, o.original_net_cents, o.created_at, o.payment_method AS method, o.customer_name AS customer, COALESCE(NULLIF(o.integration_name, ''), o.platform) AS source, ${product}, (SELECT name FROM ad_objects a WHERE a.dashboard_id = o.dashboard_id AND a.level = 'campaign' AND a.object_id = o.campaign_id LIMIT 1) AS campaign_name, (SELECT name FROM ad_objects a WHERE a.dashboard_id = o.dashboard_id AND a.level = 'ad' AND a.object_id = o.ad_id LIMIT 1) AS ad_name`, `ORDER BY o.created_at DESC LIMIT 30`),
       orders(`o.status IN ('paid', 'waiting_payment') AND o.ad_id IS NULL AND o.manual_link IS NULL`, `o.id, o.status = 'waiting_payment' AS pending, o.net_cents AS value, o.created_at, COALESCE(o.integration_name, o.platform) AS source, ${product}`, `ORDER BY o.created_at DESC LIMIT 50`),
       getAdObjects(dashboardId, 'ad', range, scope),
     ])
@@ -41,14 +42,14 @@ export async function GET(req: NextRequest) {
       offers: [...offers.positive, ...offers.negative],
       summary: {
         revenue: s.revenue, spend: s.spend, profit: s.profit, roas: s.roas, margin: s.margin, costs: s.cost + s.tax + s.otherExpenses,
-        pending: s.pendingRevenue, refunded: s.refundedRevenue, averageTicket: s.averageTicket, cpa: s.cpa,
+        pending: s.pendingRevenue, pendingCount: s.ordersCount.pending, refusedCount: s.ordersCount.refused, refusedRevenue: s.refusedRevenue, refunded: s.refundedRevenue, averageTicket: s.averageTicket, cpa: s.cpa,
         initiated: s.ordersCount.total, approved: s.ordersCount.approved, funnel: s.metaFunnel,
         products: s.byProduct, methods: s.approvalByMethod, sources: s.bySource, placements: s.byPlacement,
       },
       hours: Array.from({ length: 24 }, (_, hour) => ({ hour, revenue: salesByHour.get(hour) ?? 0, spend: spendByHour.get(hour) ?? 0 })),
       hourlySpend: [...spendByHour.values()].reduce((a, b) => a + b, 0),
-      countries: countries.rows, open: open.rows, noAd: noAd.rows,
-      losing: { total: losing.reduce((sum, a) => sum + a.profit, 0), ads: losing.slice(0, 20).map((a) => ({ id: a.id, name: a.name, accountName: a.accountName || null, spend: a.spend, sales: a.approvedOrders, profit: a.profit })), count: losing.length },
+      countries: countries.rows, open: open.rows, refused: refusedRows.rows, noAd: noAd.rows,
+      losing: { total: losing.reduce((sum, a) => sum + a.profit, 0), ads: losing.slice(0, 20).map((a) => ({ id: a.id, name: a.name, accountName: a.accountName || null, spend: a.spend, sales: a.approvedOrders, pending: a.pendingOrders, refused: a.refusedOrders, profit: a.profit })), count: losing.length },
     })
   } catch (e) {
     return errorResponse(e)

@@ -75,6 +75,7 @@ export default function DashboardPage() {
       ['CPA', data.cpa == null ? '—' : money(data.cpa, currency)],
       ['Vendas Aprovadas', String(data.ordersCount?.approved || 0)],
       ['Vendas Pendentes', String(data.ordersCount?.pending || 0)],
+      ['Vendas Recusadas', String(data.ordersCount?.refused || 0)],
       ['Período', `${from} até ${to}`],
     ]
     const csvContent =
@@ -133,11 +134,13 @@ export default function DashboardPage() {
 
       <GoalPanel data={data} currency={currency} reload={fetchSummary} />
 
-      <CardGroup className="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
+      <CardGroup className="grid-cols-2 sm:grid-cols-4">
         <Stat title="Vendas" value={num(o.approved)} sub={<Delta value={data.delta?.sales} label={vs} />} />
         <Stat title="Pendentes" value={money(data.pendingRevenue, currency)} sub={`${num(o.pending)} vendas`} />
+        <Stat title="Recusadas" value={num(o.refused)} tone={Number(o.refused || 0) > 0 ? 'text-warn' : undefined} sub={Number(o.refused || 0) > 0 ? `${money(data.refusedRevenue, currency)} · interesse` : 'Nenhuma no período'} />
         <Stat title="Reembolsos" value={money(data.refundedRevenue, currency)} sub={`${num(o.refunded)} vendas`} />
         <Stat title="Chargeback" value={pct(chargeback)} sub={`${num(o.chargedback)} vendas`} />
+        <Stat title="Aprovação" value={Number(o.total || 0) > 0 ? pct(Number(o.approved || 0) / Number(o.total || 0)) : '—'} sub={`${num(o.approved)} de ${num(o.total)} pedidos`} />
         <Stat title="CPA" value={data.cpa == null ? '—' : money(data.cpa, currency)} sub="Custo por venda" />
         <Stat title="Ticket médio" value={money(arpu, currency)} sub="Receita por venda" />
       </CardGroup>
@@ -280,7 +283,7 @@ function Offers({ title, tone, rows, currency, empty }: { title: string; tone: '
                   {r.paused ? <span className="tag bg-warn/15 text-warn">Em pausa</span> : r.active && <span className="tag bg-brand/15 text-brand">Ativa</span>}
                 </div>
                 <div className="mt-0.5 truncate text-xs text-muted">
-                  {r.spend > 0 ? `ROAS ${ratio(r.roas)}x · ` : ''}{num(r.sales)} {r.sales === 1 ? 'venda' : 'vendas'} · {r.spend > 0 ? `gasto ${money(r.spend, currency)}` : 'sem gasto registrado'}
+                  {r.spend > 0 ? `ROAS ${ratio(r.roas)}x · ` : ''}{num(r.sales)} {r.sales === 1 ? 'venda' : 'vendas'} · {r.spend > 0 ? `gasto ${money(r.spend, currency)}` : 'sem gasto registrado'}{Number(r.refused || 0) > 0 && <span className="text-warn"> · {num(r.refused)} {Number(r.refused) === 1 ? 'recusada' : 'recusadas'}</span>}
                 </div>
                 {!r.id && <button type="button" onClick={() => setLinking(r.name)} className="btn mt-2 h-8 px-3 text-xs"><Icon name="plus" className="h-3.5 w-3.5" /> {r.name === NO_OFFER ? 'Vincular campanhas' : 'Vincular a uma oferta'}</button>}
               </div>
@@ -297,11 +300,11 @@ function Offers({ title, tone, rows, currency, empty }: { title: string; tone: '
   )
 }
 
-function Stat({ title, value, sub }: { title: string; value: string; sub?: React.ReactNode }) {
+function Stat({ title, value, sub, tone }: { title: string; value: string; sub?: React.ReactNode; tone?: string }) {
   return (
     <div className="min-w-0 bg-panel px-4 py-3 md:px-5">
       <div className="truncate text-sm text-muted">{title}</div>
-      <div className="mt-1 truncate font-semibold tabular-nums" title={value}>{value}</div>
+      <div className={`mt-1 truncate font-semibold tabular-nums ${tone || ''}`} title={value}>{value}</div>
       {sub && <div className="mt-0.5 truncate text-xs text-muted">{sub}</div>}
     </div>
   )

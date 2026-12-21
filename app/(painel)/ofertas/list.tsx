@@ -12,7 +12,7 @@ import { hostingerWebsite } from '@/lib/hostinger'
 import JoinOffers, { joinable } from './join'
 import { STEPS, OfferForm, doneCount, sendOffer, type OfferRow, type OffersData } from './shared'
 
-type Result = { revenue: number; spend: number; profit: number; sales: number; roas: number | null }
+type Result = { revenue: number; spend: number; profit: number; sales: number; pending?: number; refused?: number; roas: number | null }
 type Results = { currency: string; results: Record<string, Result>; query: string }
 
 const SORTS = {
@@ -54,7 +54,7 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
   const inStatus = (id: string) => data.offers.filter((o) => !id || statusOf(o) === id)
 
   const scope = inStatus(status)
-  const moved = scope.map(resultOf).filter((r): r is Result => !!r)
+  const moved = scope.map(resultOf).filter((r): r is Result => !!r && (r.spend > 0 || r.sales > 0))
   const positive = moved.filter((r) => r.profit >= 0).length
   const still = scope.length - moved.length
 
@@ -157,7 +157,7 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
                     <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">{r ? money(r.spend, currency) : '—'}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">{r?.roas != null ? `${decimal(r.roas, 2)}x` : '—'}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">{pct(margin(r), 0)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{r ? num(r.sales) : '—'}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">{r ? <>{num(r.sales)}{Number(r.refused || 0) > 0 && <span className="ml-1.5 text-xs text-warn" title="Tentativas recusadas no checkout">{num(r.refused)} rec.</span>}</> : '—'}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right">
                       {editPage ? (
                         <a href={editPage.url} target="_blank" rel="noopener noreferrer" title={`Abrir ${editPage.site} na Hostinger`} className="btn h-8 px-2.5 text-xs">
@@ -245,7 +245,7 @@ function OfferCard({ offer: o, result: r, ready, currency, status, onStatus, sim
         <div className={`mt-3 transition-opacity ${ready ? '' : 'opacity-40'}`}>
           <p className="text-sm text-muted">Lucro</p>
           <p className={`text-3xl font-semibold tabular-nums ${tone(r?.profit)}`}>{r ? money(r.profit, currency) : '—'}</p>
-          <p className="mt-0.5 text-xs text-muted">{joined > 0 && `${num(joined + 1)} juntas · `}{r ? `${num(r.sales)} ${r.sales === 1 ? 'venda' : 'vendas'} no período` : ready ? 'Sem venda nem gasto no período' : 'Carregando...'}</p>
+          <p className="mt-0.5 text-xs text-muted">{joined > 0 && `${num(joined + 1)} juntas · `}{r ? <>{num(r.sales)} {r.sales === 1 ? 'venda' : 'vendas'} no período{Number(r.refused || 0) > 0 && <span className="text-warn"> · {num(r.refused)} {Number(r.refused) === 1 ? 'recusada' : 'recusadas'}</span>}</> : ready ? 'Sem venda nem gasto no período' : 'Carregando...'}</p>
         </div>
       </div>
       <dl className={`grid grid-cols-2 gap-px border-y border-line bg-line transition-opacity ${ready ? '' : 'opacity-40'}`}>

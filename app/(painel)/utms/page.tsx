@@ -51,6 +51,7 @@ export default function UtmsPage() {
             { key: 'roas', label: 'ROAS', align: 'right', render: (r) => ratio(r.roas) },
             { key: 'approvedOrders', label: 'Aprovadas', align: 'right', render: (r) => num(r.approvedOrders) },
             { key: 'pendingOrders', label: 'Pendentes', align: 'right', render: (r) => num(r.pendingOrders) },
+            { key: 'refusedOrders', label: 'Recusadas', align: 'right', render: (r) => <span className={Number(r.refusedOrders || 0) > 0 ? 'font-medium text-warn' : ''}>{num(r.refusedOrders)}</span> },
             { key: 'cpa', label: 'CPA', align: 'right', render: (r) => (r.cpa == null ? '—' : money(r.cpa, currency)) },
             { key: 'averageTicket', label: 'Ticket', align: 'right', render: (r) => money(r.averageTicket, currency) },
           ]}

@@ -4,7 +4,7 @@ export const ACTIONS = {
   pause: 'Pausar', pause_today: 'Pausar só hoje (religa à 00:00)', activate: 'Ativar', budget_up: 'Aumentar orçamento', budget_down: 'Diminuir orçamento',
   bid_up: 'Aumentar lance (bid cap)', bid_down: 'Diminuir lance (bid cap)',
 } as const
-export const METRICS = { sales: 'Vendas', spend: 'Gasto', cpa: 'CPA', roas: 'ROAS', ic: 'Checkouts iniciados', cost_per_ic: 'Custo por checkout', cpc: 'CPC', ctr: 'CTR (%)' } as const
+export const METRICS = { sales: 'Vendas', refused: 'Vendas recusadas', spend: 'Gasto', cpa: 'CPA', roas: 'ROAS', ic: 'Checkouts iniciados', cost_per_ic: 'Custo por checkout', cpc: 'CPC', ctr: 'CTR (%)' } as const
 export const OPS = { lt: '<', lte: '≤', gt: '>', gte: '≥', eq: '=' } as const
 export const PERIODS = { today: 'Hoje', yesterday: 'Ontem', last3: 'Últimos 3 dias', last7: 'Últimos 7 dias' } as const
 export const FREQUENCIES: Record<number, string> = { 30: 'A cada 30 minutos', 60: 'A cada hora', 120: 'A cada 2 horas', 180: 'A cada 3 horas', 360: 'A cada 6 horas', 720: 'A cada 12 horas' }
@@ -23,7 +23,7 @@ export type RuleConfig = {
   when: 'interval' | 'daily'; everyMin: number; hour: number; maxPerDay: number; guard: boolean
 }
 /** ic pode ser 0 (valor valido); custo por checkout e CPC sem base e CTR sem impressao ficam nulos e nunca casam. ctr em %. */
-export type Values = { sales: number; spend: number; cpa: number | null; roas: number | null; ic?: number | null; cost_per_ic?: number | null; cpc?: number | null; ctr?: number | null }
+export type Values = { sales: number; refused?: number | null; spend: number; cpa: number | null; roas: number | null; ic?: number | null; cost_per_ic?: number | null; cpc?: number | null; ctr?: number | null }
 
 export const changesAmount = (a: Action) => a.startsWith('budget') || a.startsWith('bid')
 /** Niveis em que a Meta guarda cada coisa: anuncio nao tem orcamento, e o lance fica no conjunto. */
@@ -105,7 +105,7 @@ export function periodDays(period: RuleConfig['period'], tz: number, now = Date.
 const cash = (cents: number, currency: string) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency })
 const plain = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 export const conditionText = (c: Condition, currency: string) =>
-  `${METRICS[c.metric].replace(/^(Vendas|Gasto|Checkouts iniciados|Custo por checkout)$/, (m) => m.toLowerCase())} ${OPS[c.op]} ${isMoney(c.metric) ? cash(c.value, currency) : plain(c.value)}${c.period ? ` (${PERIODS[c.period].toLowerCase()})` : ''}`
+  `${METRICS[c.metric].replace(/^(Vendas recusadas|Vendas|Gasto|Checkouts iniciados|Custo por checkout)$/, (m) => m.toLowerCase())} ${OPS[c.op]} ${isMoney(c.metric) ? cash(c.value, currency) : plain(c.value)}${c.period ? ` (${PERIODS[c.period].toLowerCase()})` : ''}`
 /** Periodos que a regra precisa ler: o dela e os das condicoes. */
 export const periodsOf = (c: Pick<RuleConfig, 'period' | 'conditions'>) => [...new Set([c.period, ...c.conditions.map((x) => x.period ?? c.period)])]
 

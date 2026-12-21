@@ -145,6 +145,7 @@ export default function PedidosPage() {
           ['paid', 'Pagas'],
           ['', 'Todas'],
           ['waiting_payment', 'Pendentes'],
+          ['refused', 'Recusados'],
           ['refunded', 'Reembolsos'],
           ['chargedback', 'Chargebacks'],
         ].map(([id, label]) => (

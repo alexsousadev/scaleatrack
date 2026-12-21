@@ -27,6 +27,7 @@ const STATUS_OPTIONS = [
   { id: 'red', label: 'No vermelho' },
   { id: 'sales', label: 'Com venda' },
   { id: 'pending', label: 'Com pendente' },
+  { id: 'refused', label: 'Com recusa' },
   { id: 'spend', label: 'Com gasto no período' },
 ]
 
@@ -35,6 +36,7 @@ type ColumnKey =
   | 'spend'
   | 'sales'
   | 'pendingSales'
+  | 'refusedSales'
   | 'revenue'
   | 'profit'
   | 'roas'
@@ -71,6 +73,7 @@ const ALL_COLUMNS: ColumnDef[] = [
   { key: 'spend', label: 'Gasto', defaultVisible: true },
   { key: 'sales', label: 'Vendas', defaultVisible: true },
   { key: 'pendingSales', label: 'Vendas Pendentes', defaultVisible: true },
+  { key: 'refusedSales', label: 'Recusadas', defaultVisible: true },
   { key: 'revenue', label: 'Faturamento', defaultVisible: true },
   { key: 'profit', label: 'Lucro', defaultVisible: true },
   { key: 'roas', label: 'ROAS', defaultVisible: true },
@@ -97,7 +100,8 @@ const ALL_COLUMNS: ColumnDef[] = [
   { key: 'verdict', label: 'Veredito', defaultVisible: true },
 ]
 
-const STORAGE_KEY = 'scaletrack_ad_columns_v2'
+const STORAGE_KEY = 'scaletrack_ad_columns_v3'
+const PREV_STORAGE_KEY = 'scaletrack_ad_columns_v2'
 
 function getInitialColumns(): ColumnKey[] {
   if (typeof window === 'undefined') {
@@ -108,6 +112,22 @@ function getInitialColumns(): ColumnKey[] {
     if (raw) {
       const parsed = JSON.parse(raw)
       if (Array.isArray(parsed) && parsed.length > 0) return parsed
+    }
+    const prev = localStorage.getItem(PREV_STORAGE_KEY)
+    if (prev) {
+      const parsed = JSON.parse(prev)
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        if (!parsed.includes('refusedSales')) {
+          const next = [...parsed]
+          const afterPending = next.indexOf('pendingSales')
+          const afterSales = next.indexOf('sales')
+          if (afterPending >= 0) next.splice(afterPending + 1, 0, 'refusedSales')
+          else if (afterSales >= 0) next.splice(afterSales + 1, 0, 'refusedSales')
+          else next.push('refusedSales')
+          return next
+        }
+        return parsed
+      }
     }
   } catch {}
   return ALL_COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key)
@@ -128,7 +148,11 @@ function verdict(r: any) {
     return { label: r.decision, cls }
   }
   if (r.approvedOrders > 0 && r.profit > 0) return { label: 'Escalar', cls: 'text-good' }
-  if (r.spend > 0 && r.approvedOrders === 0) return { label: 'Matar', cls: 'text-bad' }
+  if (r.spend > 0 && r.approvedOrders === 0) {
+    if (Number(r.refusedOrders || 0) > 0) return { label: 'Teve recusa', cls: 'text-warn' }
+    if (Number(r.pendingOrders || 0) > 0) return { label: 'Teve pendente', cls: 'text-warn' }
+    return { label: 'Matar', cls: 'text-bad' }
+  }
   if (r.profit < 0) return { label: 'No vermelho', cls: 'text-bad' }
   return { label: 'Segurar', cls: 'text-muted' }
 }
@@ -225,6 +249,7 @@ export default function MetaTable({ offer }: { offer: string }) {
       if (status === 'red') return r.profit < 0 || (r.spend > 0 && r.approvedOrders === 0)
       if (status === 'sales') return r.approvedOrders > 0
       if (status === 'pending') return r.pendingOrders > 0
+      if (status === 'refused') return Number(r.refusedOrders || 0) > 0
       if (status === 'spend') return r.spend > 0
       if (status) return String(r.status || '').toUpperCase().includes(status)
       return true
@@ -294,6 +319,7 @@ export default function MetaTable({ offer }: { offer: string }) {
           acc.profit += Number(r.profit || 0)
           acc.sales += Number(r.approvedOrders || 0)
           acc.pending += Number(r.pendingOrders || 0)
+          acc.refused += Number(r.refusedOrders || 0)
           acc.impressions += Number(r.impressions || 0)
           acc.reach += Number(r.reach || 0)
           acc.assisted += Number(r.assisted || 0)
@@ -302,7 +328,7 @@ export default function MetaTable({ offer }: { offer: string }) {
           acc.ic += Number(r.ic || 0)
           return acc
         },
-        { spend: 0, revenue: 0, profit: 0, sales: 0, pending: 0, impressions: 0, reach: 0, assisted: 0, clicks: 0, visits: 0, ic: 0 }
+        { spend: 0, revenue: 0, profit: 0, sales: 0, pending: 0, refused: 0, impressions: 0, reach: 0, assisted: 0, clicks: 0, visits: 0, ic: 0 }
       ),
     [filtered]
   )
@@ -441,6 +467,9 @@ export default function MetaTable({ offer }: { offer: string }) {
             break
           case 'pendingSales':
             line.push(r.pendingOrders || 0)
+            break
+          case 'refusedSales':
+            line.push(r.refusedOrders || 0)
             break
           case 'revenue':
             line.push((Number(r.revenue || 0) / 100).toFixed(2))
@@ -613,6 +642,7 @@ export default function MetaTable({ offer }: { offer: string }) {
                 {isCol('spend') && <Th field="spend" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Gasto</Th>}
                 {isCol('sales') && <Th field="approvedOrders" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Vendas</Th>}
                 {isCol('pendingSales') && <Th field="pendingOrders" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Vendas Pend.</Th>}
+                {isCol('refusedSales') && <Th field="refusedOrders" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Recusadas</Th>}
                 {isCol('revenue') && <Th field="revenue" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Faturamento</Th>}
                 {isCol('profit') && <Th field="profit" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>Lucro</Th>}
                 {isCol('roas') && <Th field="roas" sortField={sortField} sortOrder={sortOrder} onSort={handleSort}>ROAS</Th>}
@@ -667,6 +697,11 @@ export default function MetaTable({ offer }: { offer: string }) {
                                 {r.accountName}
                               </span>
                             )}
+                            {Number(r.refusedOrders || 0) > 0 && (
+                              <span className="inline-flex items-center rounded bg-warn/15 px-1.5 py-0.5 text-[11px] font-medium text-warn" title={`Tentativas recusadas no checkout (${money(r.refusedRevenue, currency)}) — indica interesse no anúncio`}>
+                                {num(r.refusedOrders)} {Number(r.refusedOrders) === 1 ? 'recusada' : 'recusadas'}
+                              </span>
+                            )}
                           </div>
                         </div>
                         {level !== 'account' && (
@@ -687,6 +722,14 @@ export default function MetaTable({ offer }: { offer: string }) {
                     {isCol('spend') && <Td>{money(r.spend, currency)}</Td>}
                     {isCol('sales') && <Td>{num(r.approvedOrders)}</Td>}
                     {isCol('pendingSales') && <Td cls={r.pendingOrders > 0 ? 'text-warn' : ''}>{num(r.pendingOrders)}</Td>}
+                    {isCol('refusedSales') && (
+                      <td
+                        className={`whitespace-nowrap border-b border-line/60 px-4 py-2.5 text-right group-hover:bg-panel-2 ${Number(r.refusedOrders || 0) > 0 ? 'font-medium text-warn' : ''}`}
+                        title={Number(r.refusedOrders || 0) > 0 ? `Tentativas recusadas (${money(r.refusedRevenue, currency)}) — não entra no lucro` : undefined}
+                      >
+                        {num(r.refusedOrders)}
+                      </td>
+                    )}
                     {isCol('revenue') && <Td>{money(r.revenue, currency)}</Td>}
                     {isCol('profit') && <Td cls={r.profit >= 0 ? 'text-good' : 'text-bad'}>{money(r.profit, currency)}</Td>}
                     {isCol('roas') && <Td cls={metricClass('roas', r.roas)}>{ratio(r.roas)}</Td>}
@@ -722,6 +765,7 @@ export default function MetaTable({ offer }: { offer: string }) {
                 {isCol('spend') && <Td>{money(totals.spend, currency)}</Td>}
                 {isCol('sales') && <Td>{num(totals.sales)}</Td>}
                 {isCol('pendingSales') && <Td>{num(totals.pending)}</Td>}
+                {isCol('refusedSales') && <Td cls={totals.refused > 0 ? 'text-warn' : ''}>{num(totals.refused)}</Td>}
                 {isCol('revenue') && <Td>{money(totals.revenue, currency)}</Td>}
                 {isCol('profit') && <Td cls={totals.profit >= 0 ? 'text-good' : 'text-bad'}>{money(totals.profit, currency)}</Td>}
                 {isCol('roas') && <Td cls={metricClass('roas', totals.spend > 0 ? totals.revenue / totals.spend : null)}>{totals.spend > 0 ? ratio(totals.revenue / totals.spend) : '-'}</Td>}

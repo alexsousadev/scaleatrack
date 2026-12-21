@@ -54,7 +54,7 @@ async function findOffer(ctx: Ctx, ref: unknown): Promise<Offer> {
 }
 
 const offerRow = (r: any) => ({
-  receita: money(r.revenue ?? 0), gasto: money(r.spend ?? 0), lucro: money(r.profit ?? 0), vendas: r.sales ?? 0, roas: ratio(r.roas), campanhas: r.campaigns ?? 0,
+  receita: money(r.revenue ?? 0), gasto: money(r.spend ?? 0), lucro: money(r.profit ?? 0), vendas: r.sales ?? 0, pendentes: r.pending ?? 0, recusadas: r.refused ?? 0, roas: ratio(r.roas), campanhas: r.campaigns ?? 0,
 })
 
 /* ---------------- ferramentas ---------------- */
@@ -141,7 +141,7 @@ const TOOLS: Tool[] = [
       return {
         periodo: { de: from, ate: to }, moeda: ctx.currency, oferta: offer?.name ?? 'todas',
         receita: money(s.revenue), gasto: money(s.spend), lucro: money(s.profit), roas: ratio(s.roas), margem: ratio(s.margin),
-        custos: money(s.cost + s.tax + s.otherExpenses), pendente: money(s.pendingRevenue), reembolsado: money(s.refundedRevenue),
+        custos: money(s.cost + s.tax + s.otherExpenses), pendente: money(s.pendingRevenue), recusado: money(s.refusedRevenue), reembolsado: money(s.refundedRevenue),
         ticket_medio: money(s.averageTicket), cpa: money(s.cpa), pedidos: s.ordersCount,
         funil_meta: s.metaFunnel,
         produtos: (s.byProduct as any[]).map((p) => ({ ...p, revenue: money(p.revenue) })),
@@ -151,7 +151,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'campanhas',
-    description: 'Desempenho por campanha, conjunto ou anúncio da Meta no período (gasto, vendas, receita, lucro, ROAS, CPA, CTR, CPM), opcionalmente só de uma oferta. Ordenado por lucro.',
+    description: 'Desempenho por campanha, conjunto ou anúncio da Meta no período (gasto, vendas, pendentes, recusadas, receita, lucro, ROAS, CPA, CTR, CPM), opcionalmente só de uma oferta. Ordenado por lucro.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -170,7 +170,7 @@ const TOOLS: Tool[] = [
       return {
         periodo: { de: from, ate: to }, moeda: ctx.currency, nivel: level, oferta: offer?.name ?? 'todas', total_linhas: rows.length,
         linhas: rows.slice(0, limit).map((r: any) => ({
-          id: r.id, nome: r.name, status: r.status, gasto: money(r.spend), vendas: r.approvedOrders, receita: money(r.revenue), lucro: money(r.profit),
+          id: r.id, nome: r.name, conta: r.accountName ?? null, status: r.status, gasto: money(r.spend), vendas: r.approvedOrders, pendentes: r.pendingOrders ?? 0, recusadas: r.refusedOrders ?? 0, valor_recusado: money(r.refusedRevenue ?? 0), checkouts: r.ic ?? 0, receita: money(r.revenue), lucro: money(r.profit),
           roas: ratio(r.roas), cpa: money(r.cpa), ctr: r.ctr ?? null, cpm: money(r.cpm), impressoes: r.impressions ?? null, cliques: r.clicks ?? null,
         })),
       }
@@ -178,7 +178,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'criativos',
-    description: 'Desempenho por anúncio (criativo) no período: gasto, vendas, receita, lucro, ROAS, CTR, hook (3s de vídeo / impressões), retenção (thruplays / 3s) e checkouts, opcionalmente só de uma oferta. Ordenado por lucro.',
+    description: 'Desempenho por anúncio (criativo) no período: gasto, vendas, pendentes, recusadas, receita, lucro, ROAS, CTR, hook (3s de vídeo / impressões), retenção (thruplays / 3s) e checkouts, opcionalmente só de uma oferta. Ordenado por lucro.',
     inputSchema: { type: 'object', properties: { limite: { type: 'number', description: 'Máximo de anúncios (padrão 30, máx. 100).' }, ...OFFER_PROP, ...PERIOD_PROPS } },
     async run(ctx, a) {
       const { range, from, to } = period(ctx, a)
@@ -189,7 +189,7 @@ const TOOLS: Tool[] = [
       return {
         periodo: { de: from, ate: to }, moeda: ctx.currency, oferta: offer?.name ?? 'todas', total_linhas: rows.length,
         anuncios: rows.slice(0, limit).map(({ x, profit }) => ({
-          id: x.id, nome: x.name, status: x.status, campanha: x.campaign, conjunto: x.adset, gasto: money(x.spend), vendas: x.sales, receita: money(x.revenue), lucro: money(profit),
+          id: x.id, nome: x.name, status: x.status, campanha: x.campaign, conjunto: x.adset, gasto: money(x.spend), vendas: x.sales, pendentes: x.pending ?? 0, recusadas: x.refused ?? 0, receita: money(x.revenue), lucro: money(profit),
           roas: x.spend > 0 ? ratio(x.revenue / x.spend) : null, ctr: x.impressions ? ratio((x.clicks / x.impressions) * 100) : null,
           hook_pct: x.impressions && x.video3s ? ratio((x.video3s / x.impressions) * 100) : null, retencao_pct: x.video3s && x.thruplays ? ratio((x.thruplays / x.video3s) * 100) : null,
           impressoes: x.impressions, cliques: x.clicks, checkouts: x.ic, tipo: x.media?.kind ?? null,
@@ -199,7 +199,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'testes',
-    description: 'Criativos em teste (método 1-3-1) das campanhas que subiram nos últimos dias, com métricas desde a subida e veredito: maturando, pausar, observar, promissor ou escalar, com o motivo e os critérios em uso.',
+    description: 'Criativos em teste (método 1-3-1) das campanhas que subiram nos últimos dias, com métricas desde a subida (incluindo pendentes e recusadas como sinal de interesse) e veredito: maturando, pausar, observar, promissor ou escalar, com o motivo e os critérios em uso.',
     inputSchema: { type: 'object', properties: { dias: { type: 'number', description: 'Campanhas que subiram nos últimos N dias (padrão 7, de 2 a 30).' } } },
     async run(ctx, a) {
       const days = Math.min(Math.max(Number(a.dias) || 7, 2), 30)
@@ -209,7 +209,7 @@ const TOOLS: Tool[] = [
         campanhas: t.campaigns.slice(0, 20).map((c) => ({
           id: c.id, nome: c.name, status: c.status, oferta: c.offer, subiu_em: c.start, dias_no_ar: c.days, ticket: money(c.ticket),
           criativos: c.creatives.slice(0, 15).map((x) => ({
-            nome: x.name, ativo: x.active, veredito: x.verdict, motivo: x.reason, gasto: money(x.spend), vendas: x.sales, roas: ratio(x.roas), conjuntos_com_venda: `${x.adsetsWithSale} de ${x.adsets}`,
+            nome: x.name, ativo: x.active, veredito: x.verdict, motivo: x.reason, gasto: money(x.spend), vendas: x.sales, pendentes: x.pending ?? 0, recusadas: x.refused ?? 0, roas: ratio(x.roas), conjuntos_com_venda: `${x.adsetsWithSale} de ${x.adsets}`,
             cpv: money(x.cpv), checkouts: x.checkouts, custo_checkout: money(x.costPerCheckout), ctr_pct: x.ctr == null ? null : ratio(x.ctr * 100),
           })),
         })),
@@ -259,7 +259,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        status: { type: 'string', enum: ['paid', 'waiting_payment', 'refunded', 'all'], description: 'Padrão: all.' },
+        status: { type: 'string', enum: ['paid', 'waiting_payment', 'refused', 'refunded', 'chargedback', 'all'], description: 'Padrão: all.' },
         limite: { type: 'number', description: 'Máximo de pedidos (padrão 50, máx. 200).' },
         ...OFFER_PROP, ...PERIOD_PROPS,
       },
@@ -270,12 +270,14 @@ const TOOLS: Tool[] = [
       const scope = offer ? await offerScope(ctx.dashboardId, range, offer.name) : {}
       const args: any[] = [ctx.dashboardId, range.fromUtc, range.toUtc]
       let where = `o.dashboard_id = ? AND o.created_at BETWEEN ? AND ?`
-      if (['paid', 'waiting_payment', 'refunded'].includes(a.status)) { where += ` AND o.status = ?`; args.push(a.status) }
+      if (['paid', 'waiting_payment', 'refused', 'refunded', 'chargedback'].includes(a.status)) { where += ` AND o.status = ?`; args.push(a.status) }
       if (scope.orderIds) { where += ` AND o.id IN (SELECT value FROM json_each(?))`; args.push(JSON.stringify(scope.orderIds)) }
       args.push(Math.min(Math.max(Number(a.limite) || 50, 1), 200))
       const r = await db.execute({
         sql: `SELECT o.created_at, o.status, o.net_cents, o.payment_method, o.platform, UPPER(COALESCE(o.customer_country, '')) AS country,
                      o.parent_id IS NOT NULL AS bump, o.ad_id IS NOT NULL AS from_ad,
+                     (SELECT name FROM ad_objects c WHERE c.dashboard_id = o.dashboard_id AND c.object_id = o.campaign_id LIMIT 1) AS campaign_name,
+                     (SELECT name FROM ad_objects c WHERE c.dashboard_id = o.dashboard_id AND c.object_id = o.ad_id LIMIT 1) AS ad_name,
                      (SELECT product_name FROM order_items i WHERE i.order_id = o.id ORDER BY i.is_bump, i.price_cents DESC LIMIT 1) AS product
               FROM orders o WHERE ${where} ORDER BY o.created_at DESC LIMIT ?`,
         args,
@@ -284,7 +286,7 @@ const TOOLS: Tool[] = [
         periodo: { de: from, ate: to }, moeda: ctx.currency, oferta: offer?.name ?? 'todas',
         pedidos: (r.rows as any[]).map((o) => ({
           data: o.created_at, status: o.status, valor: money(o.net_cents), produto: o.product, meio: o.payment_method, plataforma: o.platform,
-          pais: o.country || null, order_bump: !!o.bump, veio_de_anuncio: !!o.from_ad,
+          pais: o.country || null, order_bump: !!o.bump, veio_de_anuncio: !!o.from_ad, campanha: o.campaign_name || null, anuncio: o.ad_name || null,
         })),
       }
     },
@@ -310,7 +312,7 @@ export async function handleRpc(ctx: Ctx, msg: RpcMessage) {
         protocolVersion: typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : PROTOCOL,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'scaletrack', title: 'ScaleTrack', version: '1.0.0' },
-        instructions: 'Dados de vendas e tráfego pago do ScaleTrack. As ferramentas sugerir_* só criam sugestões pendentes em Sugestões da IA. As ferramentas de subida (opcoes_subida, midias_conta, subir_midia, criar_rascunho, duplicar_rascunho, publicar_campanha) exigem permissão ativada em Conectar IA e publicam pausadas por padrão; estrutura "single" cria 1-1-X (1 campanha, 1 conjunto, vários anúncios) em CBO ou ABO. Datas no fuso do painel; padrão: últimos 3 dias. Dinheiro em unidades da moeda informada. Comece por listar_ofertas ou opcoes_subida.',
+        instructions: 'Dados de vendas e tráfego pago do ScaleTrack. Pedidos recusados (recusadas / status "refused") e pendentes não entram na receita nem no lucro, mas sinalizam interesse real naquele anúncio/criativo/campanha. As ferramentas sugerir_* só criam sugestões pendentes em Sugestões da IA. As ferramentas de subida (opcoes_subida, midias_conta, subir_midia, criar_rascunho, duplicar_rascunho, publicar_campanha) exigem permissão ativada em Conectar IA e publicam pausadas por padrão; estrutura "single" cria 1-1-X (1 campanha, 1 conjunto, vários anúncios) em CBO ou ABO. Datas no fuso do painel; padrão: últimos 3 dias. Dinheiro em unidades da moeda informada. Comece por listar_ofertas ou opcoes_subida.',
       })
     case 'ping':
       return ok(msg.id, {})

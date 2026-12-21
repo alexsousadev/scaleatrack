@@ -106,7 +106,7 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
     db.execute({
       sql: `SELECT id, status, campaign_id, created_at, net_cents, cost_cents + tax_cents AS cost, parent_id, ${MAIN_PRODUCT},
                    (SELECT product_name FROM order_items i WHERE i.order_id = orders.id ORDER BY i.is_bump LIMIT 1) AS own_product
-            FROM orders WHERE dashboard_id = ? AND created_at BETWEEN ? AND ? AND status IN ('paid', 'waiting_payment')${accountSql}
+            FROM orders WHERE dashboard_id = ? AND created_at BETWEEN ? AND ? AND status IN ('paid', 'waiting_payment', 'refused')${accountSql}
             ORDER BY created_at DESC`,
       args: [dashboardId, range.fromUtc, range.toUtc, ...accounts],
     }),
@@ -122,9 +122,9 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
   ])
 
   const accountNames = new Map((accountsList.rows as any[]).map((a) => [String(a.account_id), String(a.name || a.account_id)]))
-  const offers = new Map<string, { id: string | null; name: string; revenue: number; spend: number; cost: number; sales: number; campaigns: number; active: boolean; paused: boolean; accountSet: Set<string> }>()
+  const offers = new Map<string, { id: string | null; name: string; revenue: number; spend: number; cost: number; sales: number; pending: number; refused: number; refusedRevenue: number; campaigns: number; active: boolean; paused: boolean; accountSet: Set<string> }>()
   const entry = (name: string) => {
-    const row = offers.get(name) ?? { id: resolver.idOf(name), name, revenue: 0, spend: 0, cost: 0, sales: 0, campaigns: 0, active: false, paused: resolver.isPaused(name), accountSet: new Set<string>() }
+    const row = offers.get(name) ?? { id: resolver.idOf(name), name, revenue: 0, spend: 0, cost: 0, sales: 0, pending: 0, refused: 0, refusedRevenue: 0, campaigns: 0, active: false, paused: resolver.isPaused(name), accountSet: new Set<string>() }
     offers.set(name, row)
     return row
   }
@@ -145,8 +145,15 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
     const accName = accountNames.get(accId)
     if (row && accName) row.accountSet.add(accName)
   }
-  const sales = (orders.rows as any[]).map((r) => {
+  const sales: { pending: boolean; id: any; product: any; bump: boolean; offer: string; createdAt: any; revenue: number }[] = []
+  for (const r of orders.rows as any[]) {
     const offer = resolver.ofOrder(r.product, r.campaign_id)
+    if (r.status === 'refused') {
+      const row = entry(offer)
+      row.refusedRevenue += n(r.net_cents)
+      if (!r.parent_id) row.refused++
+      continue
+    }
     const pending = r.status !== 'paid'
     // Pendente so aparece na lista: nao e dinheiro recebido.
     if (!pending) {
@@ -155,8 +162,13 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
       row.cost += n(r.cost)
       if (!r.parent_id) row.sales++
     }
-    return { pending, id: r.id, product: r.own_product, bump: !!r.parent_id, offer, createdAt: r.created_at, revenue: n(r.net_cents) }
-  })
+    sales.push({ pending, id: r.id, product: r.own_product, bump: !!r.parent_id, offer, createdAt: r.created_at, revenue: n(r.net_cents) })
+  }
+  for (const s of sales) {
+    if (!s.pending || s.bump) continue
+    const existing = offers.get(s.offer)
+    if (existing) existing.pending++
+  }
 
   const rows = [...offers.values()].map(({ accountSet, ...r }) => ({
     ...r,

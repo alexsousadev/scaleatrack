@@ -7,7 +7,7 @@ import { Modal, money, num, ratio, usePanel } from '../../components/ui'
 import type { LiveAccount } from '@/lib/offers'
 import type { Account } from './balances'
 
-type Row = { id: string; spend: number; approvedOrders: number; pendingOrders: number; revenue: number; profit: number }
+type Row = { id: string; spend: number; approvedOrders: number; pendingOrders: number; refusedOrders?: number; revenue: number; profit: number }
 const day = (d: string) => d.split('-').reverse().slice(0, 2).join('/')
 
 /** O que esta no ar em uma conta, oferta por oferta, com o resultado no periodo do painel. */
@@ -21,8 +21,8 @@ export default function AccountDetail({ account: a, live, currency, onClose }: {
 
   const sum = (ids: string[]) => ids.reduce((t, id) => {
     const r = rows?.get(id)
-    return r ? { spend: t.spend + r.spend, sales: t.sales + r.approvedOrders, pending: t.pending + r.pendingOrders, revenue: t.revenue + r.revenue, profit: t.profit + r.profit } : t
-  }, { spend: 0, sales: 0, pending: 0, revenue: 0, profit: 0 })
+    return r ? { spend: t.spend + r.spend, sales: t.sales + r.approvedOrders, pending: t.pending + r.pendingOrders, refused: t.refused + Number(r.refusedOrders || 0), revenue: t.revenue + r.revenue, profit: t.profit + r.profit } : t
+  }, { spend: 0, sales: 0, pending: 0, refused: 0, revenue: 0, profit: 0 })
   const tone = (v: number) => (v > 0 ? 'text-good' : v < 0 ? 'text-bad' : '')
   const total = sum(live.groups.flatMap((g) => g.campaigns.map((c) => c.id)))
   const period = from === to ? day(from) : `${day(from)} a ${day(to)}`
@@ -46,14 +46,14 @@ export default function AccountDetail({ account: a, live, currency, onClose }: {
                 <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${g.offer ? 'bg-good' : 'bg-muted'}`} aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <h3 className="break-words font-medium">{g.offer ?? 'Sem oferta vinculada'}</h3>
-                  <p className="text-xs text-muted">{num(g.campaigns.length)} {g.campaigns.length === 1 ? 'campanha' : 'campanhas'}{rows && <> · gasto {money(t.spend, currency)} · {num(t.sales)} {t.sales === 1 ? 'venda' : 'vendas'}{t.pending > 0 && <span className="text-warn"> · {num(t.pending)} {t.pending === 1 ? 'pendente' : 'pendentes'}</span>}</>}</p>
+                  <p className="text-xs text-muted">{num(g.campaigns.length)} {g.campaigns.length === 1 ? 'campanha' : 'campanhas'}{rows && <> · gasto {money(t.spend, currency)} · {num(t.sales)} {t.sales === 1 ? 'venda' : 'vendas'}{t.pending > 0 && <span className="text-warn"> · {num(t.pending)} {t.pending === 1 ? 'pendente' : 'pendentes'}</span>}{t.refused > 0 && <span className="text-warn"> · {num(t.refused)} {t.refused === 1 ? 'recusada' : 'recusadas'}</span>}</>}</p>
                 </div>
                 {rows && t.spend + t.revenue > 0 && <span className={`shrink-0 font-semibold tabular-nums ${tone(t.profit)}`}>{money(t.profit, currency)}</span>}
               </div>
               <ul className="ml-[3px] mt-2 border-l border-line pl-4 text-xs">
                 {g.campaigns.map((c) => {
                   const r = rows?.get(c.id)
-                  return <li key={c.id} className="flex items-baseline gap-3 py-1"><span className="min-w-0 flex-1 truncate" title={c.name}>{c.name}</span>{rows && <span className="shrink-0 tabular-nums text-muted">{r?.spend ? `${money(r.spend, currency)} · ${num(r.approvedOrders)} ${r.approvedOrders === 1 ? 'venda' : 'vendas'}` : 'sem gasto'}</span>}</li>
+                  return <li key={c.id} className="flex items-baseline gap-3 py-1"><span className="min-w-0 flex-1 truncate" title={c.name}>{c.name}</span>{rows && <span className="shrink-0 tabular-nums text-muted">{r?.spend ? `${money(r.spend, currency)} · ${num(r.approvedOrders)} ${r.approvedOrders === 1 ? 'venda' : 'vendas'}` : 'sem gasto'}{Number(r?.refusedOrders || 0) > 0 && <span className="text-warn"> · {num(r?.refusedOrders)} rec.</span>}</span>}</li>
                 })}
               </ul>
               <Link href={g.offer ? `/anuncios?oferta=${encodeURIComponent(g.offer)}&aba=meta` : '/anuncios?aba=vincular'} className="ml-[19px] mt-1.5 inline-block text-xs text-brand hover:underline">{g.offer ? 'Ver campanhas da oferta' : 'Vincular a uma oferta'}</Link>

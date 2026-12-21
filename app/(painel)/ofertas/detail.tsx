@@ -333,8 +333,9 @@ function Results({ offer, view }: { offer: OfferRow; view: string }) {
         <Card label="Investimento" value={money(r.spend, data.currency)} hint={`${num(r.campaigns)} ${r.campaigns === 1 ? 'campanha' : 'campanhas'} com gasto`} />
         <Card label="ROAS" value={r.roas == null ? '—' : `${ratio(r.roas)}x`} />
       </CardGroup>
-      <CardGroup className="grid-cols-3">
+      <CardGroup className="grid-cols-2 sm:grid-cols-4">
         <Card label="Visitantes" value={num(data.visitors)} /><Card label="Checkouts" value={num(data.checkouts)} /><Card label="Vendas" value={num(r.sales)} />
+        <Card label="Recusadas" value={num(r.refused)} hint={Number(r.refused || 0) > 0 ? `${money(r.refusedRevenue, data.currency)} · interesse` : 'Nenhuma no período'} tone={Number(r.refused || 0) > 0 ? 'warn' : 'neutral'} />
       </CardGroup>
       <section className="space-y-3">
         <div><h3 className="font-semibold">Teste de páginas de vendas</h3><p className="text-sm text-muted">Visitantes únicos por página (sem os parâmetros de rastreio na URL), ligados às compras pelo visitante.</p></div>

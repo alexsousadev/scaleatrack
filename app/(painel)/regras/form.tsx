@@ -43,7 +43,7 @@ export function Preview({ state, items, error, currency }: { state: string; item
         <ul className="mt-2 max-h-56 divide-y divide-line/60 overflow-y-auto rounded-lg border border-line px-3">
           {items.map((i) => (
             <li key={i.id} className="py-2">
-              <div className="flex items-baseline gap-3"><span className="min-w-0 flex-1 truncate" title={i.name}>{i.name}</span><span className="shrink-0 text-xs tabular-nums text-muted">{money(i.values.spend, currency)} · {num(i.values.sales)} {i.values.sales === 1 ? 'venda' : 'vendas'}</span></div>
+              <div className="flex items-baseline gap-3"><span className="min-w-0 flex-1 truncate" title={i.name}>{i.name}</span><span className="shrink-0 text-xs tabular-nums text-muted">{money(i.values.spend, currency)} · {num(i.values.sales)} {i.values.sales === 1 ? 'venda' : 'vendas'}{Number(i.values.refused || 0) > 0 && <span className="text-warn"> · {num(i.values.refused)} recus.</span>}</span></div>
               <div className={`text-xs ${i.outcome === 'act' ? 'text-good' : 'text-warn'}`}>{i.detail}</div>
             </li>
           ))}

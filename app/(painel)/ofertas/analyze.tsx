@@ -26,7 +26,7 @@ type Detail = { currency: string; result: any; visitors: number; checkouts: numb
 
 function line(label: string, d: Detail) {
   const r = d.result
-  return `| ${label} | ${d.visitors} | ${d.checkouts} | ${r.sales ?? 0} | ${pct(d.checkouts, d.visitors)} | ${pct(r.sales ?? 0, d.visitors)} | ${cash(r.spend)} | ${cash(r.revenue)} | ${cash(r.profit)} | ${r.roas == null ? '—' : fmt(r.roas)} |`
+  return `| ${label} | ${d.visitors} | ${d.checkouts} | ${r.sales ?? 0} | ${r.pending ?? 0} | ${r.refused ?? 0} | ${pct(d.checkouts, d.visitors)} | ${pct(r.sales ?? 0, d.visitors)} | ${cash(r.spend)} | ${cash(r.revenue)} | ${cash(r.profit)} | ${r.roas == null ? '—' : fmt(r.roas)} |`
 }
 
 const sec = (ms: unknown) => (ms == null ? '—' : `${(Number(ms) / 1000).toFixed(1)} s`)
@@ -57,10 +57,12 @@ function buildPrompt(offer: OfferRow, total: Detail, days: [string, Detail][], p
 - Período: ${from} a ${to} (últimos ${DAYS} dias; o último dia ainda em andamento). Valores em ${total.currency} (unidades da moeda, não centavos)
 
 ## Funil (dados do ScaleTrack)
-| Período | Visitantes | Checkouts | Vendas | Visita→Checkout | Visita→Venda | Gasto | Receita | Lucro | ROAS |
-|---|---|---|---|---|---|---|---|---|---|
+| Período | Visitantes | Checkouts | Vendas | Pendentes | Recusadas | Visita→Checkout | Visita→Venda | Gasto | Receita | Lucro | ROAS |
+|---|---|---|---|---|---|---|---|---|---|---|---|
 ${days.map(([d, v]) => line(d, v)).join('\n')}
 ${line('Total', total)}
+
+Nota: pedidos pendentes e recusados não entram em receita/lucro, mas indicam interesse real no checkout.
 
 Eventos enviados à Meta (CAPI): ${events}
 Erros de envio: ${errors}
@@ -144,9 +146,11 @@ Hoje: ${today}, parcial até ${new Date().toLocaleTimeString('pt-BR', { hour: '2
 Total hoje: gasto ${sum('spend', 1)}, receita ${sum('revenue', 1)}, lucro ${sum('profit', 1)}. Ontem: gasto ${sum('spend', 2)}, receita ${sum('revenue', 2)}, lucro ${sum('profit', 2)}.
 
 ## Ofertas (dados do ScaleTrack)
-| Oferta | Visitantes | Checkouts | Vendas | Visita→Checkout | Visita→Venda | Gasto | Receita | Lucro | ROAS |
-|---|---|---|---|---|---|---|---|---|---|
+| Oferta | Visitantes | Checkouts | Vendas | Pendentes | Recusadas | Visita→Checkout | Visita→Venda | Gasto | Receita | Lucro | ROAS |
+|---|---|---|---|---|---|---|---|---|---|---|---|
 ${table}
+
+Nota: pedidos pendentes e recusados não entram em receita/lucro, mas indicam interesse real no checkout.
 
 Páginas: ${rows.map(([o]) => `${o.name}: ${o.pageUrl || o.adLanding || 'sem página cadastrada'}`).join('; ')}
 

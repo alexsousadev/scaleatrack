@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import Breakdown from './breakdown'
 import Icon from '../../components/icons'
@@ -18,12 +19,16 @@ export default function Summary({ data }: { data: any }) {
   const { summary: s, currency } = data
   const share = (v: any, total: number) => (total ? Number(v) / total : 0)
   const paid = Number(s.approved)
+  const refusedList = data.refused || []
+  const refusedCount = Number(s.refusedCount || 0)
   const stats: [string, string, string?][] = [
     ['Faturamento líquido', money(s.revenue, currency)], ['Pendente', money(s.pending, currency)],
     ['Gasto com anúncios', money(s.spend, currency)], ['Ticket médio', money(s.averageTicket, currency)],
     ['Lucro', money(s.profit, currency), s.profit >= 0 ? 'text-good' : 'text-bad'], ['Reembolsado', money(s.refunded, currency)],
     ['ROAS', s.roas == null ? '—' : `${ratio(s.roas)}x`, s.roas == null ? '' : s.roas >= 1 ? 'text-good' : 'text-bad'], ['Margem', pct(s.margin), s.margin == null ? '' : s.margin >= 0 ? 'text-good' : 'text-bad'],
     ['CPA', s.cpa == null ? '—' : money(s.cpa, currency)], ['Custos e impostos', money(s.costs, currency)],
+    ['Recusadas', refusedCount > 0 ? `${num(refusedCount)} · ${money(s.refusedRevenue, currency)}` : '0', refusedCount > 0 ? 'text-warn' : ''],
+    ['Taxa de aprovação', s.initiated > 0 ? pct(paid / s.initiated) : '—'],
   ]
   return (
     <div className="space-y-5">
@@ -47,7 +52,7 @@ export default function Summary({ data }: { data: any }) {
 
       <div className="grid gap-5 lg:grid-cols-3">
         <Block title="Pagamentos e aprovação">
-          <Bars empty="Nenhum pedido no período." rows={s.methods.map((m: any) => ({ key: m.method, name: label(METHODS, m.method), detail: `${num(m.sales)} de ${num(m.total)}`, share: Number(m.rate) / 100 }))} />
+          <Bars empty="Nenhum pedido no período." rows={s.methods.map((m: any) => ({ key: m.method, name: label(METHODS, m.method), detail: `${num(m.sales)} de ${num(m.total)}${Number(m.refused || 0) > 0 ? ` · ${num(m.refused)} rec.` : ''}`, share: Number(m.rate) / 100 }))} />
           {s.initiated > 0 && <p className="mt-4 text-sm text-muted">Taxa geral: <b className="text-fg">{pct(paid / s.initiated)}</b>, {num(paid)} aprovadas de {num(s.initiated)} pedidos.</p>}
         </Block>
         <Block title="Vendas por fonte">
@@ -61,18 +66,46 @@ export default function Summary({ data }: { data: any }) {
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Countries rows={data.countries} currency={currency} />
-        <Block title="Pagamentos em aberto">
-          {data.open.length === 0 ? <p className="text-sm text-muted">Nenhum pagamento gerado sem confirmação no período.</p> : (
-            <ul className="-my-2 max-h-96 divide-y divide-line/60 overflow-y-auto">
-              {data.open.map((o: any) => (
-                <li key={o.id} className="flex items-center gap-4 py-2.5 text-sm">
-                  <span className="min-w-0 flex-1"><span className="block truncate">{o.customer || 'Cliente sem nome'}</span><span className="block truncate text-xs text-muted">{label(METHODS, o.method)} · {o.product || 'Produto sem nome'}</span></span>
-                  <span className="text-right"><span className="block font-semibold tabular-nums">{money(o.value, currency)}</span><span className="block text-xs text-muted">{new Date(o.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Block>
+        <div className="space-y-5">
+          <Block title="Tentativas recusadas" aside={refusedList.length > 0 ? `${num(refusedCount || refusedList.length)} · sinal de interesse` : undefined}>
+            {refusedList.length === 0 ? <p className="text-sm text-muted">Nenhuma tentativa recusada no período.</p> : (
+              <ul className="-my-2 max-h-96 divide-y divide-line/60 overflow-y-auto">
+                {refusedList.map((o: any) => {
+                  const adLabel = o.ad_name || o.campaign_name
+                  const adTitle = o.campaign_name && o.ad_name ? `${o.campaign_name} › ${o.ad_name}` : adLabel || undefined
+                  return (
+                    <li key={o.id}>
+                      <Link href={`/pedidos?pedido=${encodeURIComponent(o.id)}`} className="flex items-center gap-4 py-2.5 text-sm transition-colors hover:bg-panel-2/60">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{o.customer || 'Cliente sem nome'}</span>
+                          <span className="block truncate text-xs text-muted">{label(METHODS, o.method)} · {o.product || 'Produto sem nome'}{o.source ? ` · ${o.source}` : ''}</span>
+                          <span className={`block truncate text-xs ${adLabel ? 'text-warn' : 'text-muted'}`} title={adTitle}>{adLabel || 'Sem anúncio identificado'}</span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className="block font-semibold tabular-nums text-warn">{money(o.value, currency)}</span>
+                          {o.original_currency && <span className="block text-xs tabular-nums text-muted">{money(o.original_net_cents, o.original_currency)}</span>}
+                          <span className="block text-xs text-muted">{new Date(o.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                        </span>
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </Block>
+          <Block title="Pagamentos em aberto">
+            {data.open.length === 0 ? <p className="text-sm text-muted">Nenhum pagamento gerado sem confirmação no período.</p> : (
+              <ul className="-my-2 max-h-96 divide-y divide-line/60 overflow-y-auto">
+                {data.open.map((o: any) => (
+                  <li key={o.id} className="flex items-center gap-4 py-2.5 text-sm">
+                    <span className="min-w-0 flex-1"><span className="block truncate">{o.customer || 'Cliente sem nome'}</span><span className="block truncate text-xs text-muted">{label(METHODS, o.method)} · {o.product || 'Produto sem nome'}</span></span>
+                    <span className="text-right"><span className="block font-semibold tabular-nums">{money(o.value, currency)}</span><span className="block text-xs text-muted">{new Date(o.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Block>
+        </div>
       </div>
 
       <Breakdown currency={currency} />
@@ -108,7 +141,7 @@ function Losing({ losing, currency }: { losing: any; currency: string }) {
       </summary>
       <ul className="max-h-72 divide-y divide-line/60 overflow-y-auto border-t border-bad/30 px-4 md:px-5">
         {losing.ads.map((a: any) => (
-          <li key={a.id} className="flex items-center gap-4 py-2.5"><span className="min-w-0 flex-1"><span className="block truncate" title={a.name}>{a.name}</span><span className="block text-xs text-muted">{a.accountName ? `${a.accountName} · ` : ''}Gasto {money(a.spend, currency)} · {num(a.sales)} {a.sales === 1 ? 'venda' : 'vendas'}</span></span><span className="font-semibold tabular-nums text-bad">{money(a.profit, currency)}</span></li>
+          <li key={a.id} className="flex items-center gap-4 py-2.5"><span className="min-w-0 flex-1"><span className="block truncate" title={a.name}>{a.name}</span><span className="block text-xs text-muted">{a.accountName ? `${a.accountName} · ` : ''}Gasto {money(a.spend, currency)} · {num(a.sales)} {a.sales === 1 ? 'venda' : 'vendas'}{Number(a.refused || 0) > 0 && <span className="text-warn"> · {num(a.refused)} {Number(a.refused) === 1 ? 'recusada' : 'recusadas'}</span>}{Number(a.pending || 0) > 0 && <span className="text-warn"> · {num(a.pending)} {Number(a.pending) === 1 ? 'pendente' : 'pendentes'}</span>}</span></span><span className="font-semibold tabular-nums text-bad">{money(a.profit, currency)}</span></li>
         ))}
       </ul>
     </details>

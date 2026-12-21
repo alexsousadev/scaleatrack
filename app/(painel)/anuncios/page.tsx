@@ -13,7 +13,7 @@ import LinkCampaigns from './links'
 import Summary from './summary'
 import MetaTable from './table'
 
-type Offer = { id: string | null; name: string; revenue: number; spend: number; profit: number; sales: number; roas: number | null; accounts?: string[] }
+type Offer = { id: string | null; name: string; revenue: number; spend: number; profit: number; sales: number; pending?: number; refused?: number; roas: number | null; accounts?: string[] }
 const TABS = [['resumo', 'Resumo'], ['meta', 'Meta'], ['vincular', 'Vincular campanhas']] as const
 
 export default function CampaignsPage() {
@@ -89,7 +89,7 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
   }, [dashboardId])
   const q = search.trim().toLowerCase()
   const rows = offers
-    .filter((o) => (o.name.toLowerCase().includes(q) || (o.accounts ?? []).some((a) => a.toLowerCase().includes(q))) && (only === 'all' || (only === 'spend' ? o.spend > 0 : o.sales > 0)))
+    .filter((o) => (o.name.toLowerCase().includes(q) || (o.accounts ?? []).some((a) => a.toLowerCase().includes(q))) && (only === 'all' || (only === 'spend' ? o.spend > 0 : only === 'refused' ? Number(o.refused || 0) > 0 : o.sales > 0)))
     .sort((a, b) => b[sort] - a[sort])
   return (
     <section className="card">
@@ -109,7 +109,7 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
         <div className="border-t border-line p-4 md:px-5">
           <div className="flex flex-wrap gap-2">
             <input type="search" aria-label="Buscar oferta" placeholder="Buscar oferta" value={search} onChange={(e) => setSearch(e.target.value)} className="field w-full sm:w-64" />
-            <select aria-label="Filtrar ofertas" value={only} onChange={(e) => setOnly(e.target.value)} className="field w-full sm:w-auto"><option value="all">Com movimento</option><option value="spend">Com gasto</option><option value="sales">Com venda</option></select>
+            <select aria-label="Filtrar ofertas" value={only} onChange={(e) => setOnly(e.target.value)} className="field w-full sm:w-auto"><option value="all">Com movimento</option><option value="spend">Com gasto</option><option value="sales">Com venda</option><option value="refused">Com recusa</option></select>
             <select aria-label="Ordenar ofertas" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="field w-full sm:w-auto"><option value="spend">Ordenar por gasto</option><option value="profit">Ordenar por lucro</option><option value="revenue">Ordenar por faturamento</option><option value="sales">Ordenar por vendas</option></select>
           </div>
           {rows.length === 0 ? <p className="py-8 text-center text-sm text-muted">{offers.length ? 'Nenhuma oferta com esses filtros.' : 'Nenhuma venda ou gasto no período.'}</p> : (
@@ -120,9 +120,18 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
                   <li key={o.name}>
                     <button aria-pressed={on} onClick={() => onSelect(on ? '' : o.name)} className={`block w-full rounded-lg border p-3 text-left text-sm transition-colors ${on ? 'border-brand bg-brand/15' : 'border-line hover:bg-panel-2'}`}>
                       <span className="block truncate font-medium" title={o.name}>{o.name}</span>
-                      {o.accounts && o.accounts.length > 0 && (
-                        <span className="mt-1.5 inline-flex max-w-full items-center truncate rounded bg-ink/80 px-1.5 py-0.5 text-[11px] text-muted" title={`Conta(s): ${o.accounts.join(', ')}`}>
-                          {o.accounts.join(' · ')}
+                      {((o.accounts && o.accounts.length > 0) || Number(o.refused || 0) > 0) && (
+                        <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {o.accounts && o.accounts.length > 0 && (
+                            <span className="inline-flex max-w-full items-center truncate rounded bg-ink/80 px-1.5 py-0.5 text-[11px] text-muted" title={`Conta(s): ${o.accounts.join(', ')}`}>
+                              {o.accounts.join(' · ')}
+                            </span>
+                          )}
+                          {Number(o.refused || 0) > 0 && (
+                            <span className="inline-flex items-center rounded bg-warn/15 px-1.5 py-0.5 text-[11px] font-medium text-warn" title="Tentativas recusadas no checkout — indica interesse nesta oferta">
+                              {num(o.refused)} {Number(o.refused) === 1 ? 'recusada' : 'recusadas'}
+                            </span>
+                          )}
                         </span>
                       )}
                       <span className="mt-2 flex items-center justify-between gap-2">

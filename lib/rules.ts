@@ -96,8 +96,8 @@ export async function evaluateRule(dashboardId: string, offerId: string, c: Rule
   const only = asked.length ? new Set(offers.filter((o) => offerIds(o).some((id) => asked.includes(id))).map((o) => o.name)) : null
   if (only && !only.size) throw new Error('A oferta desta regra foi removida. Edite a regra e escolha outra.')
 
-  const toValues = (r: any) => ({ sales: r.approvedOrders, spend: r.spend, cpa: r.cpa, roas: r.roas, ic: r.ic, cost_per_ic: r.costPerIc, cpc: r.cpc, ctr: r.ctr == null ? null : r.ctr * 100 } as Values)
-  const empty: Values = { sales: 0, spend: 0, cpa: null, roas: null, ic: 0, cost_per_ic: null, cpc: null, ctr: null }
+  const toValues = (r: any) => ({ sales: r.approvedOrders, refused: r.refusedOrders, spend: r.spend, cpa: r.cpa, roas: r.roas, ic: r.ic, cost_per_ic: r.costPerIc, cpc: r.cpc, ctr: r.ctr == null ? null : r.ctr * 100 } as Values)
+  const empty: Values = { sales: 0, refused: 0, spend: 0, cpa: null, roas: null, ic: 0, cost_per_ic: null, cpc: null, ctr: null }
   const values = new Map(rows.map((r) => [r.id, toValues(r)]))
   const othersBy = otherRows.map(([p, list]) => [p, new Map(list.map((r) => [r.id, toValues(r)]))] as const)
   const used = new Map((counts.rows as any[]).map((r) => [String(r.object_id), Number(r.total)]))

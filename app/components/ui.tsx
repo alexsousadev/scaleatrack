@@ -113,8 +113,8 @@ export function useQuery() {
 
 /* ---------------- componentes ---------------- */
 
-export function Card({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'good' | 'bad' | 'neutral' }) {
-  const color = tone === 'good' ? 'text-good' : tone === 'bad' ? 'text-bad' : 'text-fg'
+export function Card({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'good' | 'bad' | 'warn' | 'neutral' }) {
+  const color = tone === 'good' ? 'text-good' : tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : 'text-fg'
   return (
     <div className="bg-panel p-4">
       <div className="text-sm text-muted">{label}</div>

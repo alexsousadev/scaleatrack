@@ -44,8 +44,8 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
       args: [dashboardId, since, ids],
     }),
     db.execute({
-      sql: `SELECT ad_id, adset_id, campaign_id, created_at, net_cents, parent_id FROM orders
-            WHERE dashboard_id = ? AND status = 'paid' AND created_at >= ? AND campaign_id IN (SELECT value FROM json_each(?))`,
+      sql: `SELECT ad_id, adset_id, campaign_id, created_at, net_cents, parent_id, status FROM orders
+            WHERE dashboard_id = ? AND status IN ('paid', 'waiting_payment', 'refused') AND created_at >= ? AND campaign_id IN (SELECT value FROM json_each(?))`,
       args: [dashboardId, buildRange(since, since, tz).fromUtc, ids],
     }),
     offerResolver(dashboardId),
@@ -72,9 +72,9 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
       const ticket = (offer && ticketOf.get(offer)) || fallbackTicket
 
       // Criativo = anuncios com o mesmo nome dentro da campanha (um em cada conjunto, no 1-3-1).
-      const groups = new Map<string, { name: string; ads: any[]; adsets: Set<string>; adsetsWithSale: Set<string>; spend: number; impressions: number; clicks: number; views: number; checkouts: number; sales: number; revenue: number; active: boolean }>()
+      const groups = new Map<string, { name: string; ads: any[]; adsets: Set<string>; adsetsWithSale: Set<string>; spend: number; impressions: number; clicks: number; views: number; checkouts: number; sales: number; refused: number; pending: number; revenue: number; active: boolean }>()
       for (const a of adRows.filter((x) => String(x.campaign_id) === String(c.id))) {
-        const g = groups.get(a.name) ?? { name: a.name, ads: [] as any[], adsets: new Set<string>(), adsetsWithSale: new Set<string>(), spend: 0, impressions: 0, clicks: 0, views: 0, checkouts: 0, sales: 0, revenue: 0, active: false }
+        const g = groups.get(a.name) ?? { name: a.name, ads: [] as any[], adsets: new Set<string>(), adsetsWithSale: new Set<string>(), spend: 0, impressions: 0, clicks: 0, views: 0, checkouts: 0, sales: 0, refused: 0, pending: 0, revenue: 0, active: false }
         g.ads.push(a); g.adsets.add(String(a.adset_id)); if (a.status === 'ACTIVE') g.active = true
         groups.set(a.name, g)
       }
@@ -89,8 +89,14 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
         const a = adById.get(String(o.ad_id))
         if (!a) continue
         const g = groups.get(a.name)!
-        g.revenue += Number(o.net_cents)
-        if (!o.parent_id) { g.sales++; g.adsetsWithSale.add(String(o.adset_id ?? a.adset_id)) }
+        if (o.status === 'paid') {
+          g.revenue += Number(o.net_cents)
+          if (!o.parent_id) { g.sales++; g.adsetsWithSale.add(String(o.adset_id ?? a.adset_id)) }
+        } else if (o.status === 'refused' && !o.parent_id) {
+          g.refused++
+        } else if (o.status === 'waiting_payment' && !o.parent_id) {
+          g.pending++
+        }
       }
 
       const creatives = [...groups.values()].map((g) => {
@@ -99,10 +105,10 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
         const cpc = g.checkouts > 0 ? g.spend / g.checkouts : null
         const cpvShare = cpv != null && ticket ? cpv / ticket : null
         const checkoutShare = cpc != null && ticket ? cpc / ticket : null
-        const { verdict, reason } = judge({ days, sales: g.sales, roas, adsetsWithSale: g.adsetsWithSale.size, cpvShare, checkoutShare, spend: g.spend }, rules)
+        const { verdict, reason } = judge({ days, sales: g.sales, roas, adsetsWithSale: g.adsetsWithSale.size, cpvShare, checkoutShare, spend: g.spend, refused: g.refused, pending: g.pending }, rules)
         return {
           name: g.name, active: g.active, adIds: g.ads.map((a) => String(a.id)), adsets: g.adsets.size, adsetsWithSale: g.adsetsWithSale.size,
-          spend: g.spend, revenue: g.revenue, sales: g.sales, roas, impressions: g.impressions,
+          spend: g.spend, revenue: g.revenue, sales: g.sales, refused: g.refused, pending: g.pending, roas, impressions: g.impressions,
           ctr: g.impressions ? g.clicks / g.impressions : null, cpc: g.clicks ? g.spend / g.clicks : null, cpv, cpvShare, costPerCheckout: cpc, checkoutShare, checkouts: g.checkouts,
           verdict, reason,
         }
@@ -113,16 +119,30 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
   }
 }
 
-function judge(m: { days: number; sales: number; roas: number | null; adsetsWithSale: number; cpvShare: number | null; checkoutShare: number | null; spend: number }, RULES: Criteria): { verdict: Verdict; reason: string } {
+function judge(m: { days: number; sales: number; roas: number | null; adsetsWithSale: number; cpvShare: number | null; checkoutShare: number | null; spend: number; refused?: number; pending?: number }, RULES: Criteria): { verdict: Verdict; reason: string } {
   const pctText = (v: number) => `${(v * 100).toFixed(1).replace('.', ',')}%`
   const r2 = (v: number) => v.toFixed(2).replace('.', ',')
+  const refused = m.refused ?? 0
+  const pending = m.pending ?? 0
+  const signal = [
+    refused > 0 ? `${refused} ${refused === 1 ? 'recusada' : 'recusadas'}` : '',
+    pending > 0 ? `${pending} ${pending === 1 ? 'pendente' : 'pendentes'}` : '',
+  ].filter(Boolean).join(' e ')
   if (m.days < RULES.matureDays) {
     const left = RULES.matureDays - m.days
-    return { verdict: 'maturando', reason: `Não mexa ainda: decide em ${left} dia${left > 1 ? 's' : ''}.` }
+    return { verdict: 'maturando', reason: `Não mexa ainda: decide em ${left} dia${left > 1 ? 's' : ''}.${signal ? ` Teve ${signal} (indica interesse).` : ''}` }
   }
-  if (m.sales === 0) return { verdict: 'pausar', reason: m.spend > 0 ? `Nenhuma venda em ${m.days} dias.` : 'Não gastou nem vendeu.' }
+  if (m.sales === 0) {
+    if (signal) {
+      if (m.days <= RULES.matureDays + 1) {
+        return { verdict: 'observar', reason: `Sem venda paga em ${m.days} dias, mas teve ${signal} (indica interesse): avalie antes de pausar.` }
+      }
+      return { verdict: 'pausar', reason: `Nenhuma venda paga em ${m.days} dias (teve ${signal}).` }
+    }
+    return { verdict: 'pausar', reason: m.spend > 0 ? `Nenhuma venda em ${m.days} dias.` : 'Não gastou nem vendeu.' }
+  }
   const roas = m.roas ?? 0
-  if (roas < RULES.pauseBelow) return { verdict: 'pausar', reason: `ROAS ${r2(roas)}, abaixo de ${r2(RULES.pauseBelow)}.` }
+  if (roas < RULES.pauseBelow) return { verdict: 'pausar', reason: `ROAS ${r2(roas)}, abaixo de ${r2(RULES.pauseBelow)}.${signal ? ` (teve ${signal})` : ''}` }
   if (roas < RULES.scaleAbove) return { verdict: 'observar', reason: `ROAS ${r2(roas)}: deixe mais 1 dia e confira de novo.` }
   const misses = [
     m.adsetsWithSale < 2 && `vendeu em só ${m.adsetsWithSale} conjunto`,

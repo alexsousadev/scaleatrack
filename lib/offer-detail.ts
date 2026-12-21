@@ -22,7 +22,7 @@ export async function offerDetail(dashboardId: string, offer: Offer, range: Rang
   ])
   const row = [...all.positive, ...all.negative].find((o) => o.id === offer.id)
   return {
-    result: row ?? { revenue: 0, spend: 0, profit: 0, sales: 0, roas: null, campaigns: 0 },
+    result: row ?? { revenue: 0, spend: 0, profit: 0, sales: 0, pending: 0, refused: 0, refusedRevenue: 0, roas: null, campaigns: 0 },
     visitors: Number((visits.rows[0] as any).c), checkouts: Number((checkouts.rows[0] as any).c),
     events: events.rows, errors: errors.rows, pages, bumps,
   }

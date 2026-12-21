@@ -6,7 +6,7 @@ import { Empty, Loading, Modal, Switch, money, num, pct, ratio, usePanel } from 
 import Criteria from './criteria'
 
 type Creative = {
-  name: string; active: boolean; adIds: string[]; adsets: number; adsetsWithSale: number; spend: number; revenue: number; sales: number; roas: number | null
+  name: string; active: boolean; adIds: string[]; adsets: number; adsetsWithSale: number; spend: number; revenue: number; sales: number; refused?: number; pending?: number; roas: number | null
   ctr: number | null; cpc: number | null; cpv: number | null; cpvShare: number | null; costPerCheckout: number | null; checkoutShare: number | null; checkouts: number
   verdict: 'maturando' | 'pausar' | 'observar' | 'promissor' | 'escalar'; reason: string
 }
@@ -159,7 +159,7 @@ export default function TestsPage() {
               <thead>
                 <tr className="text-left text-xs text-muted [&>th]:px-3 [&>th]:py-2 [&>th]:font-medium">
                   <th className="sticky left-0 z-10 bg-panel shadow-[1px_0_0_var(--line)] !pl-4 md:!pl-5">Criativo</th><th>Veredito</th>
-                  <th className="text-right">Gasto</th><th className="text-right">Vendas</th><th className="text-right">ROAS</th>
+                  <th className="text-right">Gasto</th><th className="text-right">Vendas</th><th className="text-right">Recus.</th><th className="text-right">ROAS</th>
                   <th className="text-right">CPV</th><th className="text-right">IC</th><th className="text-right">Custo checkout</th><th className="text-right">Conjuntos c/ venda</th><th className="text-right">CTR</th><th className="text-right">CPC</th>
                 </tr>
               </thead>
@@ -174,6 +174,10 @@ export default function TestsPage() {
                     </td>
                     <td className="text-right tabular-nums">{money(x.spend, data.currency)}</td>
                     <td className="text-right tabular-nums">{num(x.sales)}</td>
+                    <td className={`text-right tabular-nums ${Number(x.refused || 0) > 0 ? 'font-medium text-warn' : ''}`}>
+                      {num(x.refused || 0)}
+                      {Number(x.pending || 0) > 0 && <div className="text-xs text-warn">{num(x.pending)} pend.</div>}
+                    </td>
                     <td className="text-right tabular-nums font-medium">{ratio(x.roas)}</td>
                     <td className="text-right tabular-nums">{x.cpv == null ? '—' : money(x.cpv, data.currency)}<div className={`text-xs ${x.cpvShare != null && x.cpvShare > c.criteria.cpvShare ? 'text-bad' : 'text-muted'}`}>{pct(x.cpvShare)} do ticket</div></td>
                     <td className="text-right tabular-nums">{num(x.checkouts)}</td>
