@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import DateRangePicker from './date-range-picker'
 import Icon from './icons'
 
 /* ---------------- formatacao ---------------- */
@@ -169,37 +170,9 @@ export function Modal({ title, description, onClose, children, footer, wide }: {
   )
 }
 
-const PRESETS: [label: string, daysAgo: number, length: number][] = [
-  ['Hoje', 0, 1], ['Ontem', 1, 1], ['7 dias', 0, 7], ['15 dias', 0, 15], ['30 dias', 0, 30],
-]
-
 export function RangePicker() {
   const { from, to, setRange } = usePanel()
-  const [custom, setCustom] = useState(false)
-  // Conta a partir da data local: em UTC, depois das 21h "Hoje" ja seria amanha.
-  const day = (ago: number) => new Date(Date.parse(todayLocal()) - ago * 864e5).toISOString().slice(0, 10)
-  const ranges = PRESETS.map(([label, ago, length]) => ({ label, from: day(ago + length - 1), to: day(ago) }))
-  const active = custom ? null : ranges.find((r) => r.from === from && r.to === to)
-  const showDates = custom || !active
-
-  return (
-    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-      <div className="flex max-w-full overflow-x-auto rounded-lg border border-line bg-ink p-0.5 [scrollbar-width:none]" role="group" aria-label="Período">
-        {ranges.map((r) => (
-          <button key={r.label} aria-pressed={active?.label === r.label} className="chip px-2 sm:px-3"
-                  onClick={() => { setCustom(false); setRange(r.from, r.to) }}>{r.label.endsWith(' dias') ? <>{r.label.slice(0, -5)}<span className="sm:hidden">d</span><span className="hidden sm:inline">&nbsp;dias</span></> : r.label}</button>
-        ))}
-        <button aria-pressed={showDates} className="chip px-2 sm:px-3" onClick={() => setCustom(true)}>Personalizado</button>
-      </div>
-      {showDates && (
-        <div className="flex w-full items-center gap-2 sm:w-auto">
-          <input type="date" aria-label="Data inicial" value={from} max={to} onChange={(e) => e.target.value && setRange(e.target.value, to)} className="field min-w-0 flex-1 px-2 sm:px-3" />
-          <span className="text-sm text-muted">até</span>
-          <input type="date" aria-label="Data final" value={to} min={from} onChange={(e) => e.target.value && setRange(from, e.target.value)} className="field min-w-0 flex-1 px-2 sm:px-3" />
-        </div>
-      )}
-    </div>
-  )
+  return <DateRangePicker from={from} to={to} today={todayLocal()} onChange={setRange} />
 }
 
 export function Table({ columns, rows, empty }: { columns: { key: string; label: string; align?: 'right'; render?: (row: any) => React.ReactNode }[]; rows: any[]; empty?: string }) {

@@ -40,6 +40,7 @@ const PATHS = {
   play: 'M8 5v14l11-7z',
   launch: 'M12 16V4M7.5 8.5 12 4l4.5 4.5M5 14v6h14v-6',
   plus: 'M12 5v14M5 12h14',
+  calendar: 'M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM16 2v4M8 2v4M3 10h18',
   chevron: 'M8 10l4 4 4-4',
 } as const
 
