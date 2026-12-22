@@ -157,6 +157,17 @@ const SCHEMA = [
     created_at   TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
   `CREATE INDEX IF NOT EXISTS idx_expenses_dash_date ON expenses (dashboard_id, date)`,
+  `CREATE TABLE IF NOT EXISTS calendar_events (
+    id           TEXT PRIMARY KEY,
+    dashboard_id TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    date         TEXT NOT NULL,
+    end_date     TEXT,
+    lead_days    INTEGER NOT NULL DEFAULT 15,
+    note         TEXT,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_calendar_dash_date ON calendar_events (dashboard_id, date)`,
 
   /* ---------- Contas de anuncio e metricas ---------- */
   `CREATE TABLE IF NOT EXISTS ad_accounts (

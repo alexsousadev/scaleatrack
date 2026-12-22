@@ -39,7 +39,13 @@ const NAV: NavItem[] = [
       { href: '/testes', tab: 'Testes', title: 'Testes', hint: 'Criativos das campanhas que subiram há pouco, com o veredito de cada um.', icon: 'target' },
     ],
   },
-  { href: '/ofertas', label: 'Ofertas', hint: 'Pixel, script, checkout e anúncios de cada oferta.', icon: 'offers' },
+  {
+    href: '/ofertas', label: 'Ofertas', hint: 'Pixel, script, checkout e anúncios de cada oferta.', icon: 'offers',
+    children: [
+      { href: '/ofertas', tab: 'Ofertas', title: 'Ofertas', hint: 'Pixel, script, checkout e anúncios de cada oferta.' },
+      { href: '/calendario', tab: 'Calendário', title: 'Calendário de oportunidades', hint: 'Datas e tendências do ano que podem virar oferta, com quando começar a preparar.', icon: 'calendar' },
+    ],
+  },
   {
     href: '/pedidos', label: 'Vendas', hint: 'Pedidos recebidos das plataformas de pagamento.', icon: 'sales',
     children: [
@@ -66,8 +72,8 @@ const NAV: NavItem[] = [
 ]
 
 const SETTINGS = { href: '/configuracoes', label: 'Configurações', hint: 'Avisos de venda, resumo do dia e operações.' }
-const NO_PERIOD = new Set(['/integracoes', '/conectar-ia', '/testes', '/subir', '/regras', '/sugestoes', '/comentarios', '/ao-vivo', '/fechamento', '/configuracoes'])
-const NO_META = new Set(['/configuracoes', '/comentarios', '/subir', '/conectar-ia'])
+const NO_PERIOD = new Set(['/calendario', '/integracoes', '/conectar-ia', '/testes', '/subir', '/regras', '/sugestoes', '/comentarios', '/ao-vivo', '/fechamento', '/configuracoes'])
+const NO_META = new Set(['/calendario', '/configuracoes', '/comentarios', '/subir', '/conectar-ia'])
 
 /** Atalhos fixos no celular; o resto fica em "Mais". */
 const MOBILE = ['/dashboard', '/anuncios', '/subir', '/pedidos']
