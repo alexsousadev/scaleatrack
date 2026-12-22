@@ -300,6 +300,7 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     if (r.type === 'view_content') viewContent += n(r.c)
     if (r.type === 'initiate_checkout') ics += n(r.c)
   }
+  const trackedIcs = ics
   let pageViews = Math.max(visitCount, pageViewEvents) + viewContent
   if (pageViews === 0 && clicks > 0) {
     pageViews = n(s.link_clicks) > 0 ? n(s.link_clicks) : Math.round(clicks * 0.85)
@@ -327,6 +328,14 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     initiatedSales: { count: total, rate: initSalesRate, drop: initSalesDrop },
     approvedSales: { count: approved, rate: appSalesRate, drop: appSalesDrop },
   }
+
+  // A Meta atrasa e subnotifica (pixel bloqueado, atribuicao, sync de horas): o pedido chega na hora pelo webhook.
+  // Usa o maior entre Meta e o rastreamento proprio (so sem filtro de campanha, que ele nao separa) e garante
+  // que cada etapa seja >= a seguinte, senao o funil mostra 1 checkout e 5 pedidos.
+  const own = !filters.campaignIds
+  const metaIc = Math.max(n(s.ic), own ? trackedIcs : 0, total)
+  const metaLanding = Math.max(n(s.landing_views), own ? Math.max(visitCount, pageViewEvents) : 0, metaIc)
+  const metaFunnel = { clicks: Math.max(clicks, metaLanding), landing: metaLanding, ic: metaIc }
 
   const approvalByMethod = (byPaymentMethod.rows as any[]).map((m) => {
     const tot = n(m.total)
@@ -382,8 +391,8 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     cpt: total > 0 && spend > 0 ? Math.round(spend / total) : null,
     cpp: pending > 0 && spend > 0 ? Math.round(spend / pending) : null,
     approvalRate: n(t.cc_total) > 0 ? n(t.cc_approved) / n(t.cc_total) : null,
-    /** So numeros da Meta, sem estimativa. */
-    metaFunnel: { clicks, landing: n(s.landing_views), ic: n(s.ic) },
+    /** Funil dos anuncios: Meta + rastreamento proprio, nunca menor que a etapa seguinte. */
+    metaFunnel,
     impressions: n(s.impressions),
     clicks,
     totalClicks: traffic.totalClicks,
