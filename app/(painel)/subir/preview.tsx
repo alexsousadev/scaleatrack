@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { CTAS, type LaunchAd, type LaunchConfig } from '@/lib/launch'
+import { CTAS, adHeadline, adMessage, type LaunchAd, type LaunchConfig } from '@/lib/launch'
 import Icon from '../../components/icons'
 
 const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return 'seusite.com' } }
@@ -12,8 +12,8 @@ export default function AdPreview({ c, pageName, selected, onSelect }: { c: Laun
   const [more, setMore] = useState(false)
   const index = Math.max(0, c.ads.findIndex((a) => a.id === selected))
   const ad: LaunchAd | undefined = c.ads[index]
-  const message = (ad?.message || c.message).trim()
-  const headline = (ad?.headline || c.headline).trim()
+  const message = adMessage(c, ad).trim()
+  const headline = adHeadline(c, ad).trim()
   const cta = CTAS.find(([k]) => k === c.cta)?.[1] ?? 'Saiba mais'
   const site = c.displayLink.trim() || host(c.link)
   const name = pageName || 'Sua página'

@@ -67,6 +67,10 @@ export const EXTRAS: Extra[] = [
   { key: 'video_uncrop', label: 'Expandir o vídeo', for: 'video' },
 ]
 
+/** Texto efetivo de um anuncio: proprio quando ja editado, senao herda o padrao da campanha. */
+export const adMessage = (c: LaunchConfig, ad?: LaunchAd) => (ad?.message !== undefined ? ad.message : c.message)
+export const adHeadline = (c: LaunchConfig, ad?: LaunchAd) => (ad?.headline !== undefined ? ad.headline : c.headline)
+
 export const emptyLaunch = (): LaunchConfig => ({
   name: '', accountId: '', offerId: '', pageId: '', instagramId: '', pixelId: '', event: 'PURCHASE',
   structure: 'single', budgetLevel: 'campaign', budgetCents: 2000, bid: 'volume', costCapCents: 0, startAt: '',
@@ -98,12 +102,12 @@ export function normalizeLaunch(raw: any): LaunchConfig {
   const media = (a: any) => ({
     id: String(a.id), kind: a.kind === 'video' ? 'video' as const : 'image' as const,
     hash: a.hash ? String(a.hash) : undefined, videoId: a.videoId ? String(a.videoId) : undefined, thumb: thumbOf(a.thumb),
-    headline: a.headline ? String(a.headline) : undefined,
+    headline: typeof a.headline === 'string' ? a.headline : undefined,
   })
   base.ads = base.ads.slice(0, 50).filter((a: any) => a && typeof a === 'object').map((a: any) => ({
     ...media(a), name: String(a.name || '').slice(0, 100),
     ...(a.kind === 'carousel' ? { kind: 'carousel', cards: (Array.isArray(a.cards) ? a.cards : []).slice(0, 10).filter((x: any) => x && typeof x === 'object').map(media) } : {}),
-    message: a.message ? String(a.message) : undefined, group: a.group ? String(a.group) : undefined,
+    message: typeof a.message === 'string' ? a.message : undefined, group: a.group ? String(a.group) : undefined,
   }))
   return base
 }
@@ -143,7 +147,14 @@ export function launchIssues(c: LaunchConfig, minBudget = 0): { step: StepId; te
   need(c.ads.every((a) => a.kind !== 'carousel' || (a.cards!.length >= 2 && a.cards!.length <= 10)), 'Todo carrossel precisa de 2 a 10 cartões.')
   need(c.ads.every((a) => (a.kind === 'carousel' ? a.cards! : [a]).every(uploaded)), 'Há arquivo que não terminou de subir. Remova e adicione de novo.')
   need(new Set(c.ads.map((a) => a.name.trim())).size === c.ads.length, 'Há dois anúncios com o mesmo nome.')
-  need(c.ads.length ? c.ads.every((a) => (a.message || c.message).trim()) : c.message.trim(), 'Escreva o texto principal.')
+  if (!c.ads.length) {
+    need(c.message.trim(), 'Escreva o texto principal.')
+  } else {
+    const withoutText = c.ads.filter((a) => !adMessage(c, a).trim())
+    if (withoutText.length === c.ads.length) out.push({ step, text: 'Escreva o texto principal.' })
+    else if (withoutText.length === 1) out.push({ step, text: `Escreva o texto principal de ${withoutText[0].name}.` })
+    else if (withoutText.length > 1) out.push({ step, text: `Falta texto principal em: ${withoutText.map((a) => a.name).join(', ')}.` })
+  }
   return out
 }
 export const launchProblems = (c: LaunchConfig, minBudget = 0) => launchIssues(c, minBudget).map((i) => i.text)
@@ -240,8 +251,8 @@ export const adsetBody = (c: LaunchConfig, name: string, campaignId: string, sta
 
 /** `covers`: capa de cada video, pelo id do anuncio ou do cartao. */
 export function creativeBody(c: LaunchConfig, ad: LaunchAd, covers: Record<string, string> = {}) {
-  const message = (ad.message || c.message).trim()
-  const headline = (ad.headline || c.headline).trim()
+  const message = adMessage(c, ad).trim()
+  const headline = adHeadline(c, ad).trim()
   const description = c.description.trim()
   const caption = c.displayLink.trim()
   const call_to_action = { type: c.cta, value: { link: c.link, ...(caption && ad.kind === 'video' ? { link_caption: caption } : {}) } }
@@ -252,11 +263,14 @@ export function creativeBody(c: LaunchConfig, ad: LaunchAd, covers: Record<strin
       ...(ad.kind === 'carousel'
         ? { link_data: {
             link: c.link, message, ...(caption ? { caption } : {}), multi_share_optimized: false, multi_share_end_card: false,
-            child_attachments: ad.cards!.map((card) => ({
-              link: c.link, ...((card.headline || headline) ? { name: (card.headline || headline).trim() } : {}), ...(description ? { description } : {}),
-              ...(card.kind === 'video' ? { video_id: card.videoId, picture: covers[card.id] } : { image_hash: card.hash }),
-              call_to_action: { type: c.cta, value: { link: c.link } },
-            })),
+            child_attachments: ad.cards!.map((card) => {
+              const cardHeadline = card.headline?.trim() || headline
+              return {
+                link: c.link, ...(cardHeadline ? { name: cardHeadline } : {}), ...(description ? { description } : {}),
+                ...(card.kind === 'video' ? { video_id: card.videoId, picture: covers[card.id] } : { image_hash: card.hash }),
+                call_to_action: { type: c.cta, value: { link: c.link } },
+              }
+            }),
             call_to_action,
           } }
         : ad.kind === 'video'

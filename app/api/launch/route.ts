@@ -55,7 +55,9 @@ export async function POST(req: NextRequest) {
     if (!exists.rows.length) return bad('Operação não encontrada.', 404)
     const c = normalizeLaunch(config)
     // Modelo guarda a estrutura; arquivos e nome sao de cada campanha.
-    const data = JSON.stringify(template ? { ...c, name: '', startAt: '', ads: [] } : c)
+    const fallbackMessage = c.message.trim() ? c.message : (c.ads.find((a) => a.message?.trim())?.message ?? '')
+    const fallbackHeadline = c.headline.trim() ? c.headline : (c.ads.find((a) => a.headline?.trim())?.headline ?? '')
+    const data = JSON.stringify(template ? { ...c, name: '', startAt: '', ads: [], message: fallbackMessage, headline: fallbackHeadline } : c)
     const label = String((template ? name : c.name) || '').trim().slice(0, 120) || (template ? '' : 'Sem nome')
     if (!label) return bad('Dê um nome para o modelo.')
     if (id) {

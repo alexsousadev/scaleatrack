@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { CTAS, EVENTS, EXTRAS, PLACEMENTS, PRESETS, STEPS, dailyTotal, duplicateCampaignInConfig, removeAdInConfig, removeCampaignInConfig, startChoices, launchIssues, launchPlan, withPreset, type LaunchAd, type LaunchCard, type LaunchConfig, type LaunchPageOption, type StepId } from '@/lib/launch'
+import { CTAS, EVENTS, EXTRAS, PLACEMENTS, PRESETS, STEPS, adHeadline, adMessage, dailyTotal, duplicateCampaignInConfig, removeAdInConfig, removeCampaignInConfig, startChoices, launchIssues, launchPlan, withPreset, type LaunchAd, type LaunchCard, type LaunchConfig, type LaunchPageOption, type StepId } from '@/lib/launch'
 import Icon from '../../components/icons'
 import { Field, Modal, Switch, money, usePanel } from '../../components/ui'
 import { COUNTRIES, Choice, Group, LATAM, LOCALES, TagPicker, Toggle, Tree } from './fields'
@@ -52,6 +52,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   /** Etapas ja visitadas: so elas mostram o que falta. */
   const [seen, setSeen] = useState<Set<StepId>>(new Set())
   const [shown, setShown] = useState('')
+  const [copiedAll, setCopiedAll] = useState(false)
   const [quick, setQuick] = useState(0)
   const [dirty, setDirty] = useState(false)
   const skipFill = useRef(opened.filled)
@@ -162,6 +163,18 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
     set({ offerId, ...(o?.pageUrl ? { link: o.pageUrl } : {}), ...(o?.pixelId ? { pixelId: o.pixelId } : {}) })
   }
   const editAd = (adId: string, patch: Partial<LaunchAd>) => { setDirty(true); setC((old) => ({ ...old, ads: old.ads.map((a) => (a.id === adId ? { ...a, ...patch } : a)) })) }
+  function applyCopyToAll() {
+    if (!current) return
+    const message = adMessage(c, current)
+    const headline = adHeadline(c, current)
+    set({
+      message,
+      headline,
+      ads: c.ads.map((a) => ({ ...a, message, headline })),
+    })
+    setCopiedAll(true)
+    setTimeout(() => setCopiedAll(false), 1800)
+  }
 
   const nextCtName = (list: LaunchAd[]) => {
     const maxCt = list.reduce((m, a) => {
@@ -335,6 +348,10 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   const visibleAds = activeGroup ? c.ads.filter((a) => (a.group || a.id) === activeGroup) : c.ads
   const extrasOn = c.extras.length + (c.multiAdvertiser ? 1 : 0)
   const page = options?.pages.find((p) => p.id === c.pageId)
+  const distinctHeadlines = [...new Set(c.ads.map((a) => adHeadline(c, a).trim()).filter(Boolean))]
+  const distinctMessages = [...new Set(c.ads.map((a) => adMessage(c, a).trim()).filter(Boolean))]
+  const headlineSummary = distinctHeadlines.length > 1 ? `${distinctHeadlines.length} títulos` : (distinctHeadlines[0] || c.headline.trim() || 'Sem título')
+  const messageSummary = distinctMessages.length > 1 ? `${distinctMessages.length} textos principais` : undefined
 
   const templates = data.launches.filter((l) => l.status === 'template')
   const missing = issues.filter((i) => i.step === step)
@@ -662,7 +679,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                   {visibleAds.length > 0 && (
                     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
                       {visibleAds.map((a) => {
-                        const on = (shown || c.ads[0].id) === a.id
+                        const on = current?.id === a.id
                         return (
                           <li key={a.id} className={`overflow-hidden rounded-lg border transition-colors ${on ? 'border-brand' : 'border-line'}`}>
                             <div className="relative">
@@ -681,14 +698,34 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                   )}
                 </Group>
                 <Field label="Link da página de vendas"><input type="url" value={c.link} onChange={(e) => set({ link: e.target.value.trim() })} placeholder="https://seusite.com/oferta" className="field w-full" /></Field>
-                <Group title="Texto" hint={c.ads.length > 1 ? 'Vale para todos os anúncios.' : undefined}>
-                  <Field label="Texto principal"><textarea value={c.message} onChange={(e) => set({ message: e.target.value })} rows={6} className="field h-auto w-full py-2 leading-relaxed" /></Field>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Título"><input value={c.headline} onChange={(e) => set({ headline: e.target.value })} className="field w-full" /></Field>
-                    <Field label="Botão"><select value={c.cta} onChange={(e) => set({ cta: e.target.value })} className="field w-full">{CTAS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></Field>
-                    <Field label="Descrição (opcional)"><input value={c.description} onChange={(e) => set({ description: e.target.value })} className="field w-full" /></Field>
-                    <Field label="Link de exibição (opcional)"><input value={c.displayLink} onChange={(e) => set({ displayLink: e.target.value })} placeholder="seusite.com" className="field w-full" /></Field>
-                  </div>
+                <Group title={current ? `Texto de ${current.name}` : 'Texto'} hint={current && c.ads.length > 1 ? 'Texto principal e título ficam separados por criativo. Troque de criativo abaixo ou na lista à esquerda.' : undefined}>
+                  {current && c.ads.length > 1 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Escolher criativo para editar o texto">
+                        {c.ads.map((a) => {
+                          const hasText = !!adMessage(c, a).trim()
+                          return (
+                            <button key={a.id} type="button" aria-pressed={a.id === current.id} onClick={() => setShown(a.id)} className="chip h-8 gap-1.5 px-2.5 text-xs">
+                              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${hasText ? 'bg-good' : 'bg-warn'}`} />
+                              {a.name}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      {!locked && (
+                        <button type="button" onClick={applyCopyToAll} disabled={!adMessage(c, current).trim() && !adHeadline(c, current).trim()} className={`btn h-8 shrink-0 px-2.5 text-xs ${copiedAll ? 'border-good/50 text-good' : ''}`}>
+                          <Icon name={copiedAll ? 'check' : 'copy'} className="h-3.5 w-3.5" />
+                          {copiedAll ? 'Aplicado em todos' : 'Aplicar texto em todos'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <Field label={current && c.ads.length > 1 ? `Texto principal (${current.name})` : 'Texto principal'}>
+                    <textarea value={current ? adMessage(c, current) : c.message} onChange={(e) => (current ? editAd(current.id, { message: e.target.value }) : set({ message: e.target.value }))} rows={6} className="field h-auto w-full py-2 leading-relaxed" />
+                  </Field>
+                  <Field label={current && c.ads.length > 1 ? `Título (${current.name})` : 'Título'}>
+                    <input value={current ? adHeadline(c, current) : c.headline} onChange={(e) => (current ? editAd(current.id, { headline: e.target.value }) : set({ headline: e.target.value }))} className="field w-full" />
+                  </Field>
                   {current?.kind === 'carousel' && (
                     <div className="space-y-2">
                       <p className="text-sm font-medium">Cartões de {current.name}</p>
@@ -696,21 +733,18 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                         {current.cards!.map((card, i) => (
                           <li key={card.id} className="flex items-center gap-3">
                             <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-md bg-panel-2 text-muted">{card.thumb ? <img src={card.thumb} alt="" className="h-full w-full object-cover" /> : <Icon name={card.kind === 'video' ? 'play' : 'creatives'} />}</span>
-                            <input aria-label={`Título do cartão ${i + 1}`} value={card.headline ?? ''} onChange={(e) => editCard(current.id, card.id, { headline: e.target.value })} placeholder={`Cartão ${i + 1}: vazio usa o título geral`} className="field min-w-0 flex-1" />
+                            <input aria-label={`Título do cartão ${i + 1}`} value={card.headline ?? ''} onChange={(e) => editCard(current.id, card.id, { headline: e.target.value })} placeholder={`Cartão ${i + 1}: vazio usa o título de ${current.name}`} className="field min-w-0 flex-1" />
                           </li>
                         ))}
                       </ul>
                     </div>
                   )}
-                  {current && c.ads.length > 1 && (
-                    <details key={current.id} open={!!(current.message || current.headline)}>
-                      <summary className="cursor-pointer text-sm text-muted hover:text-fg">Usar outro texto só em {current.name}</summary>
-                      <div className="mt-3 space-y-3">
-                        <textarea aria-label={`Texto de ${current.name}`} value={current.message ?? ''} onChange={(e) => editAd(current.id, { message: e.target.value })} rows={4} placeholder="Vazio usa o texto principal" className="field h-auto w-full py-2" />
-                        <input aria-label={`Título de ${current.name}`} value={current.headline ?? ''} onChange={(e) => editAd(current.id, { headline: e.target.value })} placeholder="Vazio usa o título geral" className="field w-full" />
-                      </div>
-                    </details>
-                  )}
+                  {c.ads.length > 1 && <p className="text-xs text-muted">Botão, descrição e link de exibição valem para todos os anúncios.</p>}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Botão"><select value={c.cta} onChange={(e) => set({ cta: e.target.value })} className="field w-full">{CTAS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></Field>
+                    <Field label="Descrição (opcional)"><input value={c.description} onChange={(e) => set({ description: e.target.value })} className="field w-full" /></Field>
+                    <Field label="Link de exibição (opcional)"><input value={c.displayLink} onChange={(e) => set({ displayLink: e.target.value })} placeholder="seusite.com" className="field w-full" /></Field>
+                  </div>
                 </Group>
                 <details>
                   <summary className="cursor-pointer text-sm"><span className="font-medium">Extras da Meta</span> <span className="text-muted">{extrasOn ? `${extrasOn} ligado${extrasOn > 1 ? 's' : ''}` : 'todos desligados'}</span></summary>
@@ -736,7 +770,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
                   {([
                     ['campanha', 'Campanha', [data.accounts.find((a) => a.id === c.accountId)?.name, `${plural(plan.length, 'campanha', 'campanhas')}, ${plural(adsets, 'conjunto', 'conjuntos')}, ${plural(c.ads.length, 'anúncio', 'anúncios')}`, `${c.budgetLevel === 'campaign' ? 'CBO' : 'ABO'} de ${money(c.budgetCents, currency)}`, c.bid === 'cap' ? `custo máximo de ${money(c.costCapCents, currency)}` : 'maior volume']],
                     ['conjunto', 'Conjunto', [options?.pixels.find((p) => p.id === c.pixelId)?.name && `pixel ${options.pixels.find((p) => p.id === c.pixelId)!.name}`, c.startAt && `início em ${new Date(c.startAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`, c.worldwide ? 'Mundo inteiro' : list(c.countries, COUNTRIES), c.excluded.length > 0 && `menos ${list(c.excluded, COUNTRIES)}`, c.locales.length > 0 && list(c.locales, LOCALES), `${c.ageMin} a ${c.ageMax === 65 ? '65+' : c.ageMax} anos`, c.gender ? (c.gender === 2 ? 'mulheres' : 'homens') : '', c.advantage && 'Advantage+', c.mobileOnly && 'só celular']],
-                    ['anuncio', 'Anúncio', [page?.name, c.link, c.headline || 'Sem título', extrasOn ? `${extrasOn} extras da Meta ligados` : 'extras da Meta desligados']],
+                    ['anuncio', 'Anúncio', [page?.name, c.link, messageSummary, headlineSummary, extrasOn ? `${extrasOn} extras da Meta ligados` : 'extras da Meta desligados']],
                   ] as [StepId, string, (string | false | undefined)[]][]).map(([id2, label, parts]) => (
                     <div key={id2} className="flex items-start gap-3 py-3">
                       <dt className="w-20 shrink-0 text-muted">{label}</dt>

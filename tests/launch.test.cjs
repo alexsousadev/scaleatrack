@@ -185,4 +185,42 @@ assert.equal(L.campaignBody(cap, 'X').bid_strategy, 'COST_CAP'); assert.equal(L.
 const reg = { categories: ['TAIWAN_UNIVERSAL'], identities: {} }
 assert.equal(L.withPreset({ ...c, worldwide: true, regional: reg }, L.PRESETS[2], 'BRL').regional, null)
 assert.equal(L.withPreset({ ...c, worldwide: true, regional: reg }, L.PRESETS[0], 'BRL').regional, reg)
+// Texto principal e titulo por criativo: isolamento, limpeza explicita e compatibilidade
+const copyAds = [
+  { id: 'a', name: 'CT1', kind: 'image', hash: 'h1', message: 'texto 1', headline: 'titulo 1' },
+  { id: 'b', name: 'CT2', kind: 'video', videoId: '9', message: 'texto 2', headline: 'titulo 2' },
+]
+const copyCfg = { ...c, message: 'geral', headline: 'geral-t', ads: copyAds }
+assert.equal(L.adMessage(copyCfg, copyAds[0]), 'texto 1')
+assert.equal(L.adMessage(copyCfg, copyAds[1]), 'texto 2')
+assert.equal(L.adHeadline(copyCfg, copyAds[0]), 'titulo 1')
+assert.equal(L.adHeadline(copyCfg, copyAds[1]), 'titulo 2')
+assert.equal(L.creativeBody(copyCfg, copyAds[0]).object_story_spec.link_data.message, 'texto 1')
+assert.equal(L.creativeBody(copyCfg, copyAds[0]).object_story_spec.link_data.name, 'titulo 1')
+assert.equal(L.creativeBody(copyCfg, copyAds[1], { b: 'u' }).object_story_spec.video_data.message, 'texto 2')
+assert.equal(L.creativeBody(copyCfg, copyAds[1], { b: 'u' }).object_story_spec.video_data.title, 'titulo 2')
+// String vazia explicita nao volta para o texto geral
+const cleared = { ...copyCfg, ads: [copyAds[0], { ...copyAds[1], message: '', headline: '' }] }
+assert.equal(L.adMessage(cleared, cleared.ads[1]), '')
+assert.equal(L.adHeadline(cleared, cleared.ads[1]), '')
+assert.equal(L.creativeBody(cleared, cleared.ads[1], { b: 'u' }).object_story_spec.video_data.message, '')
+assert.equal(L.creativeBody(cleared, cleared.ads[1], { b: 'u' }).object_story_spec.video_data.title, undefined)
+assert.deepEqual(L.launchIssues(cleared).map((i) => i.text), ['Escreva o texto principal de CT2.'])
+const normalizedCleared = L.normalizeLaunch(cleared)
+assert.equal(normalizedCleared.ads[1].message, '')
+assert.equal(normalizedCleared.ads[1].headline, '')
+assert.deepEqual(L.launchIssues(normalizedCleared).map((i) => i.text), ['Escreva o texto principal de CT2.'])
+// Varios sem texto listam os nomes; todos sem texto mostram mensagem geral
+const twoMissing = { ...copyCfg, ads: [copyAds[0], { ...copyAds[1], message: '' }, { id: 'c', name: 'CT3', kind: 'image', hash: 'h3', message: '' }] }
+assert.deepEqual(L.launchIssues(twoMissing).map((i) => i.text), ['Falta texto principal em: CT2, CT3.'])
+assert.deepEqual(L.launchIssues({ ...copyCfg, message: '', ads: [{ ...copyAds[0], message: '' }, { ...copyAds[1], message: '' }] }).map((i) => i.text), ['Escreva o texto principal.'])
+// Compatibilidade com rascunho antigo: sem message/headline (undefined) herda o geral
+const legacy = { ...copyCfg, ads: [{ id: 'a', name: 'CT1', kind: 'image', hash: 'h1' }] }
+assert.equal(L.adMessage(legacy, legacy.ads[0]), 'geral')
+assert.equal(L.adHeadline(legacy, legacy.ads[0]), 'geral-t')
+// Cartao de carrossel vazio usa o titulo do proprio anuncio
+const carOwn = { ...car, headline: 'titulo carrossel', cards: [{ id: 'k1', kind: 'image', hash: 'h1', headline: '' }, { id: 'k2', kind: 'video', videoId: '7', headline: 'dois' }] }
+const ldOwn = L.creativeBody(copyCfg, carOwn, { k2: 'capa' }).object_story_spec.link_data
+assert.equal(ldOwn.child_attachments[0].name, 'titulo carrossel')
+assert.equal(ldOwn.child_attachments[1].name, 'dois')
 console.log('modelos ok')
