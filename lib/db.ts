@@ -741,6 +741,8 @@ async function migrate() {
       await addColumn('ad_accounts', 'spend_currency_set', 'TEXT')
       await addColumn('ad_accounts', 'tax_percent', 'REAL NOT NULL DEFAULT 0')
       await addColumn('ad_accounts', 'insights_version', 'INTEGER NOT NULL DEFAULT 0')
+      /* Quando o token da Meta vence (NULL = nao expira ou desconhecido). */
+      await addColumn('ad_accounts', 'token_expires_at', 'TEXT')
       await addColumn('ad_insights', 'video_3s', 'INTEGER NOT NULL DEFAULT 0')
       await addColumn('ad_insights', 'thruplays', 'INTEGER NOT NULL DEFAULT 0')
       await addColumn('ad_objects', 'url_tags', 'TEXT')

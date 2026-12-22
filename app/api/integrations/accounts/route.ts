@@ -1,10 +1,9 @@
-import { seal } from '@/lib/secret-box'
 import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { liveAccounts } from '@/lib/offers'
 import { errorResponse } from '@/lib/request'
-import { listMetaAdAccountsWithDiagnostics } from '@/lib/meta'
+import { importMetaToken, metaOAuthConfigured } from '@/lib/meta-oauth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -15,13 +14,13 @@ export async function GET(req: NextRequest) {
     const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
     await initDb()
     const [r, live] = await Promise.all([db.execute({
-      sql: `SELECT id, platform, profile_name, business_id, business_name, account_id, name, currency, spend_currency_set, tax_percent, account_status, enabled, insights_synced_at,
+      sql: `SELECT id, platform, profile_name, business_id, business_name, account_id, name, currency, spend_currency_set, tax_percent, account_status, enabled, insights_synced_at, token_expires_at,
                    (SELECT COUNT(*) FROM ad_objects o WHERE o.dashboard_id = ad_accounts.dashboard_id AND o.account_id = ad_accounts.account_id
                       AND o.level = 'campaign' AND o.effective_status = 'ACTIVE') AS active_campaigns
             FROM ad_accounts WHERE dashboard_id = ? ORDER BY platform, name`,
       args: [dashboardId],
     }), liveAccounts(dashboardId)])
-    return NextResponse.json({ accounts: (r.rows as any[]).map((a) => ({ ...a, offers: live[String(a.account_id)]?.offers ?? [] })) })
+    return NextResponse.json({ oauth: metaOAuthConfigured(), accounts: (r.rows as any[]).map((a) => ({ ...a, offers: live[String(a.account_id)]?.offers ?? [] })) })
   } catch (e) {
     return errorResponse(e)
   }
@@ -51,40 +50,7 @@ export async function POST(req: NextRequest) {
     }
     const token = String(accessToken || process.env.META_ACCESS_TOKEN || '').trim()
     if (!token) return NextResponse.json({ error: 'token da Meta ausente' }, { status: 400 })
-
-    const { accounts, diagnostics } = await listMetaAdAccountsWithDiagnostics(token)
-    await initDb()
-    for (const a of accounts) {
-      await db.execute({
-        sql: `INSERT INTO ad_accounts (
-                id, dashboard_id, platform, profile_name, business_id, business_name, account_id,
-                name, currency, account_status, access_token, enabled
-              )
-              VALUES (?,?, 'meta', ?,?,?,?,?,?,?,?, 0)
-              ON CONFLICT (dashboard_id, platform, account_id) DO UPDATE SET
-                profile_name = COALESCE(excluded.profile_name, ad_accounts.profile_name),
-                business_id = COALESCE(excluded.business_id, ad_accounts.business_id),
-                business_name = COALESCE(excluded.business_name, ad_accounts.business_name),
-                name = excluded.name,
-                currency = excluded.currency,
-                account_status = excluded.account_status,
-                access_token = excluded.access_token`,
-        args: [
-          newId(), dashboardId, profileName ?? null, a.businessId, a.businessName,
-          a.accountId, a.name, a.currency, a.accountStatus, seal(token),
-        ],
-      })
-    }
-    // A mesma conta pode estar em outras operacoes com o token antigo (vencido): o token novo provou acesso, entao vale para todas.
-    let refreshed = 0
-    if (accounts.length) {
-      const r = await db.execute({
-        sql: `UPDATE ad_accounts SET access_token = ? WHERE platform = 'meta' AND dashboard_id <> ? AND account_id IN (SELECT value FROM json_each(?))`,
-        args: [seal(token), dashboardId, JSON.stringify(accounts.map((a) => a.accountId))],
-      })
-      refreshed = r.rowsAffected
-    }
-    return NextResponse.json({ imported: accounts.length, refreshed, diagnostics })
+    return NextResponse.json(await importMetaToken(dashboardId, token, profileName))
   } catch (e) {
     return errorResponse(e)
   }
