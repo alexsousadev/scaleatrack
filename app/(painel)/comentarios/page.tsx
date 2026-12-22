@@ -1,13 +1,72 @@
 'use client'
 
+import { REQUIRED_COMMENT_PERMS, type CommentDiagnostic, type CommentStatus } from '@/lib/comments-config'
 import { useCallback, useEffect, useState } from 'react'
 import { Empty, Loading, Switch, Table, usePanel } from '../../components/ui'
 
 type Settings = { enabled: boolean; words: string[]; hideLinks: boolean; autoReply: boolean; replyText: string; questions: string[] }
 type Data = {
   settings: Settings; defaults: { words: string[]; questions: string[] }
-  status: { at: string; checked: number; hidden: number; replied: number; errors: string[] } | null
+  status: CommentStatus | null
   comments: { id: string; ad: string; text: string; author: string; hidden: boolean; replied: boolean; reason: string; createdAt: string }[]
+}
+
+const TOKEN_TYPE_LABEL: Record<string, string> = {
+  system_user: 'Usuário do Sistema',
+  user: 'Usuário',
+}
+
+function DiagnosticsBlock({ diagnostics, open }: { diagnostics: CommentDiagnostic[]; open: boolean }) {
+  return (
+    <details open={open} className="mt-3 rounded-lg border border-line bg-panel-2/60 p-3">
+      <summary className="cursor-pointer text-xs font-medium text-fg">Diagnóstico da conexão ({diagnostics.length})</summary>
+      <div className="mt-3 space-y-3">
+        {diagnostics.map((d) => {
+          const canCheckPerms = d.grantedPermissions.length > 0 || d.missingPermissions.length > 0
+          return (
+            <div key={d.accountId} className="rounded-md border border-line bg-ink/30 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-medium text-fg">
+                  {d.accountName} <span className="font-normal text-muted">({d.accountId})</span>
+                </div>
+                <div className="text-muted">
+                  {TOKEN_TYPE_LABEL[d.tokenType] ?? 'Token'} · {d.tokenSuffix ? `••••${d.tokenSuffix}` : 'sem token'}
+                </div>
+              </div>
+              <div className="mt-1 text-muted">
+                {d.activeAds} anúncios ativos · {d.checkedStories} posts lidos · {d.visiblePages} páginas acessíveis
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {REQUIRED_COMMENT_PERMS.map((perm) => {
+                  const missing = d.missingPermissions.includes(perm)
+                  const granted = canCheckPerms && !missing
+                  const cls = missing
+                    ? 'bg-bad/15 text-bad'
+                    : granted
+                      ? 'bg-good/15 text-good'
+                      : 'bg-panel-2 text-muted'
+                  return (
+                    <span key={perm} className={`tag font-mono ${cls}`}>
+                      {missing ? '✗ ' : granted ? '✓ ' : ''}{perm}
+                    </span>
+                  )
+                })}
+              </div>
+              {d.pageErrors.length > 0 && (
+                <ul className="mt-2 space-y-1 border-t border-line/60 pt-2 text-bad">
+                  {d.pageErrors.map((err, i) => (
+                    <li key={`${err.step}-${err.pageId}-${i}`}>
+                      <b>{err.step}{err.pageId ? ` · ${err.pageId}` : ''}:</b> {err.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </details>
+  )
 }
 
 const lines = (t: string) => t.split('\n').map((x) => x.trim()).filter(Boolean)
@@ -25,7 +84,7 @@ export default function CommentsPage() {
 
   const load = useCallback(async () => {
     if (!dashboardId) return
-    const j = await fetch(`/api/comments?${new URLSearchParams({ dashboardId })}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    const j = await fetch(`/api/comments?${new URLSearchParams({ dashboardId })}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
     if (!j) { setError('Não foi possível carregar os comentários.'); return }
     setError(''); setData(j); setDraft(j.settings)
   }, [dashboardId])
@@ -46,8 +105,10 @@ export default function CommentsPage() {
     setBusy('run'); setError('')
     const res = await post({ run: true }).catch(() => null)
     setBusy('')
-    if (!res?.ok) setError('Não foi possível conferir agora.')
-    else await load()
+    if (!res?.ok) { setError('Não foi possível conferir agora.'); return }
+    const json = await res.json().catch(() => null)
+    if (json?.status) setData((prev) => (prev ? { ...prev, status: json.status } : prev))
+    await load()
   }
   const dirty = JSON.stringify(draft) !== JSON.stringify(data.settings)
   const st = data.status
@@ -69,7 +130,13 @@ export default function CommentsPage() {
           </p>
         )}
         {st?.errors.map((e) => <p key={e} role="alert" className="mt-2 text-sm text-bad">{e}</p>)}
-        <p className="mt-3 text-xs text-muted">Precisa das permissões pages_read_engagement e pages_manage_engagement (e pages_show_list) no token da conta, e que o usuário administre a página do anúncio.</p>
+        {st?.diagnostics && st.diagnostics.length > 0 && (
+          <DiagnosticsBlock
+            diagnostics={st.diagnostics}
+            open={Boolean(st.errors.length || st.diagnostics.some((d) => d.missingPermissions.length > 0))}
+          />
+        )}
+        <p className="mt-3 text-xs text-muted">Precisa das permissões pages_show_list, pages_read_engagement, pages_read_user_content e pages_manage_engagement no token da conta, e que o usuário administre a página do anúncio.</p>
       </section>
 
       <section className="card p-4 md:p-5">

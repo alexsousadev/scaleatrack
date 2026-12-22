@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       }
       return NextResponse.json({ imported: rows.rows.length })
     }
-    const token = accessToken || process.env.META_ACCESS_TOKEN
+    const token = String(accessToken || process.env.META_ACCESS_TOKEN || '').trim()
     if (!token) return NextResponse.json({ error: 'token da Meta ausente' }, { status: 400 })
 
     const { accounts, diagnostics } = await listMetaAdAccountsWithDiagnostics(token)

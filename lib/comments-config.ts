@@ -1,5 +1,42 @@
 /** Regras puras da moderacao de comentarios: valem no servidor, na tela e nos testes. */
 
+export const REQUIRED_COMMENT_PERMS = [
+  'pages_show_list',
+  'pages_read_engagement',
+  'pages_read_user_content',
+  'pages_manage_engagement',
+] as const
+
+export type CommentErrorStep = 'anúncios' | 'token da página' | 'ler comentários' | 'moderar comentário'
+
+export type CommentPageError = {
+  pageId: string
+  step: CommentErrorStep
+  message: string
+}
+
+export type CommentDiagnostic = {
+  accountId: string
+  accountName: string
+  tokenType: string
+  tokenSuffix: string
+  grantedPermissions: string[]
+  missingPermissions: string[]
+  visiblePages: number
+  activeAds: number
+  checkedStories: number
+  pageErrors: CommentPageError[]
+}
+
+export type CommentStatus = {
+  at: string
+  checked: number
+  hidden: number
+  replied: number
+  errors: string[]
+  diagnostics?: CommentDiagnostic[]
+}
+
 export type CommentSettings = {
   enabled: boolean
   words: string[]
