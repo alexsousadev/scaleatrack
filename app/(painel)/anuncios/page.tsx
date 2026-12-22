@@ -162,34 +162,30 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
                       aria-pressed={on}
                       onClick={() => onSelect(on ? '' : o.name)}
                       className={`block w-full rounded-lg border p-3 text-left text-sm transition-colors ${
-                        on
-                          ? 'border-brand bg-brand/15'
-                          : isDeactivated
-                            ? 'border-line/70 bg-ink/35 opacity-75 hover:bg-panel-2 hover:opacity-100'
-                            : 'border-line hover:bg-panel-2'
+                        on && isActive
+                          ? 'border-brand bg-brand/20'
+                          : on && isDeactivated
+                            ? 'border-brand bg-panel-2'
+                            : isDeactivated
+                              ? 'border-line/70 bg-ink/35 opacity-75 hover:bg-panel-2 hover:opacity-100'
+                              : 'border-transparent bg-brand/15 hover:bg-brand/20'
                       }`}
                     >
-                      <span className="flex items-center gap-2">
-                        <span
-                          aria-hidden="true"
-                          className={`h-2 w-2 shrink-0 rounded-full ${isPausedOffer && isActive ? 'bg-warn' : isActive ? 'bg-good' : 'bg-muted/50'}`}
-                        />
-                        <span className="min-w-0 flex-1 truncate font-medium" title={o.name}>{o.name}</span>
-                      </span>
+                      <span className="block truncate font-medium" title={o.name}>{o.name}</span>
                       <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         {isPausedOffer && isActive ? (
                           <span
                             className="inline-flex items-center rounded bg-warn/15 px-1.5 py-0.5 text-[11px] font-medium text-warn"
                             title="Oferta marcada em pausa, mas ainda há campanha ativa na Meta"
                           >
-                            Em pausa · {num(activeCount || 1)} {activeCount === 1 ? 'ativa' : 'ativas'}
+                            Em pausa · {num(activeCount || 1)} {(activeCount || 1) === 1 ? 'ativa' : 'ativas'}
                           </span>
                         ) : isActive ? (
                           <span
-                            className="inline-flex items-center rounded bg-good/15 px-1.5 py-0.5 text-[11px] font-medium text-good"
+                            className="inline-flex items-center rounded bg-ink/60 px-1.5 py-0.5 text-[11px] font-medium text-brand"
                             title={activeCount > 0 ? `${num(activeCount)} ${activeCount === 1 ? 'campanha ativa' : 'campanhas ativas'} na Meta` : 'Campanha ativa na Meta'}
                           >
-                            {activeCount > 1 ? `${num(activeCount)} ativas` : 'Ativa'}
+                            {activeCount > 0 ? `${num(activeCount)} ${activeCount === 1 ? 'ativa' : 'ativas'}` : 'Ativa'}
                           </span>
                         ) : (
                           <span
