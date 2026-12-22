@@ -93,10 +93,12 @@ export async function heatmap(dashboardId: string, range: Range, filters: Filter
   const local = `datetime(o.created_at, '${shift}')`
   const oargs: any[] = [dashboardId, range.fromUtc, range.toUtc]
   let ofilter = ''
-  if (filters.adAccountIds?.length) { ofilter = ` AND o.account_id IN (${filters.adAccountIds.map(() => '?').join(',')})`; oargs.push(...filters.adAccountIds) }
+  if (filters.adAccountIds?.length) { ofilter += ` AND o.account_id IN (${filters.adAccountIds.map(() => '?').join(',')})`; oargs.push(...filters.adAccountIds) }
+  if (filters.orderIds) { ofilter += ` AND o.id IN (SELECT value FROM json_each(?))`; oargs.push(JSON.stringify(filters.orderIds)) }
   const sargs: any[] = [dashboardId, range.fromLocal, range.toLocal]
   let sfilter = ''
-  if (filters.adAccountIds?.length) { sfilter = ` AND account_id IN (${filters.adAccountIds.map(() => '?').join(',')})`; sargs.push(...filters.adAccountIds) }
+  if (filters.adAccountIds?.length) { sfilter += ` AND account_id IN (${filters.adAccountIds.map(() => '?').join(',')})`; sargs.push(...filters.adAccountIds) }
+  if (filters.campaignIds) { sfilter += ` AND campaign_id IN (SELECT value FROM json_each(?))`; sargs.push(JSON.stringify(filters.campaignIds)) }
 
   const [orders, spend] = await Promise.all([
     db.execute({

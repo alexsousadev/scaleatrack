@@ -147,7 +147,10 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
   const byHourQuery = db.execute({
     sql: `SELECT CAST(substr(${localTime}, 12, 2) AS INTEGER) AS hour,
                  SUM(CASE WHEN ${APPROVED} THEN o.net_cents ELSE 0 END) AS revenue,
-                 SUM(CASE WHEN ${APPROVED} THEN ${IS_SALE} ELSE 0 END)           AS sales
+                 SUM(CASE WHEN ${APPROVED} THEN ${IS_SALE} ELSE 0 END) AS sales,
+                 SUM(CASE WHEN ${APPROVED} THEN o.cost_cents + o.tax_cents ELSE 0 END) AS cost,
+                 SUM(CASE WHEN ${PENDING} THEN ${IS_SALE} ELSE 0 END) AS pending,
+                 SUM(CASE WHEN o.status = 'refused' THEN ${IS_SALE} ELSE 0 END) AS refused
           FROM orders o WHERE ${where} GROUP BY hour ORDER BY hour`,
     args: [...args],
   })

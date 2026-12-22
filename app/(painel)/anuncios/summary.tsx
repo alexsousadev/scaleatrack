@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import Breakdown from './breakdown'
+import OfferSchedule from './schedule'
 import Icon from '../../components/icons'
 import { decimal, money, num, pct, ratio } from '../../components/ui'
 
@@ -15,7 +16,7 @@ const country = (code: string) => {
   try { return (regions ??= new Intl.DisplayNames('pt-BR', { type: 'region' })).of(code) ?? code } catch { return code }
 }
 
-export default function Summary({ data }: { data: any }) {
+export default function Summary({ data, offer = '' }: { data: any; offer?: string }) {
   const { summary: s, currency } = data
   const share = (v: any, total: number) => (total ? Number(v) / total : 0)
   const paid = Number(s.approved)
@@ -43,14 +44,12 @@ export default function Summary({ data }: { data: any }) {
         </dl>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <OfferSchedule data={data} offer={offer} />
+
+      <div className="grid gap-5 lg:grid-cols-2">
         <Block title="Vendas por produto">
           <Bars empty="Nenhuma venda no período." rows={[...s.products].sort((a: any, b: any) => b.sales - a.sales).map((p: any) => ({ key: p.name, name: Number(p.bump) ? `${p.name} (order bump)` : p.name, count: p.sales, share: share(p.sales, paid) }))} />
         </Block>
-        <Hours data={data} />
-      </div>
-
-      <div className="grid gap-5 lg:grid-cols-3">
         <Block title="Pagamentos e aprovação">
           <Bars empty="Nenhum pedido no período." rows={s.methods.map((m: any) => ({ key: m.method, name: label(METHODS, m.method), detail: `${num(m.sales)} de ${num(m.total)}${Number(m.refused || 0) > 0 ? ` · ${num(m.refused)} rec.` : ''}`, share: Number(m.rate) / 100 }))} />
           {s.initiated > 0 && <p className="mt-4 text-sm text-muted">Taxa geral: <b className="text-fg">{pct(paid / s.initiated)}</b>, {num(paid)} aprovadas de {num(s.initiated)} pedidos.</p>}
@@ -173,37 +172,6 @@ function Funnel({ summary: s }: { summary: any }) {
         </svg>
         <div className="grid grid-cols-5 text-center">{steps.map(([name, v]) => <span key={name} className="min-w-0"><span className="block font-semibold tabular-nums">{num(v)}</span><span className="block text-xs tabular-nums text-muted">{decimal((v / base) * 100, 1)}%</span></span>)}</div>
       </>}
-    </Block>
-  )
-}
-
-function Hours({ data }: { data: any }) {
-  const { hours, currency, hourlySpend, summary } = data
-  const up = Math.max(...hours.map((h: any) => h.revenue), 0), down = Math.max(...hours.map((h: any) => h.spend), 0)
-  const total = up + down
-  const missing = summary.spend - hourlySpend
-  return (
-    <Block title="Vendas × investimento por horário">
-      {!total ? <p className="grid h-48 place-items-center text-sm text-muted">Nenhuma venda ou gasto por hora no período.</p> : <>
-        <ul className="flex h-52 gap-px sm:gap-1">
-          {hours.map((h: any) => {
-            const text = `${h.hour}h: vendas ${money(h.revenue, currency)}, investido ${money(h.spend, currency)}`
-            return (
-              <li key={h.hour} title={text} className="group flex flex-1 flex-col hover:bg-panel-2">
-                <span className="sr-only">{text}</span>
-                <span className="flex items-end border-b border-muted/50" style={{ height: `${(up / total) * 100}%` }}><span className="block w-full rounded-t-sm bg-good" style={{ height: h.revenue ? `max(2px, ${(h.revenue / (up || 1)) * 100}%)` : 0 }} /></span>
-                <span className="block flex-1"><span className="block w-full rounded-b-sm bg-warn" style={{ height: h.spend ? `max(2px, ${(h.spend / (down || 1)) * 100}%)` : 0 }} /></span>
-              </li>
-            )
-          })}
-        </ul>
-        <div className="mt-2 flex gap-px text-xs text-muted sm:gap-1" aria-hidden="true">{hours.map((h: any) => <span key={h.hour} className="relative h-4 flex-1">{h.hour % 4 === 0 && <span className="absolute left-1/2 -translate-x-1/2">{h.hour}h</span>}</span>)}</div>
-        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-          <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-good" />Vendas, até {money(up, currency)} na hora</span>
-          <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-warn" />Investido, até {money(down, currency)} na hora</span>
-        </div>
-      </>}
-      {missing > 100 && <p className="mt-3 text-xs text-muted">{money(missing, currency)} do gasto ainda não têm a hora informada. A Meta é consultada por hora só para os últimos 3 dias.</p>}
     </Block>
   )
 }

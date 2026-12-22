@@ -78,7 +78,7 @@ export default function CampaignsPage() {
       </div>
 
       {tab !== 'vincular' && data?.noAd.length > 0 && !stale && <NoAd rows={data.noAd} currency={data.currency} />}
-      {tab === 'resumo' && (data ? <div aria-busy={stale} className={stale ? 'opacity-50 transition-opacity' : ''}><Summary data={data} /></div> : !error && <Loading rows={4} />)}
+      {tab === 'resumo' && (data ? <div aria-busy={stale} className={stale ? 'opacity-50 transition-opacity' : ''}><Summary data={data} offer={offer} /></div> : !error && <Loading rows={4} />)}
       {tab === 'meta' && <MetaTable key={offer} offer={offer} onStatusChange={() => setVersion((v) => v + 1)} />}
       {tab === 'vincular' && <LinkCampaigns offer={data?.offers.find((o: Offer) => o.name === offer) ?? null} onChange={() => setVersion((v) => v + 1)} />}
     </div>

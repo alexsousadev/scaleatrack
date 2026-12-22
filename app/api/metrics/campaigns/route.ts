@@ -34,7 +34,23 @@ export async function GET(req: NextRequest) {
       getAdObjects(dashboardId, 'ad', range, scope),
     ])
     const spendByHour = new Map((hourly.rows as any[]).map((r) => [Number(r.hour), Number(r.spend)]))
-    const salesByHour = new Map((s.byHour as any[]).map((r) => [Number(r.hour), Number(r.revenue)]))
+    const salesByHour = new Map((s.byHour as any[]).map((r) => [Number(r.hour), r]))
+    const hours = Array.from({ length: 24 }, (_, hour) => {
+      const o = salesByHour.get(hour)
+      const revenue = Number(o?.revenue ?? 0)
+      const spend = spendByHour.get(hour) ?? 0
+      const cost = Number(o?.cost ?? 0)
+      return {
+        hour,
+        sales: Number(o?.sales ?? 0),
+        pending: Number(o?.pending ?? 0),
+        refused: Number(o?.refused ?? 0),
+        revenue,
+        spend,
+        cost,
+        profit: revenue - spend - cost,
+      }
+    })
     const losing = ads.filter((a) => a.status === 'ACTIVE' && a.spend > 0 && a.profit < 0).sort((a, b) => a.profit - b.profit)
 
     return NextResponse.json({
@@ -46,7 +62,7 @@ export async function GET(req: NextRequest) {
         initiated: s.ordersCount.total, approved: s.ordersCount.approved, funnel: s.metaFunnel,
         products: s.byProduct, methods: s.approvalByMethod, sources: s.bySource, placements: s.byPlacement,
       },
-      hours: Array.from({ length: 24 }, (_, hour) => ({ hour, revenue: salesByHour.get(hour) ?? 0, spend: spendByHour.get(hour) ?? 0 })),
+      hours,
       hourlySpend: [...spendByHour.values()].reduce((a, b) => a + b, 0),
       countries: countries.rows, open: open.rows, refused: refusedRows.rows, noAd: noAd.rows,
       losing: { total: losing.reduce((sum, a) => sum + a.profit, 0), ads: losing.slice(0, 20).map((a) => ({ id: a.id, name: a.name, accountName: a.accountName || null, spend: a.spend, sales: a.approvedOrders, pending: a.pendingOrders, refused: a.refusedOrders, profit: a.profit })), count: losing.length },
