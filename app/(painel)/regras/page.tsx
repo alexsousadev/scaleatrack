@@ -22,6 +22,10 @@ export default function RulesPage() {
   const [error, setError] = useState('')
   const [tab, setTab] = useState<'rules' | 'history'>('rules')
   const [filters, setFilters] = useState({ offer: '', level: '', status: '' })
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get('oferta')
+    if (asked) setFilters((f) => (f.offer === asked ? f : { ...f, offer: asked }))
+  }, [])
   const [capOpen, setCapOpen] = useState(false)
   const [form, setForm] = useState<Partial<Rule> | null>(null)
   const [dialog, setDialog] = useState<{ kind: 'live' | 'delete' | 'history'; rule: Rule } | null>(null)

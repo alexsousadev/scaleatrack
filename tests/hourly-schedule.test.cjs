@@ -13,9 +13,11 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
 }).outputText, filename)
 
 const { db, initDb } = require('../lib/db.ts')
-const { buildHourlySchedule, formatHourRanges } = require('../lib/hourly-schedule.ts')
+const { buildHourlySchedule, buildScheduleRules, formatHourRanges, suggestScheduleRule } = require('../lib/hourly-schedule.ts')
 const { heatmap } = require('../lib/insights.ts')
 const { buildRange } = require('../lib/metrics.ts')
+const { cleanRule, isDue, matches } = require('../lib/rule-config.ts')
+const { listRules, saveRule } = require('../lib/rules.ts')
 
 test.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }) })
 
@@ -98,4 +100,123 @@ test('heatmap filtra pedidos e gasto por hora pela oferta selecionada (orderIds 
   assert.equal(h19.revenue, 0)
   assert.equal(h19.spend, 1200)
   assert.equal(h19.profit, -1200)
+})
+
+test('suggestScheduleRule replica oferta matinal (ligar 05h, pausar 11h) e evita madrugada deficitaria', () => {
+  const analysis = buildHourlySchedule([
+    { hour: 0, sales: 0, revenue: 0, spend: 600 },
+    { hour: 1, sales: 0, revenue: 0, spend: 1000 },
+    { hour: 2, sales: 0, revenue: 0, spend: 2200 },
+    { hour: 3, sales: 0, revenue: 0, spend: 2622 },
+    { hour: 4, sales: 1, revenue: 2642, spend: 1800 },
+    { hour: 5, sales: 0, revenue: 0, spend: 1926 },
+    { hour: 6, sales: 2, revenue: 5170, spend: 1623 },
+    { hour: 7, sales: 1, revenue: 2600, spend: 1100 },
+    { hour: 8, sales: 1, revenue: 1500, spend: 1600 },
+    { hour: 9, sales: 0, revenue: 0, spend: 1200 },
+    { hour: 10, sales: 3, revenue: 6190, spend: 1142 },
+    { hour: 11, sales: 0, revenue: 0, spend: 948 },
+    { hour: 12, sales: 0, revenue: 0, spend: 1100 },
+    { hour: 13, sales: 0, revenue: 0, spend: 1000 },
+    { hour: 14, sales: 0, revenue: 0, spend: 1500 },
+    { hour: 15, sales: 0, revenue: 0, spend: 1300 },
+    { hour: 16, sales: 0, revenue: 0, spend: 700 },
+    { hour: 17, sales: 0, revenue: 0, spend: 250 },
+    { hour: 18, sales: 0, revenue: 0, spend: 539 },
+  ])
+
+  const s = suggestScheduleRule(analysis)
+  assert.ok(s)
+  assert.equal(s.windowStart, 6)
+  assert.equal(s.windowEnd, 10)
+  assert.equal(s.activateHour, 5)
+  assert.equal(s.pauseHour, 11)
+  assert.equal(s.inSales, 7)
+  assert.equal(s.totalSales, 8)
+  assert.equal(s.windowLabel, '06h–10h')
+  assert.equal(s.hasSpendData, true)
+  assert.ok(s.savedLoss > 0)
+})
+
+test('suggestScheduleRule trata virada de meia-noite, 24h lucrativo e modo sem gasto horario', () => {
+  const wrap = buildHourlySchedule([
+    { hour: 22, sales: 2, revenue: 6000, spend: 1000 },
+    { hour: 23, sales: 2, revenue: 6000, spend: 1200 },
+    { hour: 0, sales: 1, revenue: 3000, spend: 800 },
+    { hour: 1, sales: 1, revenue: 3000, spend: 900 },
+    { hour: 10, sales: 0, revenue: 0, spend: 3000 },
+    { hour: 14, sales: 0, revenue: 0, spend: 2500 },
+  ])
+  const wrapSug = suggestScheduleRule(wrap)
+  assert.ok(wrapSug)
+  assert.equal(wrapSug.windowStart, 22)
+  assert.equal(wrapSug.windowEnd, 1)
+  assert.equal(wrapSug.activateHour, 21)
+  assert.equal(wrapSug.pauseHour, 2)
+
+  // Tudo lucrativo: nao sugere pausar nada
+  const allGood = buildHourlySchedule(
+    Array.from({ length: 24 }, (_, hour) => ({ hour, sales: 1, revenue: 3000, spend: 1000 })),
+  )
+  assert.equal(suggestScheduleRule(allGood), null)
+
+  // Sem gasto por hora: sugere janela concentrada com >= 75% das vendas
+  const salesOnly = buildHourlySchedule([
+    { hour: 7, sales: 2, revenue: 5000 },
+    { hour: 8, sales: 3, revenue: 7500 },
+    { hour: 9, sales: 2, revenue: 5000 },
+    { hour: 20, sales: 1, revenue: 2500 },
+  ])
+  const salesOnlySug = suggestScheduleRule(salesOnly)
+  assert.ok(salesOnlySug)
+  assert.equal(salesOnlySug.hasSpendData, false)
+  assert.equal(salesOnlySug.windowStart, 7)
+  assert.equal(salesOnlySug.windowEnd, 9)
+  assert.equal(salesOnlySug.activateHour, 6)
+  assert.equal(salesOnlySug.pauseHour, 10)
+})
+
+test('buildScheduleRules gera regras validas em cleanRule, isDue, matches e saveRule', async () => {
+  const longOffer = 'Pacote Completo Manual Defeitos Queijos Com Nome Muito Grande Para Testar O Limite De Caracteres'
+  const { pauseRule, activateRule } = buildScheduleRules({
+    offerName: longOffer,
+    level: 'campaign',
+    activateHour: 5,
+    pauseHour: 11,
+  })
+
+  assert.match(activateRule.name, /^Ligar às 05h · /)
+  assert.match(pauseRule.name, /^Pausar às 11h · /)
+  assert.ok(activateRule.name.length <= 80)
+  assert.ok(pauseRule.name.length <= 80)
+
+  const cleanPause = cleanRule(pauseRule.config)
+  const cleanActivate = cleanRule(activateRule.config)
+  assert.equal(typeof cleanPause, 'object')
+  assert.equal(typeof cleanActivate, 'object')
+  assert.equal(matches(cleanPause.conditions, { spend: 0, sales: 0, cpa: null, roas: null }), true)
+  assert.equal(matches(cleanActivate.conditions, { spend: 0, sales: 0, cpa: null, roas: null }), true)
+
+  // isDue respeita o horario diario no fuso -03:00
+  const started = '2026-12-20T03:00:00.000Z' // 00h BRT
+  const at11 = Date.parse('2026-12-20T14:05:00.000Z') // 11:05 BRT
+  const at05 = Date.parse('2026-12-20T08:05:00.000Z') // 05:05 BRT
+  assert.equal(isDue(cleanActivate, null, started, -3, at05), true)
+  assert.equal(isDue(cleanPause, null, started, -3, at05), false)
+  assert.equal(isDue(cleanPause, null, started, -3, at11), true)
+
+  await initDb()
+  await db.batch([
+    { sql: `INSERT INTO dashboards (id, name, currency, tz_offset) VALUES ('d_sched_rules', 'Dash Rules', 'BRL', -3)` },
+    { sql: `INSERT INTO offers (id, dashboard_id, name, status) VALUES ('off_sched', 'd_sched_rules', 'Manual Queijos', 'active')` },
+  ], 'write')
+
+  const r1 = await saveRule('d_sched_rules', { offerId: 'off_sched', ...pauseRule })
+  const r2 = await saveRule('d_sched_rules', { offerId: 'off_sched', ...activateRule })
+  assert.ok('id' in r1)
+  assert.ok('id' in r2)
+
+  const list = await listRules('d_sched_rules')
+  assert.equal(list.length, 2)
+  assert.ok(list.every((r) => r.live === false && r.enabled === true && r.config.when === 'daily'))
 })

@@ -1,3 +1,5 @@
+import type { Level, RuleConfig } from './rule-config'
+
 export type RawHourRow = {
   hour: number
   sales?: number
@@ -56,6 +58,27 @@ export type ScheduleAnalysis = {
   peakHours: HourBucket[]
   keepRanges: string[]
   pauseRanges: string[]
+}
+
+export type ScheduleRuleSuggestion = {
+  windowStart: number
+  windowEnd: number
+  windowLength: number
+  windowLabel: string
+  activateHour: number
+  pauseHour: number
+  inSales: number
+  totalSales: number
+  inSalesShare: number
+  inRevenue: number
+  inSpend: number
+  inProfit: number
+  inRoas: number | null
+  outSales: number
+  outSpend: number
+  outProfit: number
+  savedLoss: number
+  hasSpendData: boolean
 }
 
 export const DAYPARTS: { id: DaypartId; label: string; hoursLabel: string; startHour: number; endHour: number }[] = [
@@ -194,5 +217,174 @@ export function buildHourlySchedule(raw: RawHourRow[]): ScheduleAnalysis {
     peakHours,
     keepRanges,
     pauseRanges,
+  }
+}
+
+const clampHour = (h: number) => ((Math.trunc(h) % 24) + 24) % 24
+
+/** Encontra a janela contigua de horas que concentra vendas e lucro para sugerir ligar/pausar. */
+export function suggestScheduleRule(analysis: ScheduleAnalysis): ScheduleRuleSuggestion | null {
+  const { hours, totalSales, totalRevenue, totalSpend, totalProfit } = analysis
+  if (totalSales === 0) return null
+  const hasSpendData = totalSpend > 0
+  if (!hasSpendData && totalSales < 2) return null
+
+  type Candidate = {
+    start: number
+    len: number
+    inSales: number
+    inRevenue: number
+    inSpend: number
+    inProfit: number
+    inSalesShare: number
+    outSales: number
+    outSpend: number
+    outProfit: number
+  }
+
+  let best: Candidate | null = null
+  const maxLen = hasSpendData ? 16 : 12
+
+  for (let start = 0; start < 24; start++) {
+    if (hours[start].sales <= 0) continue
+    let inSales = 0
+    let inRevenue = 0
+    let inSpend = 0
+    let inProfit = 0
+
+    for (let len = 1; len <= maxLen; len++) {
+      const idx = (start + len - 1) % 24
+      const h = hours[idx]
+      inSales += h.sales
+      inRevenue += h.revenue
+      inSpend += h.spend
+      inProfit += h.profit
+
+      // Uma janela com ponta sem venda sempre perde para a versao mais enxuta.
+      if (h.sales <= 0) continue
+
+      const inSalesShare = inSales / totalSales
+      const outSales = totalSales - inSales
+      const outSpend = totalSpend - inSpend
+      const outProfit = totalProfit - inProfit
+
+      if (hasSpendData) {
+        if (inSalesShare < 0.6 || outProfit >= 0) continue
+        if (inSales < 2 && outProfit > -1000) continue
+      } else {
+        if (inSalesShare < 0.75) continue
+      }
+
+      const cand: Candidate = {
+        start,
+        len,
+        inSales,
+        inRevenue,
+        inSpend,
+        inProfit,
+        inSalesShare,
+        outSales,
+        outSpend,
+        outProfit,
+      }
+
+      if (!best) {
+        best = cand
+        continue
+      }
+
+      if (hasSpendData) {
+        const better =
+          cand.inProfit > best.inProfit ||
+          (cand.inProfit === best.inProfit && cand.inSalesShare > best.inSalesShare) ||
+          (cand.inProfit === best.inProfit && cand.inSalesShare === best.inSalesShare && cand.len < best.len) ||
+          (cand.inProfit === best.inProfit && cand.inSalesShare === best.inSalesShare && cand.len === best.len && cand.inRevenue > best.inRevenue)
+        if (better) best = cand
+      } else {
+        const score = cand.inSalesShare - 0.03 * cand.len
+        const bestScore = best.inSalesShare - 0.03 * best.len
+        const better =
+          score > bestScore ||
+          (score === bestScore && cand.inRevenue > best.inRevenue) ||
+          (score === bestScore && cand.inRevenue === best.inRevenue && cand.len < best.len)
+        if (better) best = cand
+      }
+    }
+  }
+
+  if (!best) return null
+
+  const windowStart = best.start
+  const windowEnd = (best.start + best.len - 1) % 24
+  const activateHour = (windowStart + 23) % 24
+  const pauseHour = (windowEnd + 1) % 24
+  const windowLabel = windowStart === windowEnd ? padHour(windowStart) : `${padHour(windowStart)}–${padHour(windowEnd)}`
+
+  return {
+    windowStart,
+    windowEnd,
+    windowLength: best.len,
+    windowLabel,
+    activateHour,
+    pauseHour,
+    inSales: best.inSales,
+    totalSales,
+    inSalesShare: best.inSalesShare,
+    inRevenue: best.inRevenue,
+    inSpend: best.inSpend,
+    inProfit: best.inProfit,
+    inRoas: best.inSpend > 0 ? best.inRevenue / best.inSpend : null,
+    outSales: best.outSales,
+    outSpend: best.outSpend,
+    outProfit: best.outProfit,
+    savedLoss: Math.max(0, -best.outProfit),
+    hasSpendData,
+  }
+}
+
+/** Monta o par de regras diarias (pausar e religar) com a hora no inicio para nunca truncar. */
+export function buildScheduleRules(input: {
+  offerName?: string | null
+  level?: Level
+  activateHour: number
+  pauseHour: number
+}): { pauseRule: { name: string; config: RuleConfig }; activateRule: { name: string; config: RuleConfig } } {
+  const level: Level = input.level === 'adset' || input.level === 'ad' ? input.level : 'campaign'
+  const activateHour = clampHour(input.activateHour)
+  const pauseHour = clampHour(input.pauseHour)
+  const rawOffer = String(input.offerName ?? '').trim()
+
+  const formatName = (prefix: string) => {
+    if (!rawOffer) return prefix
+    const maxOfferLen = Math.max(0, 80 - prefix.length - 3)
+    if (maxOfferLen <= 0) return prefix.slice(0, 80)
+    return `${prefix} · ${rawOffer.slice(0, maxOfferLen).trim()}`
+  }
+
+  const baseConfig = (action: 'pause' | 'activate', hour: number): RuleConfig => ({
+    campaigns: [],
+    level,
+    nameFilter: '',
+    action,
+    percent: 0,
+    limitCents: 0,
+    conditions: [{ metric: 'spend', op: 'gte', value: 0 }],
+    period: 'today',
+    when: 'daily',
+    everyMin: 60,
+    hour,
+    maxPerDay: 1,
+    guard: false,
+  })
+
+  return {
+    pauseRule: {
+      name: formatName(`Pausar às ${padHour(pauseHour)}`),
+      config: baseConfig('pause', pauseHour),
+    },
+    activateRule: {
+      name: formatName(`Ligar às ${padHour(activateHour)}`),
+      config: baseConfig('activate', activateHour),
+    },
   }
 }
