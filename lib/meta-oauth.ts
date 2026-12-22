@@ -6,7 +6,7 @@ import { seal } from './secret-box'
 import { parseBase } from './integration-url'
 
 /** Permissoes pedidas no "Conectar com Facebook". */
-export const META_SCOPES = ['ads_management', 'ads_read', 'business_management', 'pages_show_list', 'pages_read_engagement', 'pages_manage_engagement']
+export const META_SCOPES = ['ads_management', 'ads_read', 'business_management', 'pages_show_list', 'pages_read_engagement']
 
 export const metaOAuthConfigured = () => Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET)
 
