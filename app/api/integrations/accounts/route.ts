@@ -75,7 +75,16 @@ export async function POST(req: NextRequest) {
         ],
       })
     }
-    return NextResponse.json({ imported: accounts.length, diagnostics })
+    // A mesma conta pode estar em outras operacoes com o token antigo (vencido): o token novo provou acesso, entao vale para todas.
+    let refreshed = 0
+    if (accounts.length) {
+      const r = await db.execute({
+        sql: `UPDATE ad_accounts SET access_token = ? WHERE platform = 'meta' AND dashboard_id <> ? AND account_id IN (SELECT value FROM json_each(?))`,
+        args: [seal(token), dashboardId, JSON.stringify(accounts.map((a) => a.accountId))],
+      })
+      refreshed = r.rowsAffected
+    }
+    return NextResponse.json({ imported: accounts.length, refreshed, diagnostics })
   } catch (e) {
     return errorResponse(e)
   }
