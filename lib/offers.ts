@@ -111,8 +111,14 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
       args: [dashboardId, range.fromUtc, range.toUtc, ...accounts],
     }),
     db.execute({
-      sql: `SELECT o.object_id, o.account_id FROM ad_objects o JOIN ad_accounts a ON a.dashboard_id = o.dashboard_id AND a.account_id = o.account_id
-            WHERE o.dashboard_id = ? AND o.level = 'campaign' AND o.effective_status = 'ACTIVE' AND a.enabled = 1`,
+      sql: `SELECT o.object_id, o.account_id
+            FROM ad_objects o
+            JOIN ad_accounts a ON a.dashboard_id = o.dashboard_id AND a.account_id = o.account_id
+            WHERE o.dashboard_id = ? AND o.level = 'campaign' AND o.effective_status = 'ACTIVE' AND a.enabled = 1
+              AND (
+                NOT EXISTS (SELECT 1 FROM ad_objects x WHERE x.dashboard_id = o.dashboard_id AND x.campaign_id = o.object_id AND x.level = 'ad')
+                OR EXISTS (SELECT 1 FROM ad_objects x WHERE x.dashboard_id = o.dashboard_id AND x.campaign_id = o.object_id AND x.level = 'ad' AND x.effective_status = 'ACTIVE')
+              )`,
       args: [dashboardId],
     }),
     db.execute({
@@ -122,9 +128,9 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
   ])
 
   const accountNames = new Map((accountsList.rows as any[]).map((a) => [String(a.account_id), String(a.name || a.account_id)]))
-  const offers = new Map<string, { id: string | null; name: string; revenue: number; spend: number; cost: number; sales: number; pending: number; refused: number; refusedRevenue: number; campaigns: number; active: boolean; paused: boolean; accountSet: Set<string> }>()
+  const offers = new Map<string, { id: string | null; name: string; revenue: number; spend: number; cost: number; sales: number; pending: number; refused: number; refusedRevenue: number; campaigns: number; active: boolean; activeCampaigns: number; paused: boolean; accountSet: Set<string> }>()
   const entry = (name: string) => {
-    const row = offers.get(name) ?? { id: resolver.idOf(name), name, revenue: 0, spend: 0, cost: 0, sales: 0, pending: 0, refused: 0, refusedRevenue: 0, campaigns: 0, active: false, paused: resolver.isPaused(name), accountSet: new Set<string>() }
+    const row = offers.get(name) ?? { id: resolver.idOf(name), name, revenue: 0, spend: 0, cost: 0, sales: 0, pending: 0, refused: 0, refusedRevenue: 0, campaigns: 0, active: false, activeCampaigns: 0, paused: resolver.isPaused(name), accountSet: new Set<string>() }
     offers.set(name, row)
     return row
   }
@@ -136,14 +142,22 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
     const accId = r.account_id ? String(r.account_id) : activeMap.get(String(r.campaign_id))
     const accName = accId ? accountNames.get(accId) : undefined
     if (accName) row.accountSet.add(accName)
-    if (row.name !== NO_OFFER && activeMap.has(String(r.campaign_id))) row.active = true
+    if (row.name === NO_OFFER && activeMap.has(String(r.campaign_id))) {
+      row.active = true
+      row.activeCampaigns++
+    }
   }
   for (const [campId, accId] of activeMap) {
     const offerName = resolver.ofCampaign(campId)
     if (!offerName) continue
     const row = offers.get(offerName)
+    if (!row) continue
     const accName = accountNames.get(accId)
-    if (row && accName) row.accountSet.add(accName)
+    if (accName) row.accountSet.add(accName)
+    if (row.name !== NO_OFFER) {
+      row.active = true
+      row.activeCampaigns++
+    }
   }
   const sales: { pending: boolean; id: any; product: any; bump: boolean; offer: string; createdAt: any; revenue: number }[] = []
   for (const r of orders.rows as any[]) {

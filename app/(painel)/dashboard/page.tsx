@@ -280,7 +280,7 @@ function Offers({ title, tone, rows, currency, empty }: { title: string; tone: '
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <Link href={`/anuncios?oferta=${encodeURIComponent(r.name)}&aba=resumo`} className="truncate font-medium underline-offset-4 hover:text-brand hover:underline" title={`${r.name}: ver funil`}>{r.name}</Link>
-                  {r.paused ? <span className="tag bg-warn/15 text-warn">Em pausa</span> : r.active && <span className="tag bg-brand/15 text-brand">Ativa</span>}
+                  {r.paused ? <span className="tag bg-warn/15 text-warn">Em pausa</span> : r.active ? <span className="tag bg-brand/15 text-brand">Ativa</span> : <span className="tag bg-panel-2 text-muted">Desativada</span>}
                 </div>
                 <div className="mt-0.5 truncate text-xs text-muted">
                   {r.spend > 0 ? `ROAS ${ratio(r.roas)}x · ` : ''}{num(r.sales)} {r.sales === 1 ? 'venda' : 'vendas'} · {r.spend > 0 ? `gasto ${money(r.spend, currency)}` : 'sem gasto registrado'}{Number(r.refused || 0) > 0 && <span className="text-warn"> · {num(r.refused)} {Number(r.refused) === 1 ? 'recusada' : 'recusadas'}</span>}

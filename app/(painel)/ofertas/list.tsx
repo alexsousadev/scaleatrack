@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { cachedJson } from '../../components/cached-json'
+import { cachedJson, clearCachedJson } from '../../components/cached-json'
 import LinkOffer from '../../components/link-offer'
 import Icon from '../../components/icons'
 import { decimal, money, num, pct, useQuery } from '../../components/ui'
@@ -78,6 +78,7 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
     setChanged((c) => ({ ...c, [o.id]: next }))
     try {
       await sendOffer('PATCH', { dashboardId, id: o.id, status: next })
+      clearCachedJson()
       await reload()
     } catch (e: any) { setError(e.message) }
     setChanged(({ [o.id]: _, ...rest }) => rest)

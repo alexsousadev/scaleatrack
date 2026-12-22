@@ -2,7 +2,7 @@
 
 import { toCsv } from '@/lib/csv'
 import Link from 'next/link'
-import { cachedJson } from '../../components/cached-json'
+import { cachedJson, clearCachedJson } from '../../components/cached-json'
 import Thumb, { type Media } from '../../components/ad-thumb'
 import Icon from '../../components/icons'
 import MetricGuide from '../../components/metric-guide'
@@ -186,7 +186,7 @@ function bidOrBudgetLabel(r: any, currency: string, edit?: (kind: 'budget' | 'bi
   return <span className="text-muted">-</span>
 }
 
-export default function MetaTable({ offer }: { offer: string }) {
+export default function MetaTable({ offer, onStatusChange }: { offer: string; onStatusChange?: () => void }) {
   const query = useQuery()
   const { currency, dashboardId } = usePanel()
   const [level, setLevel] = useState<LevelId>('campaign')
@@ -350,6 +350,13 @@ export default function MetaTable({ offer }: { offer: string }) {
 
   const open = (row: any) => { if (level !== 'account') setPreview({ id: String(row.id), level, name: row.name }) }
 
+  function notifyStatusChange() {
+    clearCachedJson('/api/metrics/campaigns')
+    clearCachedJson('/api/metrics/summary')
+    clearCachedJson('/api/offers/results')
+    onStatusChange?.()
+  }
+
   async function turn(row: any, on: boolean) {
     setAsking(null)
     setNotice(null)
@@ -359,6 +366,7 @@ export default function MetaTable({ offer }: { offer: string }) {
     if (res?.ok && j) {
       setChanged((c) => ({ ...c, [row.id]: { ...c[row.id], ownStatus: j.status, status: j.effective } }))
       setNotice({ text: `${row.name}: ${on ? 'ligado' : 'desligado'} na Meta.`, undo: on ? undefined : row })
+      notifyStatusChange()
     } else setNotice({ bad: true, text: `${row.name}: nada mudou. ${[j?.error || 'A Meta não respondeu.', j?.help].filter(Boolean).join(' ')}` })
     setSwitching((s) => { const next = new Set(s); next.delete(row.id); return next })
   }
@@ -414,6 +422,7 @@ export default function MetaTable({ offer }: { offer: string }) {
     const j = await res?.json().catch(() => null)
     const results: { id: string; ok: boolean; status?: string; effective?: string; error?: string }[] = res?.ok && j?.results ? j.results : []
     setChanged((c) => ({ ...c, ...Object.fromEntries(results.filter((x) => x.ok).map((x) => [x.id, { ...c[x.id], ownStatus: x.status, status: x.effective }])) }))
+    if (res?.ok && results.some((x) => x.ok)) notifyStatusChange()
     const failed = results.filter((x) => !x.ok)
     setNotice(res?.ok
       ? failed.length

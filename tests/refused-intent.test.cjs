@@ -253,3 +253,51 @@ test('regras aceitam metrica refused e avaliam corretamente', () => {
   assert.equal(matches(cfg.conditions, { spend: 6000, sales: 0, refused: 0, cpa: null, roas: 0 }), true)
   assert.equal(matches(cfg.conditions, { spend: 6000, sales: 0, refused: 2, cpa: null, roas: 0 }), false)
 })
+
+test('getOffers sinaliza oferta ativa e desativada considerando campanhas e anuncios pausados', async () => {
+  await initDb()
+  const day = localDate(0)
+  await db.batch([
+    { sql: `INSERT INTO dashboards (id, name, currency, tz_offset) VALUES ('d_offer_status', 'Op Status', 'BRL', ?)`, args: [TZ] },
+    { sql: `INSERT INTO ad_accounts (id, dashboard_id, platform, account_id, name, enabled, currency) VALUES ('acc_st', 'd_offer_status', 'meta', 'act_st', 'Conta Status', 1, 'BRL')` },
+    { sql: `INSERT INTO offers (id, dashboard_id, name, status) VALUES
+      ('off_paused_camps', 'd_offer_status', 'Oferta Camps Pausadas', 'active'),
+      ('off_paused_ads', 'd_offer_status', 'Oferta Ads Pausados', 'active'),
+      ('off_live_zero_spend', 'd_offer_status', 'Oferta Viva Sem Gasto', 'active')` },
+    { sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, adset_id, name, status, effective_status) VALUES
+      ('d_offer_status', 'meta', 'campaign', 'c_p1', 'act_st', NULL, NULL, 'Camp Pausada', 'PAUSED', 'PAUSED'),
+      ('d_offer_status', 'meta', 'ad', 'a_p1', 'act_st', 'c_p1', 's_p1', 'Ad Pausado', 'PAUSED', 'CAMPAIGN_PAUSED'),
+      ('d_offer_status', 'meta', 'campaign', 'c_pa', 'act_st', NULL, NULL, 'Camp Aberta Ads Pausados', 'ACTIVE', 'ACTIVE'),
+      ('d_offer_status', 'meta', 'ad', 'a_pa1', 'act_st', 'c_pa', 's_pa', 'Ad Pausado 1', 'PAUSED', 'PAUSED'),
+      ('d_offer_status', 'meta', 'ad', 'a_pa2', 'act_st', 'c_pa', 's_pa', 'Ad Pausado 2', 'ACTIVE', 'ADSET_PAUSED'),
+      ('d_offer_status', 'meta', 'campaign', 'c_ls_old', 'act_st', NULL, NULL, 'Camp Antiga Pausada', 'PAUSED', 'PAUSED'),
+      ('d_offer_status', 'meta', 'campaign', 'c_ls_new', 'act_st', NULL, NULL, 'Camp Nova Ativa', 'ACTIVE', 'ACTIVE'),
+      ('d_offer_status', 'meta', 'ad', 'a_ls_new', 'act_st', 'c_ls_new', 's_ls_new', 'Ad Ativo Novo', 'ACTIVE', 'ACTIVE')` },
+    { sql: `INSERT INTO offer_links (dashboard_id, object_id, level, offer_id) VALUES
+      ('d_offer_status', 'c_p1', 'campaign', 'off_paused_camps'),
+      ('d_offer_status', 'c_pa', 'campaign', 'off_paused_ads'),
+      ('d_offer_status', 'c_ls_old', 'campaign', 'off_live_zero_spend'),
+      ('d_offer_status', 'c_ls_new', 'campaign', 'off_live_zero_spend')` },
+    { sql: `INSERT INTO ad_insights (dashboard_id, platform, account_id, campaign_id, adset_id, ad_id, date, spend_cents, impressions, clicks, link_clicks, reach, initiate_checkouts) VALUES
+      ('d_offer_status', 'meta', 'act_st', 'c_p1', 's_p1', 'a_p1', ?, 1500, 300, 10, 8, 250, 0),
+      ('d_offer_status', 'meta', 'act_st', 'c_pa', 's_pa', 'a_pa1', ?, 2000, 400, 12, 9, 300, 0),
+      ('d_offer_status', 'meta', 'act_st', 'c_ls_old', 's_ls_old', 'a_ls_old', ?, 1000, 200, 6, 4, 180, 0)`,
+      args: [day, day, day],
+    },
+  ], 'write')
+
+  const res = await getOffers('d_offer_status', buildRange(day, day, TZ))
+  const all = [...res.positive, ...res.negative]
+
+  const pausedCamps = all.find((o) => o.id === 'off_paused_camps')
+  assert.equal(pausedCamps?.active, false)
+  assert.equal(pausedCamps?.activeCampaigns, 0)
+
+  const pausedAds = all.find((o) => o.id === 'off_paused_ads')
+  assert.equal(pausedAds?.active, false)
+  assert.equal(pausedAds?.activeCampaigns, 0)
+
+  const liveZeroSpend = all.find((o) => o.id === 'off_live_zero_spend')
+  assert.equal(liveZeroSpend?.active, true)
+  assert.equal(liveZeroSpend?.activeCampaigns, 1)
+})
