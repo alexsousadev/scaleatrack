@@ -46,6 +46,7 @@ export async function GET(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }
   try {
+    await initDb()
     const b = await req.json()
     const offer = await findOffer(String(b.dashboardId || ''), String(b.id || ''))
     if (!offer) return NextResponse.json({ error: 'Oferta não encontrada.' }, { status: 404 })

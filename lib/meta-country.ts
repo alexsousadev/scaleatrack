@@ -13,7 +13,7 @@ export async function syncMetaCountry(opts: {
   )
   const stmts = rows.filter((r) => r.country && r.date_start).map((r) => ({
     sql: `INSERT INTO ad_country (dashboard_id, ad_account_id, date, country, spend_cents, impressions, clicks) VALUES (?,?,?,?,?,?,?)
-          ON CONFLICT (ad_account_id, date, country) DO UPDATE SET spend_cents = excluded.spend_cents, impressions = excluded.impressions, clicks = excluded.clicks, dashboard_id = excluded.dashboard_id`,
+          ON CONFLICT (dashboard_id, ad_account_id, date, country) DO UPDATE SET spend_cents = excluded.spend_cents, impressions = excluded.impressions, clicks = excluded.clicks`,
     args: [dashboardId, accountId, r.date_start, String(r.country).toUpperCase(), convert(Math.round(parseFloat(r.spend || '0') * 100), r.date_start), parseInt(r.impressions || '0', 10) || 0, parseInt(r.clicks || '0', 10) || 0],
   }))
   for (let i = 0; i < stmts.length; i += 200) await db.batch(stmts.slice(i, i + 200), 'write')

@@ -33,15 +33,42 @@ function safeEqual(a: string, b: string) {
   return x.length === y.length && timingSafeEqual(x, y)
 }
 
+const privateV4 = (a: number, b: number) =>
+  a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+  (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224
+
 /** IP de rede interna, loopback, link-local ou metadata: o servidor nunca deve falar com eles por conta de dado externo. */
 export function privateIp(ip: string) {
-  const v = ip.toLowerCase().replace(/^::ffff:/, '')
-  if (isIP(v) === 4) {
+  const v = ip.trim().toLowerCase()
+  const family = isIP(v)
+  if (family === 4) {
     const [a, b] = v.split('.').map(Number)
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224
+    return privateV4(a, b)
   }
-  if (isIP(v) === 6) return v === '::' || v === '::1' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v)
+  if (family === 6) {
+    // Node URL converte ::ffff:127.0.0.1 para ::ffff:7f00:1; decodifica as duas formas antes de checar a faixa IPv4.
+    const mapped = v.match(/^(?:::|(?:0{1,4}:){5})ffff:(.+)$/)
+    if (mapped) {
+      const rest = mapped[1]
+      if (isIP(rest) === 4) {
+        const [a, b] = rest.split('.').map(Number)
+        return privateV4(a, b)
+      }
+      const hex = rest.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
+      if (hex) {
+        const hi = parseInt(hex[1], 16)
+        return privateV4(hi >> 8, hi & 0xff)
+      }
+      return true
+    }
+    if (
+      v === '::' || v === '::1' ||
+      /^::ffff:/.test(v) || /^(?:0{1,4}:){5}ffff:/.test(v) ||
+      /^64:ff9b:/.test(v) || /^ff/.test(v) || /^f[cd]/.test(v) || /^fe[89ab]/.test(v)
+    ) return true
+    if (/^(?:0+:){5,7}(?:0+|1|ffff:)/.test(v) || /^0+::/.test(v)) return true
+    return false
+  }
   return true
 }
 

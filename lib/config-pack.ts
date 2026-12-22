@@ -63,7 +63,7 @@ export async function importPack(dashboardId: string, pack: Pack, chosen: Sectio
         const current = await getRecovery()
         await saveRecovery({ ...current, delays: pack.recovery!.delays, discountHours: pack.recovery!.discountHours, templates: pack.recovery!.templates })
       }
-      plan.push({ section, label: 'Recuperação: prazos e e-mails', count: 1, notes: ['Remetente, chaves e modos por oferta não são alterados.'] })
+      plan.push({ section, label: 'Recuperação: prazos e e-mails', count: 1, notes: ['Configuração global de recuperação (vale para todas as operações). Remetente, chaves e modos por oferta não são alterados.'] })
     } else if (section === 'launchTemplates') {
       if (apply) {
         for (const t of pack.launchTemplates!) {

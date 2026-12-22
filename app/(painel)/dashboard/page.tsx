@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { createPortal } from 'react-dom'
 import MetricGuide from '../../components/metric-guide'
 import { metricBand, BAND_LABELS } from '../../../lib/metric-thresholds'
+import { toCsv } from '../../../lib/csv'
 import { useEffect, useRef, useState } from 'react'
 import BarChart from '../../components/bar-chart'
 import { cachedJson } from '../../components/cached-json'
@@ -78,15 +79,15 @@ export default function DashboardPage() {
       ['Vendas Recusadas', String(data.ordersCount?.refused || 0)],
       ['Período', `${from} até ${to}`],
     ]
-    const csvContent =
-      'data:text/csv;charset=utf-8,' + rows.map((e) => e.map((c) => `"${c}"`).join(',')).join('\n')
-    const encodedUri = encodeURI(csvContent)
+    const blob = new Blob(['\uFEFF' + toCsv(rows)], { type: 'text/csv;charset=utf-8' })
+    const href = URL.createObjectURL(blob)
     const link = document.createElement('a')
-    link.setAttribute('href', encodedUri)
-    link.setAttribute('download', `dashboard_${from}_${to}.csv`)
+    link.href = href
+    link.download = `dashboard_${from}_${to}.csv`
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
+    URL.revokeObjectURL(href)
   }
 
   if (loading && !data) return <Loading rows={5} label="Carregando métricas" />

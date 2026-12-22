@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { dashboardExists, db, newId } from '@/lib/db'
-import { findOffer } from '@/lib/offer-config'
-import { normalizeVisitorId } from '@/lib/attribution'
+import { findOffer, offerOfPage, pixelsFor } from '@/lib/offer-config'
+import { domainAllowed, normalizeVisitorId } from '@/lib/attribution'
 import { splitNameId } from '@/lib/utm'
 import { corsHeaders } from '@/lib/first-party'
 
@@ -51,9 +51,14 @@ export async function POST(req: NextRequest) {
   const ua = req.headers.get('user-agent') || ''
   const device = /mobi|android|iphone|ipad/i.test(ua) ? 'mobile' : 'desktop'
   const utm = text(body.utmContent, 300)
+  const url = text(body.url, 2000)
   let path: string | null = null
-  try { path = text(new URL(String(body.url)).pathname, 300) } catch {}
-  const offerId = (await findOffer(dashboardId, text(body.offerId, 64)))?.id ?? null
+  try { if (url) path = text(new URL(url).pathname, 300) } catch {}
+  const offerId = (await findOffer(dashboardId, text(body.offerId, 64)))?.id ?? (await offerOfPage(dashboardId, url))?.id ?? null
+  const pixels = await pixelsFor(dashboardId, offerId)
+  if (pixels.length && pixels.every((p) => String(p.allowed_domain ?? '').trim()) && !pixels.some((p) => domainAllowed(p.allowed_domain, url))) {
+    return NextResponse.json({ ok: false }, { status: 403, headers })
+  }
 
   await db.execute({
     sql: `INSERT INTO page_metrics (id, dashboard_id, offer_id, visitor_id, session_id, ad_id, utm_content, path, device, ttfb_ms, lcp_ms, max_scroll, time_ms)

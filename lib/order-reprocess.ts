@@ -15,10 +15,10 @@ export async function reprocessOrder(dashboardId: string, id: string): Promise<{
     const r = await createManualOrder(dashboardId, { ...payload, sendToMeta: false })
     return { ok: true, trafficSource: r.trafficSource }
   }
-  const order = normalize(integrationPlatform(o.platform, o.integration_name), payload)
-  if (!order) return { error: 'O adaptador não reconheceu este webhook.' }
   const [kind, hookId] = String(o.integration_id || '').split(':')
-  const hook: any = hookId ? (await db.execute({ sql: kind === 'token' ? `SELECT currency FROM api_tokens WHERE id = ?` : `SELECT currency FROM webhooks WHERE id = ?`, args: [hookId] })).rows[0] : null
+  const hook: any = hookId ? (await db.execute({ sql: kind === 'token' ? `SELECT platform, currency FROM api_tokens WHERE id = ?` : `SELECT platform, currency FROM webhooks WHERE id = ?`, args: [hookId] })).rows[0] : null
+  const order = normalize(integrationPlatform(hook?.platform ?? o.platform, o.integration_name), payload)
+  if (!order) return { error: 'O adaptador não reconheceu este webhook.' }
   const r = await ingestOrder(dashboardId, String(o.platform), order, payload, o.integration_id ? { id: String(o.integration_id), name: String(o.integration_name || o.platform), currency: hook?.currency } : undefined)
   return { ok: true, trafficSource: r.trafficSource }
 }

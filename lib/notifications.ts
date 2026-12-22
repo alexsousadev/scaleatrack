@@ -4,7 +4,7 @@ import { db, initDb } from './db'
 import { parseBase } from './integration-url'
 import { seal, unseal } from './secret-box'
 import { buildRange, getSummary } from './metrics'
-import { dispatchOutbound } from './outbound'
+import { dispatchOutbound, type HookEvent } from './outbound'
 import { cleanSettings, dueSummaryHour, isQuiet, type NotificationSettings } from './notification-settings'
 
 export async function getSettings(): Promise<NotificationSettings> {
@@ -105,7 +105,9 @@ export async function notifyOrder(dashboardId: string, platform: string, order: 
   if (happened && Date.now() - new Date(happened).getTime() > 864e5) return
 
   const settings = await getSettings()
-  if (!settings.enabled || (type.kind === 'refund' && !settings.refunds) || (type.kind === 'pending' && !settings.pending)) return
+  const pushEnabled = settings.enabled && !(type.kind === 'refund' && !settings.refunds) && !(type.kind === 'pending' && !settings.pending)
+  const outboundEvent: HookEvent | null = type.kind === 'sale' ? 'venda_aprovada' : type.kind === 'refund' ? 'reembolso' : null
+  if (!pushEnabled && !outboundEvent) return
   const op = await operation(dashboardId)
   if (!op) return
 
@@ -120,23 +122,29 @@ export async function notifyOrder(dashboardId: string, platform: string, order: 
     amount,
     url: '/pedidos',
   }
-  const quiet = isQuiet(settings, op.hour)
+  const silent = !pushEnabled || isQuiet(settings, op.hour)
   const key = `${platform}-${order.externalId}-${order.status}`
-  if (await record(dashboardId, key, type.kind, message, quiet)) {
-    if (type.kind !== 'pending') dispatchOutbound(dashboardId, type.kind === 'sale' ? 'venda_aprovada' : 'reembolso', { title: message.title, body: message.body, amount, platform, orderId: order.externalId, status: order.status })
-    if (!quiet) await sendPush({ ...message, tag: key })
+  if (await record(dashboardId, key, type.kind, message, silent)) {
+    const tasks: Promise<unknown>[] = []
+    if (outboundEvent) {
+      tasks.push(dispatchOutbound(dashboardId, outboundEvent, { title: message.title, body: message.body, amount, platform, orderId: order.externalId, status: order.status }))
+    }
+    if (!silent) tasks.push(sendPush({ ...message, tag: key }))
+    await Promise.allSettled(tasks)
   }
 }
 
 /** Regra que agiu (ou falhou) na Meta. */
 export async function notifyRule(dashboardId: string, key: string, title: string, body: string, url = '/regras') {
   const [settings, op] = await Promise.all([getSettings(), operation(dashboardId)])
-  if (!settings.enabled || !op) return
+  if (!op) return
   const message: Message = { title, body: [body, op.label].filter(Boolean).join(' · '), url }
-  const quiet = isQuiet(settings, op.hour)
-  if (await record(dashboardId, key, 'rule', message, quiet)) {
-    dispatchOutbound(dashboardId, key.startsWith('stoploss-') ? 'stop_loss' : 'regra_executada', { title: message.title, body: message.body })
-    if (!quiet) await sendPush({ ...message, tag: key })
+  const silent = !settings.enabled || isQuiet(settings, op.hour)
+  if (await record(dashboardId, key, 'rule', message, silent)) {
+    await Promise.allSettled([
+      dispatchOutbound(dashboardId, key.startsWith('stoploss-') ? 'stop_loss' : 'regra_executada', { title: message.title, body: message.body }),
+      ...(!silent ? [sendPush({ ...message, tag: key })] : []),
+    ])
   }
 }
 

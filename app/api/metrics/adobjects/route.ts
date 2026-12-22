@@ -8,11 +8,15 @@ import { errorResponse, readContext } from '@/lib/request'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
+const VALID_LEVELS = new Set(['account', 'campaign', 'adset', 'ad'])
+
 export async function GET(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }
   try {
+    const rawLevel = req.nextUrl.searchParams.get('level') || 'campaign'
+    if (!VALID_LEVELS.has(rawLevel)) return NextResponse.json({ error: 'Nível inválido.' }, { status: 400 })
+    const level = rawLevel as 'account' | 'campaign' | 'adset' | 'ad'
     const { dashboardId, range, filters, currency } = await readContext(req)
-    const level = (req.nextUrl.searchParams.get('level') || 'campaign') as 'account' | 'campaign' | 'adset' | 'ad'
     const parentId = req.nextUrl.searchParams.get('parentId')
     const offer = req.nextUrl.searchParams.get('offer')
     if (offer) Object.assign(filters, await offerScope(dashboardId, range, offer))

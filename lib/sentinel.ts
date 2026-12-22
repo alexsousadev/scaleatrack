@@ -164,7 +164,6 @@ async function cloneAlerts(d: Dash): Promise<Alert[]> {
 
 export async function runSentinel() {
   await initDb()
-  await db.execute(`CREATE TABLE IF NOT EXISTS sentinel_alerts (key TEXT PRIMARY KEY, sent_at INTEGER NOT NULL)`)
   const settings = await getSettings()
   if (!settings.enabled) return { alerts: 0, sent: 0 }
   const dashboards = ((await db.execute(`SELECT id, name, tz_offset FROM dashboards`)).rows as any[]).map((r): Dash => ({ id: String(r.id), name: String(r.name), tz: n(r.tz_offset ?? -3) }))

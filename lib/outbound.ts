@@ -1,22 +1,13 @@
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { db, initDb, newId } from './db'
+import { privateIp } from './recovery'
 import { seal, unseal } from './secret-box'
 
 export const HOOK_KINDS = ['telegram', 'discord', 'slack', 'webhook'] as const
 export const HOOK_EVENTS = ['venda_aprovada', 'reembolso', 'regra_executada', 'stop_loss'] as const
 export type HookKind = (typeof HOOK_KINDS)[number]
 export type HookEvent = (typeof HOOK_EVENTS)[number]
-
-function privateIp(ip: string) {
-  if (ip.includes(':')) {
-    const v = ip.toLowerCase()
-    if (v.startsWith('::ffff:')) return privateIp(v.slice(7))
-    return v === '::1' || v === '::' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v)
-  }
-  const [a, b] = ip.split('.').map(Number)
-  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224
-}
 
 /** So https, sem credenciais, sem host interno. Devolve a URL limpa ou lanca com mensagem para a tela. */
 export function validateHookUrl(raw: string, kind?: string) {
@@ -91,9 +82,9 @@ export async function sendHook(hook: { kind: string; url: string; chat_id?: stri
 export const hookText = (event: string, payload: Record<string, unknown>) =>
   [payload.title, payload.body].filter(Boolean).join('\n') || event
 
-/** Dispara os destinos da operacao que escutam o evento. Nunca lanca e nao espera resposta. */
-export function dispatchOutbound(dashboardId: string, event: HookEvent, payload: Record<string, unknown>) {
-  void (async () => {
+/** Dispara os destinos da operacao que escutam o evento. Nunca lanca; pode ser aguardado em contexto serverless. */
+export async function dispatchOutbound(dashboardId: string, event: HookEvent, payload: Record<string, unknown>): Promise<void> {
+  try {
     await initDb()
     const r = await db.execute({ sql: `SELECT kind, url, chat_id, events FROM outbound_hooks WHERE dashboard_id = ? AND active = 1`, args: [dashboardId] })
     const text = hookText(event, payload)
@@ -101,7 +92,9 @@ export function dispatchOutbound(dashboardId: string, event: HookEvent, payload:
       try { await sendHook({ kind: String(h.kind), url: unseal(String(h.url)), chat_id: h.chat_id ? String(h.chat_id) : null }, event, payload, text) }
       catch (e: any) { console.warn('Webhook de saída:', e?.message) }
     }))
-  })().catch((e) => console.warn('Webhook de saída:', e?.message))
+  } catch (e: any) {
+    console.warn('Webhook de saída:', e?.message)
+  }
 }
 
 export async function listHooks(dashboardId: string) {

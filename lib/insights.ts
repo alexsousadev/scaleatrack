@@ -37,16 +37,55 @@ export async function saveGoal(dashboardId: string, input: any): Promise<Goal> {
 
 const pctDelta = (now: number, before: number) => (before > 0 ? (now - before) / before : before === 0 && now === 0 ? 0 : null)
 
+const CACHE_MAX = 200
+const MONTH_TTL_MS = 5 * 60 * 1000
+const HIST_TTL_MS = 15 * 60 * 1000
+const PREV_TTL_MS = 5 * 60 * 1000
+const cache = new Map<string, { at: number; value: Promise<any> }>()
+
+function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const now = Date.now()
+  const hit = cache.get(key)
+  if (hit && hit.at > now) return hit.value
+  if (cache.size >= CACHE_MAX) {
+    for (const [k, v] of cache) if (v.at <= now) cache.delete(k)
+    if (cache.size >= CACHE_MAX) {
+      const oldest = cache.keys().next().value
+      if (oldest !== undefined) cache.delete(oldest)
+    }
+  }
+  const value = load()
+  cache.set(key, { at: now + ttlMs, value })
+  value.catch(() => cache.delete(key))
+  return value
+}
+
+const sortList = (xs?: string[] | null) => (xs?.length ? [...xs].sort() : null)
+const filtersKey = (f: Filters) =>
+  JSON.stringify({
+    p: sortList(f.productNames),
+    pl: sortList(f.platforms),
+    ts: f.trafficSource ?? null,
+    a: sortList(f.adAccountIds),
+    o: sortList(f.orderIds),
+    c: sortList(f.campaignIds),
+  })
+
 /** Deltas, meta e projecao que acompanham o resumo do dashboard. */
 export async function summaryExtras(dashboardId: string, range: Range, filters: Filters, tzOffset: number, current: Awaited<ReturnType<typeof getSummary>>) {
   const prevRange = previousRange(range, tzOffset)
   const today = new Date(Date.now() + tzOffset * 3600 * 1000).toISOString().slice(0, 10)
   const month = today.slice(0, 7)
+  const fKey = filtersKey(filters)
   const goal = await getGoal(dashboardId)
   const monthRange = goal.monthlyCents > 0 ? buildRange(`${month}-01`, today, tzOffset) : null
   const [prev, monthSummary] = await Promise.all([
-    getSummary(dashboardId, prevRange, filters),
-    monthRange ? getSummary(dashboardId, monthRange, filters) : null,
+    prevRange.toLocal < today
+      ? cached(`prev:${dashboardId}:${prevRange.fromLocal}:${prevRange.toLocal}:${fKey}`, PREV_TTL_MS, () => getSummary(dashboardId, prevRange, filters))
+      : getSummary(dashboardId, prevRange, filters),
+    monthRange
+      ? cached(`month:${dashboardId}:${month}:${today}:${fKey}`, MONTH_TTL_MS, () => getSummary(dashboardId, monthRange, filters))
+      : null,
   ])
 
   const delta = {
@@ -62,19 +101,22 @@ export async function summaryExtras(dashboardId: string, range: Range, filters: 
     previous: { from: prevRange.fromLocal, to: prevRange.toLocal, revenue: prev.revenue, profit: prev.profit, spend: prev.spend, roas: prev.roas, sales: prev.ordersCount.approved },
     delta,
     goal: { ...goal, days, monthProfit: monthSummary?.profit ?? 0, monthLabel: month },
-    projection: range.fromLocal === today && range.toLocal === today ? await projectDay(dashboardId, range, filters, tzOffset, current) : null,
+    projection: range.fromLocal === today && range.toLocal === today ? await projectDay(dashboardId, range, filters, fKey, tzOffset, current) : null,
   }
 }
 
 /** Fecha o dia pelo ritmo historico por hora (14 dias); sem historico, ritmo linear. */
-async function projectDay(dashboardId: string, range: Range, filters: Filters, tzOffset: number, cur: Awaited<ReturnType<typeof getSummary>>) {
+async function projectDay(dashboardId: string, range: Range, filters: Filters, fKey: string, tzOffset: number, cur: Awaited<ReturnType<typeof getSummary>>) {
   const now = new Date(Date.now() + tzOffset * 3600 * 1000)
   const hoursDone = now.getUTCHours() + now.getUTCMinutes() / 60
   if (hoursDone < 1) return null
-  const hist = buildRange(addDays(range.fromLocal, -14), addDays(range.fromLocal, -1), tzOffset)
-  const past = await getSummary(dashboardId, hist, filters)
-  const perHour = new Array(24).fill(0)
-  for (const r of past.byHour as any[]) perHour[Math.min(23, Math.max(0, n(r.hour)))] += n(r.revenue)
+  const perHour = await cached(`hist:${dashboardId}:${range.fromLocal}:${fKey}`, HIST_TTL_MS, async () => {
+    const hist = buildRange(addDays(range.fromLocal, -14), addDays(range.fromLocal, -1), tzOffset)
+    const past = await getSummary(dashboardId, hist, filters)
+    const buckets = new Array<number>(24).fill(0)
+    for (const r of past.byHour as any[]) buckets[Math.min(23, Math.max(0, n(r.hour)))] += n(r.revenue)
+    return buckets
+  })
   const total = perHour.reduce((a, b) => a + b, 0)
   const whole = Math.floor(hoursDone)
   const done = perHour.slice(0, whole).reduce((a, b) => a + b, 0) + perHour[whole] * (hoursDone - whole)

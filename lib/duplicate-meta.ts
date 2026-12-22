@@ -1,3 +1,4 @@
+import { budgetRoom } from './budget-cap'
 import { db, initDb } from './db'
 import { GRAPH } from './meta'
 import { LaunchError, launchAccount } from './launch-meta'
@@ -8,10 +9,19 @@ export type DuplicateInput = { dashboardId: string; id: string; budgetCents?: nu
 export async function duplicateAdObject({ dashboardId, id, budgetCents, mode }: DuplicateInput) {
   await initDb()
   const row: any = (await db.execute({
-    sql: `SELECT o.level, o.account_id FROM ad_objects o WHERE o.dashboard_id = ? AND o.object_id = ? AND o.platform = 'meta' AND o.level IN ('campaign', 'adset')`,
+    sql: `SELECT o.level, o.account_id, o.daily_budget_cents FROM ad_objects o WHERE o.dashboard_id = ? AND o.object_id = ? AND o.platform = 'meta' AND o.level IN ('campaign', 'adset')`,
     args: [dashboardId, id],
   })).rows[0]
   if (!row) throw new LaunchError('Campanha ou conjunto não encontrado nesta operação.')
+  if (mode === 'tomorrow') {
+    const planned = budgetCents && budgetCents > 0 ? Math.round(budgetCents) : Number(row.daily_budget_cents || 0)
+    if (planned > 0) {
+      const room = await budgetRoom(dashboardId, '', String(row.account_id), 0)
+      if (room != null && planned > room) {
+        throw new LaunchError('Passaria do teto diário de verba da operação.', 'Aumente o teto em Regras > Teto diário ou escolha um valor menor.')
+      }
+    }
+  }
   const { token, tzOffset } = await launchAccount(dashboardId, String(row.account_id))
   const body = new URLSearchParams({ access_token: token, status_option: 'PAUSED' })
   if (row.level === 'campaign') body.set('deep_copy', 'true')

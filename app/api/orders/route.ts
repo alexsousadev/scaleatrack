@@ -18,7 +18,8 @@ export async function GET(req: NextRequest) {
     const product = req.nextUrl.searchParams.get('product')
     const platform = req.nextUrl.searchParams.get('platform')
     const campaign = req.nextUrl.searchParams.get('campaign')
-    const limit = Math.min(Number(req.nextUrl.searchParams.get('limit') || 100), 500)
+    const rawLimit = Number(req.nextUrl.searchParams.get('limit'))
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.trunc(rawLimit), 500) : 100
 
     const args: any[] = [dashboardId, range.fromUtc, range.toUtc]
     let sql = `SELECT o.id, COALESCE(NULLIF(o.integration_name, ''), o.platform) AS platform, o.platform AS platform_code, o.external_id, o.status, o.payment_method,

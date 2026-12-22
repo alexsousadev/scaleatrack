@@ -21,7 +21,7 @@ export async function saveBudgetCap(dashboardId: string, input: unknown): Promis
 export async function activeBudgets(dashboardId: string) {
   await initDb()
   const [rows, accounts, op] = await Promise.all([
-    db.execute({ sql: `SELECT object_id, account_id, budget_cents FROM ad_objects WHERE dashboard_id = ? AND platform = 'meta' AND level IN ('campaign', 'adset') AND effective_status = 'ACTIVE' AND budget_cents > 0`, args: [dashboardId] }),
+    db.execute({ sql: `SELECT object_id, account_id, daily_budget_cents AS budget_cents FROM ad_objects WHERE dashboard_id = ? AND platform = 'meta' AND level IN ('campaign', 'adset') AND effective_status = 'ACTIVE' AND daily_budget_cents > 0`, args: [dashboardId] }),
     db.execute({ sql: `SELECT account_id, currency FROM ad_accounts WHERE dashboard_id = ? AND platform = 'meta'`, args: [dashboardId] }),
     db.execute({ sql: `SELECT currency FROM dashboards WHERE id = ?`, args: [dashboardId] }),
   ])

@@ -603,9 +603,13 @@ const SCHEMA = [
     spend_cents INTEGER NOT NULL DEFAULT 0,
     impressions INTEGER NOT NULL DEFAULT 0,
     clicks INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (ad_account_id, date, country)
+    PRIMARY KEY (dashboard_id, ad_account_id, date, country)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_ad_country_dash ON ad_country (dashboard_id, date)`,
+  `CREATE TABLE IF NOT EXISTS sentinel_alerts (
+    key     TEXT PRIMARY KEY,
+    sent_at INTEGER NOT NULL
+  )`,
   /* Diario de bordo: mudancas fora da Meta (VSL, preco, checkout) marcadas nos graficos e no prompt da IA. */
   `CREATE TABLE IF NOT EXISTS offer_notes (
     id           TEXT PRIMARY KEY,
@@ -808,6 +812,35 @@ async function migrate() {
       await addColumn('offers', 'fee_percent', 'REAL')
       await addColumn('offers', 'tax_percent', 'REAL')
       await addColumn('offers', 'unit_cost_cents', 'INTEGER')
+      // Reconstrói ad_country quando a PK antiga não inclui dashboard_id (evita sobrescrita entre operações).
+      const adCountryCols = (await db.execute(`PRAGMA table_info(ad_country)`)).rows as any[]
+      const dashCol = adCountryCols.find((c) => String(c.name) === 'dashboard_id')
+      if (dashCol && Number(dashCol.pk) === 0) {
+        await db.batch([
+          { sql: `DROP TABLE IF EXISTS ad_country_new`, args: [] },
+          {
+            sql: `CREATE TABLE ad_country_new (
+              dashboard_id TEXT NOT NULL,
+              ad_account_id TEXT NOT NULL,
+              date TEXT NOT NULL,
+              country TEXT NOT NULL,
+              spend_cents INTEGER NOT NULL DEFAULT 0,
+              impressions INTEGER NOT NULL DEFAULT 0,
+              clicks INTEGER NOT NULL DEFAULT 0,
+              PRIMARY KEY (dashboard_id, ad_account_id, date, country)
+            )`,
+            args: [],
+          },
+          {
+            sql: `INSERT OR IGNORE INTO ad_country_new (dashboard_id, ad_account_id, date, country, spend_cents, impressions, clicks)
+                  SELECT dashboard_id, ad_account_id, date, country, spend_cents, impressions, clicks FROM ad_country`,
+            args: [],
+          },
+          { sql: `DROP TABLE ad_country`, args: [] },
+          { sql: `ALTER TABLE ad_country_new RENAME TO ad_country`, args: [] },
+          { sql: `CREATE INDEX IF NOT EXISTS idx_ad_country_dash ON ad_country (dashboard_id, date)`, args: [] },
+        ], 'write')
+      }
 }
 
 /**
@@ -832,6 +865,7 @@ export function initDb() {
         if (!claim.rowsAffected) return
         await linkBumps()
         await db.execute(ORDER_INTEGRATION_BACKFILL)
+        await db.execute(`DELETE FROM page_metrics WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')`)
       })().catch((e) => console.error('Manutencao das vendas:', e?.message))
     })().catch((e) => {
       ready = null
