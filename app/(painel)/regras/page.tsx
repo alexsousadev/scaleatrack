@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { cachedJson } from '../../components/cached-json'
+import { cachedJson, clearCachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
 import { Empty, Loading, Modal, Switch, usePanel } from '../../components/ui'
 import { actionText, conditionsText, LEVELS, PERIODS, ruleSentence, whenText } from '@/lib/rule-config'
@@ -28,7 +28,8 @@ export default function RulesPage() {
   }, [])
   const [capOpen, setCapOpen] = useState(false)
   const [form, setForm] = useState<Partial<Rule> | null>(null)
-  const [dialog, setDialog] = useState<{ kind: 'live' | 'delete' | 'history'; rule: Rule } | null>(null)
+  const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null)
+  const [dialog, setDialog] = useState<{ kind: 'live' | 'delete' | 'history' | 'run'; rule: Rule } | null>(null)
 
   const load = () => {
     if (!dashboardId) return
@@ -45,6 +46,16 @@ export default function RulesPage() {
     const j = await res?.json().catch(() => null)
     if (!res?.ok) { setError(j?.error || 'Não foi possível salvar. Tente novamente.'); return false }
     setError('')
+    clearCachedJson()
+    if (j?.immediate) {
+      if (j.immediate.error) {
+        setNotice({ bad: true, text: `Regra ativada, mas a pausa imediata falhou: ${j.immediate.error}` })
+      } else {
+        const pad = (h: number) => `${String(h).padStart(2, '0')}h`
+        setNotice({ text: `Fora da janela (${pad(j.immediate.activateHour)}–${pad(j.immediate.pauseHour)}): "${j.immediate.ruleName}" executada agora (${j.immediate.summary}).` })
+      }
+      window.dispatchEvent(new Event('scaletrack:meta-sync'))
+    }
     load()
     return true
   }
@@ -73,6 +84,12 @@ export default function RulesPage() {
         <button type="button" onClick={() => setForm({})} className="btn btn-primary w-full sm:w-auto"><Icon name="plus" /> Criar regra</button>
       </div>
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</p>}
+      {notice && (
+        <div role={notice.bad ? 'alert' : 'status'} className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-2.5 text-sm ${notice.bad ? 'border-bad/40 bg-bad/10 text-bad' : 'border-good/40 bg-good/10 text-good'}`}>
+          <span className="min-w-0 flex-1">{notice.text}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Fechar aviso" className="rounded-md p-1 text-muted hover:text-fg"><Icon name="close" className="h-4 w-4" /></button>
+        </div>
+      )}
 
       {shown.length === 0 ? (
         <Empty>{data.rules.length ? 'Nenhuma regra com estes filtros.' : <>Nenhuma regra ainda. Um bom começo: pausar a campanha que gastou e não vendeu.<br /><button type="button" onClick={() => setForm({})} className="btn mt-4"><Icon name="plus" /> Criar a primeira</button></>}</Empty>
@@ -97,6 +114,7 @@ export default function RulesPage() {
                   <div className="col-span-3 min-w-0 lg:col-span-1"><div>{whenText(c)}</div><div className="text-xs text-muted">Período: {PERIODS[c.period].toLowerCase()} · até {c.maxPerDay}x por dia</div></div>
                   <div className="col-start-3 row-start-1 lg:col-start-6">
                     <Menu label={`Mais opções de ${r.name}`} items={[
+                      ...(r.enabled ? [['Executar agora', () => setDialog({ kind: 'run', rule: r })] as [string, () => void]] : []),
                       r.live ? ['Voltar a simular', () => { void change('PATCH', { id: r.id, live: false }) }] : ['Agir de verdade', () => setDialog({ kind: 'live', rule: r })],
                       ['Histórico', () => setDialog({ kind: 'history', rule: r })], ['Editar', () => setForm(r)],
                       ['Duplicar', () => setForm({ ...r, id: undefined, live: false, name: `${r.name} (cópia)` })], ['Excluir', () => setDialog({ kind: 'delete', rule: r }), true],
@@ -115,6 +133,19 @@ export default function RulesPage() {
       {capOpen && <BudgetCap onClose={() => setCapOpen(false)} />}
       {form && <RuleForm rule={form} offers={data.offers} onClose={() => setForm(null)} onSaved={() => { setForm(null); load() }} />}
       {dialog?.kind === 'live' && <GoLive rule={dialog.rule} onClose={() => setDialog(null)} onConfirm={async () => { if (await change('PATCH', { id: dialog.rule.id, live: true })) setDialog(null) }} />}
+      {dialog?.kind === 'run' && (
+        <RunNowDialog
+          rule={dialog.rule}
+          onClose={() => setDialog(null)}
+          onDone={(summary, bad) => {
+            setDialog(null)
+            clearCachedJson()
+            setNotice({ bad, text: `${dialog.rule.name}: ${summary}.` })
+            window.dispatchEvent(new Event('scaletrack:meta-sync'))
+            load()
+          }}
+        />
+      )}
       {dialog?.kind === 'history' && (
         <Modal wide title={`Histórico de ${dialog.rule.name}`} onClose={() => setDialog(null)}>
           <History ruleId={dialog.rule.id} empty={dialog.rule.lastResult ? `Nada ainda. Última conferência: ${dialog.rule.lastResult.toLowerCase()}.` : 'Ela ainda não conferiu.'} />
@@ -162,6 +193,57 @@ function GoLive({ rule, onClose, onConfirm }: { rule: Rule; onClose: () => void;
       <p className="text-sm">{ruleSentence(rule.config, currency, rule.offerNames)}</p>
       <p className="text-sm text-muted">A partir daqui ela muda suas campanhas sozinha e avisa a cada mudança. {rule.config.when === 'interval' && 'A primeira conferência sai em instantes.'}</p>
       <Preview {...preview} currency={currency} />
+    </Modal>
+  )
+}
+
+function RunNowDialog({ rule, onClose, onDone }: { rule: Rule; onClose: () => void; onDone: (summary: string, bad?: boolean) => void }) {
+  const { dashboardId, currency } = usePanel()
+  const preview = usePreview()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { void preview.run(rule.offerId, rule.config, rule.id) }, [])
+
+  async function run() {
+    setBusy(true)
+    setError('')
+    const res = await fetch('/api/rules/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dashboardId, id: rule.id }),
+    }).catch(() => null)
+    const j = await res?.json().catch(() => null)
+    setBusy(false)
+    if (!res?.ok || j?.error) {
+      setError(j?.error || 'Não foi possível executar agora.')
+      return
+    }
+    onDone(j.summary || 'Execução concluída', Number(j.failed || 0) > 0 && Number(j.acted || 0) === 0)
+  }
+
+  return (
+    <Modal
+      wide
+      title={`Executar agora: ${rule.name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="btn">Cancelar</button>
+          <button type="button" disabled={busy} onClick={() => void run()} className="btn btn-primary">
+            {busy ? 'Executando...' : rule.live ? 'Executar agora na Meta' : 'Simular agora'}
+          </button>
+        </>
+      }
+    >
+      <p className="text-sm">{ruleSentence(rule.config, currency, rule.offerNames)}</p>
+      <p className="text-sm text-muted">
+        {rule.live
+          ? 'Executa esta regra agora na Meta, sem esperar o próximo horário agendado.'
+          : 'Simula esta regra agora e registra o resultado no Histórico, sem mexer na Meta.'}{' '}
+        A execução manual não consome o limite diário automático da regra.
+      </p>
+      <Preview {...preview} currency={currency} />
+      {error && <p role="alert" className="text-sm text-bad">{error}</p>}
     </Modal>
   )
 }

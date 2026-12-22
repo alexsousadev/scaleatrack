@@ -222,6 +222,21 @@ export function buildHourlySchedule(raw: RawHourRow[]): ScheduleAnalysis {
 
 const clampHour = (h: number) => ((Math.trunc(h) % 24) + 24) % 24
 
+/** Hora local atual (0..23) no fuso da operacao. */
+export function localHourNow(tzOffset: number, now = Date.now()): number {
+  return new Date(now + tzOffset * 36e5).getUTCHours()
+}
+
+/** True quando a hora local esta fora da janela ativa [activateHour, pauseHour). */
+export function isOutsideActiveWindow(localHour: number, activateHour: number, pauseHour: number): boolean {
+  const h = clampHour(localHour)
+  const on = clampHour(activateHour)
+  const off = clampHour(pauseHour)
+  if (on === off) return false
+  const inside = on < off ? h >= on && h < off : h >= on || h < off
+  return !inside
+}
+
 /** Encontra a janela contigua de horas que concentra vendas e lucro para sugerir ligar/pausar. */
 export function suggestScheduleRule(analysis: ScheduleAnalysis): ScheduleRuleSuggestion | null {
   const { hours, totalSales, totalRevenue, totalSpend, totalProfit } = analysis
@@ -373,7 +388,7 @@ export function buildScheduleRules(input: {
     when: 'daily',
     everyMin: 60,
     hour,
-    maxPerDay: 1,
+    maxPerDay: 2,
     guard: false,
   })
 

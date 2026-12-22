@@ -1,6 +1,6 @@
 'use client'
 
-import { buildHourlySchedule, buildScheduleRules, suggestScheduleRule, type DaypartId, type DaypartVerdict, type HourBucket, type ScheduleRuleSuggestion } from '@/lib/hourly-schedule'
+import { buildHourlySchedule, buildScheduleRules, isOutsideActiveWindow, localHourNow, suggestScheduleRule, type DaypartId, type DaypartVerdict, type HourBucket, type ScheduleRuleSuggestion } from '@/lib/hourly-schedule'
 import { LEVELS, ruleSentence, type Level } from '@/lib/rule-config'
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
@@ -464,6 +464,7 @@ export default function OfferSchedule({ data, offer }: { data: any; offer: strin
           offerName={offer}
           initialOfferId={selectedOfferId}
           currency={currency}
+          tzOffset={Number(data.tzOffset ?? -3)}
           onClose={() => setRuleModalOpen(false)}
         />
       )}
@@ -476,12 +477,14 @@ function ScheduleRuleModal({
   offerName,
   initialOfferId,
   currency,
+  tzOffset,
   onClose,
 }: {
   suggestion: ScheduleRuleSuggestion
   offerName: string
   initialOfferId: string | null
   currency: string
+  tzOffset: number
   onClose: () => void
 }) {
   const { dashboardId } = usePanel()
@@ -496,6 +499,9 @@ function ScheduleRuleModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
+  const [immediateNote, setImmediateNote] = useState<{ bad?: boolean; text: string } | null>(null)
+  const currentHour = localHourNow(tzOffset)
+  const outsideNow = isOutsideActiveWindow(currentHour, activateHour, pauseHour)
 
   useEffect(() => {
     if (!dashboardId) return
@@ -562,21 +568,30 @@ function ScheduleRuleModal({
       }
 
       if (goLive) {
-        for (const id of [pauseId, activateId]) {
+        // Ativa "ligar" primeiro e "pausar" por ultimo para disparar a pausa imediata uma unica vez se estiver fora da janela.
+        for (const id of [activateId, pauseId]) {
           const res = await fetch('/api/rules', {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ dashboardId, id, live: true }),
           }).catch(() => null)
+          const j = await res?.json().catch(() => null)
           if (!res?.ok) {
-            const j = await res?.json().catch(() => null)
             clearCachedJson('/api/rules')
             throw new Error(j?.error || 'As regras foram criadas em simulação, mas não foi possível ativar o modo real.')
+          }
+          if (j?.immediate) {
+            if (j.immediate.error) {
+              setImmediateNote({ bad: true, text: `Regras criadas, mas a pausa imediata falhou: ${j.immediate.error}` })
+            } else {
+              setImmediateNote({ text: `Execução imediata (fora do horário): ${j.immediate.summary} — será religada automaticamente às ${padHour(activateHour)}.` })
+            }
           }
         }
       }
 
-      clearCachedJson('/api/rules')
+      clearCachedJson()
+      window.dispatchEvent(new Event('scaletrack:meta-sync'))
       setDone(true)
     } catch (err: any) {
       setError(err?.message || 'Não foi possível criar as regras.')
@@ -614,6 +629,11 @@ function ScheduleRuleModal({
           <p className="rounded-lg border border-good/40 bg-good/10 px-3 py-2.5 text-good">
             Regras criadas{goLive ? ' e já agindo na Meta' : ' em modo simulação (nada muda na Meta até você ativar)'}!
           </p>
+          {immediateNote && (
+            <p role="status" className={`rounded-lg border px-3 py-2 text-xs ${immediateNote.bad ? 'border-bad/40 bg-bad/10 text-bad' : 'border-brand/40 bg-brand/10 text-fg'}`}>
+              {immediateNote.text}
+            </p>
+          )}
           <ul className="space-y-1.5 text-muted">
             <li><b className="text-fg">{built.activateRule.name}</b> — {ruleSentence(built.activateRule.config, currency, offerNames)}</li>
             <li><b className="text-fg">{built.pauseRule.name}</b> — {ruleSentence(built.pauseRule.config, currency, offerNames)}</li>
@@ -694,6 +714,14 @@ function ScheduleRuleModal({
               <span className="block text-xs text-muted">Se deixar desmarcado, começa simulando para você validar antes.</span>
             </span>
           </label>
+
+          {outsideNow && (
+            <p className="rounded-lg border border-brand/40 bg-brand/10 px-3 py-2 text-xs text-fg">
+              {goLive
+                ? `Agora são ${padHour(currentHour)} (fora da janela ${padHour(activateHour)}–${padHour(pauseHour)}): ao criar, já vamos pausar as campanhas agora e religar automaticamente às ${padHour(activateHour)}.`
+                : `Agora são ${padHour(currentHour)} (fora da janela ${padHour(activateHour)}–${padHour(pauseHour)}). Marque "Já ativar agindo de verdade na Meta" acima se quiser pausar agora e religar às ${padHour(activateHour)}.`}
+            </p>
+          )}
 
           {error && <p role="alert" className="text-sm text-bad">{error}</p>}
         </form>

@@ -13,11 +13,11 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
 }).outputText, filename)
 
 const { db, initDb } = require('../lib/db.ts')
-const { buildHourlySchedule, buildScheduleRules, formatHourRanges, suggestScheduleRule } = require('../lib/hourly-schedule.ts')
+const { buildHourlySchedule, buildScheduleRules, formatHourRanges, isOutsideActiveWindow, localHourNow, suggestScheduleRule } = require('../lib/hourly-schedule.ts')
 const { heatmap } = require('../lib/insights.ts')
 const { buildRange } = require('../lib/metrics.ts')
 const { cleanRule, isDue, matches } = require('../lib/rule-config.ts')
-const { listRules, saveRule } = require('../lib/rules.ts')
+const { evaluateRule, listRules, maybeApplySchedulePauseNow, runRuleNow, saveRule } = require('../lib/rules.ts')
 
 test.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }) })
 
@@ -219,4 +219,100 @@ test('buildScheduleRules gera regras validas em cleanRule, isDue, matches e save
   const list = await listRules('d_sched_rules')
   assert.equal(list.length, 2)
   assert.ok(list.every((r) => r.live === false && r.enabled === true && r.config.when === 'daily'))
+})
+
+test('isOutsideActiveWindow e localHourNow respeitam janela diurna e virada de meia-noite', () => {
+  // 03:17 UTC = 00:17 BRT (-3)
+  assert.equal(localHourNow(-3, Date.parse('2026-12-22T03:17:00.000Z')), 0)
+  // Janela diurna 05h -> 11h
+  for (const h of [0, 4, 11, 23]) assert.equal(isOutsideActiveWindow(h, 5, 11), true)
+  for (const h of [5, 6, 10]) assert.equal(isOutsideActiveWindow(h, 5, 11), false)
+  // Janela noturna 21h -> 02h
+  for (const h of [2, 14, 20]) assert.equal(isOutsideActiveWindow(h, 21, 2), true)
+  for (const h of [21, 23, 0, 1]) assert.equal(isOutsideActiveWindow(h, 21, 2), false)
+  // Iguais = sem janela restritiva
+  assert.equal(isOutsideActiveWindow(10, 5, 5), false)
+})
+
+test('runRuleNow executa manualmente com prefixo [Manual] sem consumir limite diario automatico', async () => {
+  await initDb()
+  const dash = 'd_run_now'
+  const campId = '120299000000000001'
+  await db.batch([
+    { sql: `INSERT INTO dashboards (id, name, currency, tz_offset) VALUES (?, 'Dash Run Now', 'BRL', -3)`, args: [dash] },
+    { sql: `INSERT INTO ad_accounts (id, dashboard_id, platform, account_id, name, enabled, currency, insights_synced_at) VALUES ('acc_rn', ?, 'meta', 'act_rn', 'Conta RN', 1, 'BRL', datetime('now'))`, args: [dash] },
+    { sql: `INSERT INTO offers (id, dashboard_id, name, status) VALUES ('off_rn', ?, 'Oferta RN', 'active')`, args: [dash] },
+    { sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, name, status, effective_status) VALUES (?, 'meta', 'campaign', ?, 'act_rn', 'CAMP RN', 'ACTIVE', 'ACTIVE')`, args: [dash, campId] },
+    { sql: `INSERT INTO offer_links (dashboard_id, object_id, level, offer_id) VALUES (?, ?, 'campaign', 'off_rn')`, args: [dash, campId] },
+  ], 'write')
+
+  const saved = await saveRule(dash, {
+    offerId: 'off_rn',
+    name: 'Pausar às 11h · Oferta RN',
+    config: {
+      campaigns: [],
+      level: 'campaign',
+      nameFilter: '',
+      action: 'pause',
+      percent: 0,
+      limitCents: 0,
+      conditions: [{ metric: 'spend', op: 'gte', value: 0 }],
+      period: 'today',
+      when: 'daily',
+      everyMin: 60,
+      hour: 11,
+      maxPerDay: 1,
+      guard: false,
+    },
+  })
+  assert.ok('id' in saved)
+
+  const ran = await runRuleNow(dash, saved.id)
+  assert.equal(ran.ok, true)
+  assert.equal(ran.acted, 1)
+  assert.equal(ran.live, false)
+
+  const runs = (await db.execute({ sql: `SELECT detail FROM rule_runs WHERE rule_id = ?`, args: [saved.id] })).rows
+  assert.equal(runs.length, 1)
+  assert.match(String(runs[0].detail), /^\[Manual\] /)
+
+  const ruleAfter = (await listRules(dash)).find((r) => r.id === saved.id)
+  assert.ok(ruleAfter.lastRunAt)
+  assert.ok(ruleAfter.lastResult)
+
+  // Execucao manual nao consome o maxPerDay: 1 automatico
+  const nextEval = await evaluateRule(dash, 'off_rn', ruleAfter.config, saved.id, false)
+  assert.equal(nextEval.find((v) => v.id === campId)?.outcome, 'act')
+})
+
+test('maybeApplySchedulePauseNow ignora dentro da janela e pausa manual libera religar as 05h', async () => {
+  await initDb()
+  const dash = 'd_sched_chain'
+  const campId = '120299000000000002'
+  await db.batch([
+    { sql: `INSERT INTO dashboards (id, name, currency, tz_offset) VALUES (?, 'Dash Chain', 'BRL', -3)`, args: [dash] },
+    { sql: `INSERT INTO ad_accounts (id, dashboard_id, platform, account_id, name, enabled, currency, insights_synced_at) VALUES ('acc_ch', ?, 'meta', 'act_ch', 'Conta CH', 1, 'BRL', datetime('now'))`, args: [dash] },
+    { sql: `INSERT INTO offers (id, dashboard_id, name, status) VALUES ('off_ch', ?, 'Oferta CH', 'active')`, args: [dash] },
+    { sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, name, status, effective_status) VALUES (?, 'meta', 'campaign', ?, 'act_ch', 'CAMP CH', 'PAUSED', 'PAUSED')`, args: [dash, campId] },
+    { sql: `INSERT INTO offer_links (dashboard_id, object_id, level, offer_id) VALUES (?, ?, 'campaign', 'off_ch')`, args: [dash, campId] },
+  ], 'write')
+
+  const { pauseRule, activateRule } = buildScheduleRules({ offerName: 'Oferta CH', level: 'campaign', activateHour: 5, pauseHour: 11 })
+  const p = await saveRule(dash, { offerId: 'off_ch', ...pauseRule })
+  const a = await saveRule(dash, { offerId: 'off_ch', ...activateRule })
+  assert.ok('id' in p && 'id' in a)
+  await db.execute({ sql: `UPDATE rules SET live = 1 WHERE id IN (?, ?)`, args: [p.id, a.id] })
+
+  // 08:00 BRT = 11:00 UTC (dentro da janela 05h..11h): nao pausa
+  const insideRes = await maybeApplySchedulePauseNow(dash, p.id, Date.parse('2026-12-22T11:00:00.000Z'))
+  assert.equal(insideRes, null)
+
+  // Pausa feita pela regra com prefixo [Manual]: "Ligar as 05h" deve enxergar e religar
+  await db.execute({
+    sql: `INSERT INTO rule_runs (rule_id, rule_name, dashboard_id, offer_id, object_id, object_name, action, result, detail, released, created_at)
+          VALUES (?, ?, ?, 'off_ch', ?, 'CAMP CH', 'pause', 'done', '[Manual] Gasto R$ 0,00, 0 vendas.', 0, ?)`,
+    args: [p.id, pauseRule.name, dash, campId, new Date().toISOString()],
+  })
+  const reactivate = await evaluateRule(dash, 'off_ch', activateRule.config, a.id, true)
+  assert.equal(reactivate.find((v) => v.id === campId)?.outcome, 'act')
 })

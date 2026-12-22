@@ -1,5 +1,6 @@
 import { db, initDb, newId } from './db'
 import { converter } from './fx'
+import { isOutsideActiveWindow, localHourNow } from './hourly-schedule'
 import { changeAmount, setAdStatus } from './launch-meta'
 import { syncEnabledMetaAccounts } from './meta-sync'
 import { buildRange, getAdObjects } from './metrics'
@@ -72,7 +73,15 @@ async function unidentified(dashboardId: string, level: RuleConfig['level'], ran
 }
 
 /** Quem atende as condicoes agora e o que aconteceria. So le. */
-export async function evaluateRule(dashboardId: string, offerId: string, c: RuleConfig, ruleId = '', live = false, accounts?: Set<string>): Promise<Verdict[]> {
+export async function evaluateRule(
+  dashboardId: string,
+  offerId: string,
+  c: RuleConfig,
+  ruleId = '',
+  live = false,
+  accounts?: Set<string>,
+  opts?: { ignoreDailyLimit?: boolean },
+): Promise<Verdict[]> {
   await initDb()
   const { tz, currency } = await operationOf(dashboardId)
   const [from, to] = periodDays(c.period, tz)
@@ -82,7 +91,7 @@ export async function evaluateRule(dashboardId: string, offerId: string, c: Rule
   const [resolver, offers, rows, objects, counts, paused, enabledAccounts, otherRows] = await Promise.all([
     offerResolver(dashboardId), listOffers(dashboardId), getAdObjects(dashboardId, c.level, range),
     db.execute({ sql: `SELECT object_id, name, status, effective_status, account_id, campaign_id, budget_cents, bid_amount_cents FROM ad_objects WHERE dashboard_id = ? AND platform = 'meta' AND level = ?`, args: [dashboardId, c.level] }),
-    db.execute({ sql: `SELECT object_id, COUNT(*) AS total FROM rule_runs WHERE rule_id = ? AND result = ? AND created_at >= ? GROUP BY object_id`, args: [ruleId, live ? 'done' : 'simulated', buildRange(today, today, tz).fromUtc] }),
+    db.execute({ sql: `SELECT object_id, COUNT(*) AS total FROM rule_runs WHERE rule_id = ? AND result = ? AND created_at >= ? AND detail NOT LIKE '[Manual] %' GROUP BY object_id`, args: [ruleId, live ? 'done' : 'simulated', buildRange(today, today, tz).fromUtc] }),
     // So reativa o que a ultima acao de uma regra deixou pausado.
     c.action === 'activate' ? db.execute({
       sql: `SELECT object_id, action FROM rule_runs r WHERE dashboard_id = ? AND result = 'done' AND released = 0 AND action IN ('pause', 'activate')
@@ -122,7 +131,7 @@ export async function evaluateRule(dashboardId: string, offerId: string, c: Rule
 
     const item = { id, name: String(o.name), accountId, offer: own, values: v }
     const skip = (detail: string) => out.push({ ...item, outcome: 'skip', detail })
-    if ((used.get(id) ?? 0) >= c.maxPerDay) { skip(`Já chegou ao limite de ${c.maxPerDay}x hoje.`); continue }
+    if (!opts?.ignoreDailyLimit && (used.get(id) ?? 0) >= c.maxPerDay) { skip(`Já chegou ao limite de ${c.maxPerDay}x hoje.`); continue }
     const doubt = lost ? (own ? lost.by.get(own) ?? 0 : lost.total) : 0
     if (doubt) { skip(`Protegido: ${doubt} ${doubt === 1 ? 'venda' : 'vendas'} ${own ? 'desta oferta ' : ''}no período sem ${c.level === 'campaign' ? 'campanha identificada' : c.level === 'adset' ? 'conjunto identificado' : 'anúncio identificado'}. Pode ter vindo daqui.`); continue }
     if (changesAmount(c.action)) {
@@ -157,18 +166,19 @@ async function freshAccounts(dashboardId: string): Promise<{ ready: Set<string>;
 
 const DONE: Record<string, [string, string]> = { pause: ['pausada', 'pausadas'], pause_today: ['pausada por hoje', 'pausadas por hoje'], activate: ['ativada', 'ativadas'], budget_up: ['com mais orçamento', 'com mais orçamento'], budget_down: ['com menos orçamento', 'com menos orçamento'], bid_up: ['com lance maior', 'com lance maior'], bid_down: ['com lance menor', 'com lance menor'] }
 
-export async function runRule(rule: Rule): Promise<{ acted: number; failed: number; skipped: number }> {
+export async function runRule(rule: Rule, opts: { manual?: boolean } = {}): Promise<{ acted: number; failed: number; skipped: number; summary: string }> {
   const { config: c, dashboardId } = rule
   const { tz, currency } = await operationOf(dashboardId)
   const startOfDay = buildRange(...periodDays('today', tz), tz).fromUtc
   const { ready, failed: offline } = await freshAccounts(dashboardId)
-  const list = await evaluateRule(dashboardId, rule.offerId, c, rule.id, rule.live, ready)
+  const list = await evaluateRule(dashboardId, rule.offerId, c, rule.id, rule.live, ready, { ignoreDailyLimit: Boolean(opts.manual) })
   const log = (v: Verdict, result: string, detail: string) => db.execute({
     sql: `INSERT INTO rule_runs (rule_id, rule_name, dashboard_id, offer_id, object_id, object_name, action, result, detail, created_at)
           SELECT ?,?,?,?,?,?,?,?,?,? WHERE ? NOT IN ('skipped', 'failed') OR NOT EXISTS (SELECT 1 FROM rule_runs WHERE rule_id = ? AND object_id = ? AND result = ? AND detail = ? AND created_at >= ?)`,
     args: [rule.id, rule.name, dashboardId, rule.offerId, v.id, v.name, c.action, result, detail, new Date().toISOString(), result, rule.id, v.id, result, detail, startOfDay],
   })
-  const why = (v: Verdict) => `${changesAmount(c.action) ? `${v.detail}. ` : ''}Gasto ${(v.values.spend / 100).toLocaleString('pt-BR', { style: 'currency', currency })}, ${v.values.sales} ${v.values.sales === 1 ? 'venda' : 'vendas'}.`
+  const prefix = opts.manual ? '[Manual] ' : ''
+  const why = (v: Verdict) => `${prefix}${changesAmount(c.action) ? `${v.detail}. ` : ''}Gasto ${(v.values.spend / 100).toLocaleString('pt-BR', { style: 'currency', currency })}, ${v.values.sales} ${v.values.sales === 1 ? 'venda' : 'vendas'}.`
 
   let acted = 0, failed = 0, skipped = 0
   let reason = ''
@@ -202,13 +212,69 @@ export async function runRule(rule: Rule): Promise<{ acted: number; failed: numb
     acted ? `${acted} ${rule.live ? DONE[c.action][acted === 1 ? 0 : 1] : acted === 1 ? 'seria alterada' : 'seriam alteradas'}` : '', failed ? `${failed} ${failed === 1 ? 'falhou' : 'falharam'}` : '',
     skipped ? `${skipped} sem mexer` : '', offline.length ? `sem dados novos de ${offline.join(', ')}` : '',
   ].filter(Boolean).join(', ')
-  await db.execute({ sql: `UPDATE rules SET last_result = ? WHERE id = ?`, args: [summary || 'Nada atendeu às condições', rule.id] })
+  const finalSummary = summary || 'Nada atendeu às condições'
+  await db.execute({ sql: `UPDATE rules SET last_result = ? WHERE id = ?`, args: [finalSummary, rule.id] })
   if (rule.live && (acted || failed)) {
     const key = acted ? `rule-${rule.id}-${Date.now()}` : `rule-fail-${rule.id}-${startOfDay}`
     const what = LEVELS[c.level]
     await notifyRule(dashboardId, key, acted ? `Regra aplicada: ${what.toLowerCase()} ${DONE[c.action][1].replace(/adas$/, c.level === 'campaign' ? 'adas' : 'ados')} (${acted})` : 'Uma regra não conseguiu agir na Meta', acted ? `${rule.name}: ${conditionsText(c, currency)}` : `${rule.name}: ${reason}`).catch((e) => console.warn('Aviso da regra:', e?.message))
   }
-  return { acted, failed, skipped }
+  return { acted, failed, skipped, summary: finalSummary }
+}
+
+/** Executa uma regra ligada na hora, sem consumir o limite diario automatico. */
+export async function runRuleNow(dashboardId: string, ruleId: string): Promise<{ ok: true; acted: number; failed: number; skipped: number; summary: string; live: boolean } | { error: string }> {
+  await initDb()
+  const row: any = (await db.execute({
+    sql: `SELECT * FROM rules WHERE id = ? AND dashboard_id = ? LIMIT 1`,
+    args: [ruleId, dashboardId],
+  })).rows[0]
+  if (!row) return { error: 'Esta regra não existe mais.' }
+  const rule = parse(row)
+  if (!rule.enabled) return { error: 'Ligue a regra antes de executar.' }
+  await db.execute({ sql: `UPDATE rules SET last_run_at = ? WHERE id = ? AND dashboard_id = ?`, args: [new Date().toISOString(), ruleId, dashboardId] })
+  const res = await runRule(rule, { manual: true })
+  return { ok: true, ...res, live: rule.live }
+}
+
+/** Quando uma regra diaria de pausa entra no ar fora da janela ativa (par ligar/pausar), ja pausa agora. */
+export async function maybeApplySchedulePauseNow(dashboardId: string, ruleId: string, now = Date.now()) {
+  await initDb()
+  const row: any = (await db.execute({
+    sql: `SELECT * FROM rules WHERE id = ? AND dashboard_id = ? LIMIT 1`,
+    args: [ruleId, dashboardId],
+  })).rows[0]
+  if (!row) return null
+  const rule = parse(row)
+  if (!rule.enabled || !rule.live || rule.config.when !== 'daily' || rule.config.action !== 'pause') return null
+
+  const siblings = (await db.execute({
+    sql: `SELECT * FROM rules WHERE dashboard_id = ? AND offer_id = ? AND enabled = 1`,
+    args: [dashboardId, rule.offerId],
+  })).rows.map(parse)
+  const paired = siblings.find(
+    (r) =>
+      r.id !== rule.id &&
+      r.enabled &&
+      r.config.when === 'daily' &&
+      r.config.action === 'activate' &&
+      r.config.level === rule.config.level &&
+      r.config.hour !== rule.config.hour,
+  )
+  if (!paired) return null
+
+  const { tz } = await operationOf(dashboardId)
+  if (!isOutsideActiveWindow(localHourNow(tz, now), paired.config.hour, rule.config.hour)) return null
+
+  const res = await runRuleNow(dashboardId, rule.id)
+  if ('error' in res) return { ruleId: rule.id, ruleName: rule.name, error: res.error }
+  return {
+    ruleId: rule.id,
+    ruleName: rule.name,
+    activateHour: paired.config.hour,
+    pauseHour: rule.config.hour,
+    ...res,
+  }
 }
 
 /** Religa o que "Pausar só hoje" pausou, a partir da 00:00 do fuso da operacao. So se a propria regra foi a ultima a mexer e o item segue pausado. */

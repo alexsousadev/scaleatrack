@@ -3,10 +3,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { listOffers, offerIds } from '@/lib/offer-config'
 import { errorResponse } from '@/lib/request'
-import { listRules, ruleOffers, saveRule } from '@/lib/rules'
+import { listRules, maybeApplySchedulePauseNow, ruleOffers, saveRule } from '@/lib/rules'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
 export async function GET(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }
@@ -50,7 +51,11 @@ export async function PATCH(req: NextRequest) {
       sql: `UPDATE rules SET ${field} = ?, last_run_at = NULL, last_result = NULL, started_at = ? WHERE id = ? AND dashboard_id = ?`,
       args: [on ? 1 : 0, new Date().toISOString(), String(id), String(dashboardId)],
     })
-    return r.rowsAffected ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'Esta regra não existe mais.' }, { status: 404 })
+    if (!r.rowsAffected) return NextResponse.json({ error: 'Esta regra não existe mais.' }, { status: 404 })
+    const immediate = on
+      ? await maybeApplySchedulePauseNow(String(dashboardId), String(id)).catch((e) => ({ error: String(e?.message || 'Não foi possível aplicar agora.') }))
+      : null
+    return NextResponse.json({ ok: true, ...(immediate ? { immediate } : {}) })
   } catch (e) {
     return errorResponse(e)
   }
