@@ -806,6 +806,9 @@ async function migrate() {
       await addColumn('orders', 'integration_name', 'TEXT')
       /* Venda de teste ignorada: status real, para desfazer. */
       await addColumn('orders', 'ignored_status', 'TEXT')
+      /* Fase da oferta (teste, analise, pre-escala, escala) e desde quando. */
+      await addColumn('offers', 'stage', 'TEXT')
+      await addColumn('offers', 'stage_since', 'TEXT')
       // O historico continua dizendo qual regra agiu, mesmo depois de excluida.
       await addColumn('rule_runs', 'rule_name', 'TEXT')
       // Teste A/B dos e-mails de recuperacao: variante sorteada por pedido.

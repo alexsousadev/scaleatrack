@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, useRef } from 'react'
-import { cachedJson } from '../../components/cached-json'
+import { cachedJson, clearCachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
 import { Loading, money, num, RangePicker, ratio, usePanel, useQuery } from '../../components/ui'
 import LinkLoose from '../../components/link-loose'
@@ -27,6 +27,47 @@ type Offer = {
   active?: boolean
   paused?: boolean
   activeCampaigns?: number
+  stage?: string | null
+  stageSince?: string | null
+}
+
+const STAGES: Record<string, { label: string; tone: string }> = {
+  test: { label: 'Em teste', tone: 'bg-sky-500/15 text-sky-300' },
+  analysis: { label: 'Análise p/ pré-escala', tone: 'bg-warn/15 text-warn' },
+  prescale: { label: 'Pré-escala', tone: 'bg-violet-500/15 text-violet-300' },
+  scale: { label: 'Escala', tone: 'bg-good/15 text-good' },
+}
+/** "Em teste · dia 3": conta o dia em que entrou na fase como dia 1. */
+function stageText(o: Offer) {
+  const s = o.stage ? STAGES[o.stage] : null
+  if (!s) return null
+  if (!o.stageSince) return s.label
+  const days = Math.floor((Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(o.stageSince)) / 86400000) + 1
+  return `${s.label} · dia ${Math.max(1, days)}`
+}
+
+function StageBadge({ offer }: { offer: Offer }) {
+  const text = stageText(offer)
+  if (!text) return null
+  return <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-semibold ${STAGES[offer.stage!].tone}`}>{text}</span>
+}
+
+function StagePicker({ offer, onChange }: { offer: Offer; onChange: () => void }) {
+  const { dashboardId } = usePanel()
+  const [saving, setSaving] = useState(false)
+  async function save(stage: string) {
+    setSaving(true)
+    await fetch('/api/offers', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, id: offer.id, stage: stage || null }) }).catch(() => null)
+    clearCachedJson()
+    setSaving(false)
+    onChange()
+  }
+  return (
+    <select aria-label="Fase da oferta" value={offer.stage ?? ''} disabled={saving} onChange={(e) => save(e.target.value)} className="field shrink-0">
+      <option value="">Sem fase</option>
+      {Object.entries(STAGES).map(([id, s]) => <option key={id} value={id}>{s.label}</option>)}
+    </select>
+  )
 }
 const TABS = [['resumo', 'Resumo'], ['meta', 'Meta'], ['vincular', 'Vincular campanhas']] as const
 
@@ -71,7 +112,7 @@ export default function CampaignsPage() {
   return (
     <div className="space-y-5">
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</p>}
-      {data ? <OfferStrip offers={data.offers} selected={offer} onSelect={setOffer} currency={data.currency} /> : !error && <Loading rows={1} />}
+      {data ? <OfferStrip offers={data.offers} selected={offer} onSelect={setOffer} currency={data.currency} onChanged={() => setVersion((v) => v + 1)} /> : !error && <Loading rows={1} />}
 
       <div className="sticky top-2 z-20 flex flex-wrap items-center gap-3">
         <div className="segmented" role="tablist" aria-label="Campanhas">
@@ -88,7 +129,7 @@ export default function CampaignsPage() {
   )
 }
 
-function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[]; selected: string; onSelect: (name: string) => void; currency: string }) {
+function OfferStrip({ offers, selected, onSelect, currency, onChanged }: { offers: Offer[]; selected: string; onSelect: (name: string) => void; currency: string; onChanged: () => void }) {
   const [search, setSearch] = useState('')
   const [only, setOnly] = useState('all')
   const [sort, setSort] = useState<'profit' | 'spend' | 'revenue' | 'sales'>('spend')
@@ -115,6 +156,7 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
       if (only === 'inactive') return !o.active
       if (only === 'spend') return o.spend > 0
       if (only === 'refused') return Number(o.refused || 0) > 0
+      if (only.startsWith('stage:')) return o.stage === only.slice(6)
       return o.sales > 0
     })
     .sort((a, b) => b[sort] - a[sort])
@@ -124,6 +166,7 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h2 className="truncate font-semibold">{selected || 'Ofertas em movimento'}</h2>
+            {selectedOffer && <StageBadge offer={selectedOffer} />}
             {selectedOffer && !selectedOffer.active && (
               <span className="tag shrink-0 bg-panel-2 text-muted">Desativada</span>
             )}
@@ -131,6 +174,7 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
           {selected && selected in pages && <PageLink url={pages[selected].url} fallback={pages[selected].ad} />}
         </div>
         {loose && <button onClick={() => setLinking(true)} className="btn btn-primary shrink-0">Vincular</button>}
+        {selectedOffer?.id && <StagePicker offer={selectedOffer} onChange={onChanged} />}
         {selected && <button onClick={() => onSelect('')} className="btn shrink-0">Ver todas</button>}
         {linking && (selected === 'Sem oferta identificada' ? <LinkLoose onClose={() => setLinking(false)} /> : <LinkOffer product={selected} onClose={() => setLinking(false)} onDone={() => onSelect('')} />)}
         <button onClick={() => setOpen(!open)} aria-expanded={open} className="ml-auto flex shrink-0 items-center gap-1 text-sm text-muted hover:text-fg">
@@ -148,6 +192,7 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
               <option value="spend">Com gasto</option>
               <option value="sales">Com venda</option>
               <option value="refused">Com recusa</option>
+              {Object.entries(STAGES).map(([id, st]) => <option key={id} value={`stage:${id}`}>{st.label}</option>)}
             </select>
             <select aria-label="Ordenar ofertas" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="field w-full sm:w-auto"><option value="spend">Ordenar por gasto</option><option value="profit">Ordenar por lucro</option><option value="revenue">Ordenar por faturamento</option><option value="sales">Ordenar por vendas</option></select>
           </div>
@@ -176,6 +221,7 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
                     >
                       <span className="block truncate font-medium" title={o.name}>{o.name}</span>
                       <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <StageBadge offer={o} />
                         {isPausedOffer && isActive ? (
                           <span
                             className="inline-flex items-center rounded bg-warn/15 px-1.5 py-0.5 text-[11px] font-medium text-warn"

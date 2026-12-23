@@ -2,7 +2,7 @@ import { seal, secretSuffix } from '@/lib/secret-box'
 import { panelGuard } from '@/lib/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
-import { findOffer, listOffers, nameKey, offerIds, offerOfProduct } from '@/lib/offer-config'
+import { findOffer, listOffers, nameKey, OFFER_STAGES, offerIds, offerOfProduct } from '@/lib/offer-config'
 import { offerResolver } from '@/lib/offers'
 import { errorResponse } from '@/lib/request'
 
@@ -122,6 +122,12 @@ export async function PATCH(req: NextRequest) {
       if (set.page_url && !isUrl(set.page_url)) return bad('A página de vendas precisa começar com https://')
     }
     if (b.status === 'active' || b.status === 'paused') set.status = b.status
+    if (b.stage !== undefined) {
+      const stage = (OFFER_STAGES as readonly string[]).includes(String(b.stage)) ? String(b.stage) : null
+      set.stage = stage
+      // Conta os dias desde que entrou na fase; trocar para a mesma nao zera.
+      if (stage !== offer.stage) set.stage_since = stage ? new Date().toISOString().slice(0, 10) : null
+    }
     const added = strings([b.addProduct ?? '', ...(Array.isArray(b.addProducts) ? b.addProducts : [])], 50)
     if (b.removeProduct) set.products = JSON.stringify(offer.products.filter((p) => p !== b.removeProduct))
     if (added.length) {

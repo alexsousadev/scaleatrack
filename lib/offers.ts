@@ -68,7 +68,8 @@ export async function offerResolver(dashboardId: string) {
     linked(campaignId) ?? ofProduct(product) ?? ofCampaign(campaignId) ?? (product || NO_OFFER)
   const idOf = (name: string) => registered.find((o) => o.name === name)?.id ?? null
   const isPaused = (name: string) => registered.find((o) => o.name === name)?.status === 'paused'
-  return { ofCampaign, ofOrder, linked, idOf, isPaused }
+  const stageOf = (name: string) => { const o = registered.find((x) => x.name === name); return { stage: o?.stage ?? null, stageSince: o?.stageSince ?? null } }
+  return { ofCampaign, ofOrder, linked, idOf, isPaused, stageOf }
 }
 
 /** Order bump vale para a oferta do pedido principal. */
@@ -128,9 +129,9 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
   ])
 
   const accountNames = new Map((accountsList.rows as any[]).map((a) => [String(a.account_id), String(a.name || a.account_id)]))
-  const offers = new Map<string, { id: string | null; name: string; revenue: number; spend: number; cost: number; sales: number; pending: number; refused: number; refusedRevenue: number; campaigns: number; active: boolean; activeCampaigns: number; paused: boolean; accountSet: Set<string> }>()
+  const offers = new Map<string, { id: string | null; name: string; revenue: number; spend: number; cost: number; sales: number; pending: number; refused: number; refusedRevenue: number; campaigns: number; active: boolean; activeCampaigns: number; paused: boolean; stage: string | null; stageSince: string | null; accountSet: Set<string> }>()
   const entry = (name: string) => {
-    const row = offers.get(name) ?? { id: resolver.idOf(name), name, revenue: 0, spend: 0, cost: 0, sales: 0, pending: 0, refused: 0, refusedRevenue: 0, campaigns: 0, active: false, activeCampaigns: 0, paused: resolver.isPaused(name), accountSet: new Set<string>() }
+    const row = offers.get(name) ?? { id: resolver.idOf(name), name, revenue: 0, spend: 0, cost: 0, sales: 0, pending: 0, refused: 0, refusedRevenue: 0, campaigns: 0, active: false, activeCampaigns: 0, paused: resolver.isPaused(name), ...resolver.stageOf(name), accountSet: new Set<string>() }
     offers.set(name, row)
     return row
   }
