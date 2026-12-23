@@ -607,8 +607,8 @@ export default function MetaTable({ offer, onStatusChange }: { offer: string; on
         <button onClick={exportCsv} className="btn"><Icon name="download" /> Exportar</button>
         {level !== 'account' && (
           <div className="segmented" role="radiogroup" aria-label="Visualização">
-            <button role="radio" aria-checked={view === 'list'} onClick={() => pickView('list')} className="segment">Lista</button>
-            <button role="radio" aria-checked={view === 'grid'} onClick={() => pickView('grid')} className="segment">Grade</button>
+            <button role="radio" aria-checked={view === 'list'} onClick={() => pickView('list')} className="segment"><Icon name="list" className="h-4 w-4" /> Lista</button>
+            <button role="radio" aria-checked={view === 'grid'} onClick={() => pickView('grid')} className="segment"><Icon name="grid" className="h-4 w-4" /> Grade</button>
           </div>
         )}
         <p role="status" className="text-sm text-muted sm:ml-auto">

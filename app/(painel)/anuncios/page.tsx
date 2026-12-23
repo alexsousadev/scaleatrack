@@ -145,6 +145,21 @@ function OfferStrip({ offers, selected, onSelect, currency, onChanged }: { offer
     cachedJson(`/api/offers?dashboardId=${dashboardId}`, (j: any) => { if (active) setPages(Object.fromEntries((j.offers ?? []).map((o: any) => [o.name, { url: o.pageUrl || '', ad: o.adLanding || '' }]))) }).catch(() => {})
     return () => { active = false }
   }, [dashboardId])
+  // Orcamento diario por oferta (rodando e programado), em reais: comparar com o investido.
+  const [budget, setBudget] = useState<Record<string, { now: number; later: number }>>({})
+  useEffect(() => {
+    if (!dashboardId) return
+    let active = true
+    fetch(`/api/budget?dashboardId=${dashboardId}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (!active || !j) return
+      const out: Record<string, { now: number; later: number }> = {}
+      const brl = (x: any) => (x.currency === 'BRL' ? x.cents : x.brlCents ?? 0)
+      for (const r of j.running ?? []) (out[r.offer] ??= { now: 0, later: 0 }).now += brl(r)
+      for (const r of j.scheduled ?? []) (out[r.offer] ??= { now: 0, later: 0 }).later += brl(r)
+      setBudget(out)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [dashboardId])
   const selectedOffer = selected ? offers.find((o) => o.name === selected) ?? null : null
   const q = search.trim().toLowerCase()
   const rows = offers
@@ -259,9 +274,11 @@ function OfferStrip({ offers, selected, onSelect, currency, onChanged }: { offer
                         <span className={`font-semibold tabular-nums ${o.profit >= 0 ? 'text-good' : 'text-bad'}`}>{money(o.profit, currency)}</span>
                         <span className="text-xs tabular-nums text-muted">{o.roas == null ? 'Sem gasto' : `ROAS ${ratio(o.roas)}x`}</span>
                       </span>
-                      <span className="mt-1 flex items-center justify-between gap-2 text-xs tabular-nums text-muted">
-                        <span>Investido: <span className="text-fg">{money(o.spend, currency)}</span></span>
-                        <span>Faturado: <span className="text-fg">{money(o.revenue, currency)}</span></span>
+                      <span className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-line/50 pt-2 text-xs tabular-nums text-muted">
+                        <span className="flex min-w-0 items-center gap-1.5" title="Gasto no período"><Icon name="money" className="h-3.5 w-3.5 shrink-0" />Investido <span className="ml-auto text-fg">{money(o.spend, currency)}</span></span>
+                        <span className="flex min-w-0 items-center gap-1.5" title="Faturamento no período"><Icon name="chart" className="h-3.5 w-3.5 shrink-0" />Faturado <span className="ml-auto text-fg">{money(o.revenue, currency)}</span></span>
+                        <span className="flex min-w-0 items-center gap-1.5" title="Soma do orçamento diário das campanhas ativas (em reais)"><Icon name="clock" className="h-3.5 w-3.5 shrink-0" />Orçam./dia <span className={`ml-auto ${budget[o.name]?.now ? 'text-fg' : ''}`}>{money(budget[o.name]?.now ?? 0)}</span></span>
+                        <span className="flex min-w-0 items-center gap-1.5" title="Orçamento diário das campanhas programadas para começar"><Icon name="calendar" className="h-3.5 w-3.5 shrink-0" />Programado <span className={`ml-auto ${budget[o.name]?.later ? 'text-brand' : ''}`}>{budget[o.name]?.later ? `+${money(budget[o.name].later)}` : '-'}</span></span>
                       </span>
                     </button>
                   </li>
