@@ -3,6 +3,7 @@ import { normalizeHotmart } from './hotmart'
 import { normalizeWiapy } from './wiapy'
 import { normalizeKiwify } from './kiwify'
 import { normalizeCakto } from './cakto'
+import { normalizeXpag } from './xpag'
 import { NormalizedOrder, OrderStatus, currencyIn, extractUtms, mapStatus, pick, toCents, toIso } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
@@ -31,6 +32,7 @@ export function normalizeGeneric(payload: any): NormalizedOrder | null {
     (payload.data.paymentMethod || payload.data.offer_type || payload.data.checkoutUrl ||
       /^(purchase_approved|purchase_refused|pix_gerado|boleto_gerado|picpay_gerado|openfinance_nubank_gerado|refund|chargeback|checkout_abandonment)$/i.test(String(payload.event || '')))
   ) return normalizeCakto(payload)
+  if (payload?.order && typeof payload.order === 'object' && /^checkout\./.test(String(payload.event || ''))) return normalizeXpag(payload)
   if (payload?.data?.purchase?.transaction) return normalizeHotmart(payload)
   // So e Wiapy quando o payment traz id; senao um gateway generico com { payment: { method } } era descartado.
   if (payload?.payment && typeof payload.payment === 'object' && payload.payment.id) return normalizeWiapy(payload)

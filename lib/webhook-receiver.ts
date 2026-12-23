@@ -99,7 +99,7 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
     const secret = String(h.secret)
     const got = (adapter === 'hotmart' ? req.headers.get('x-hotmart-hottok') : null) || req.headers.get('x-webhook-secret') || req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || payload?.secret
     const directOk = sameText(String(got ?? ''), secret)
-    const sig = req.headers.get('x-cakto-signature')
+    const sig = req.headers.get('x-cakto-signature') || req.headers.get('x-webhook-signature')
     const hmacOk = Boolean(sig && rawText && sameText(sig, createHmac('sha256', secret).update(rawText).digest('hex')))
     if (!directOk && !hmacOk) {
       await log('secret_error')
