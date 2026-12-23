@@ -16,6 +16,7 @@ const STATUS_LABEL: Record<string, { label: string; color: string }> = {
   refused: { label: 'Recusado', color: 'text-muted' },
   refunded: { label: 'Reembolso', color: 'text-bad' },
   chargedback: { label: 'Chargeback', color: 'text-bad' },
+  ignored: { label: 'Ignorada', color: 'text-muted' },
 }
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -150,6 +151,7 @@ export default function PedidosPage() {
           ['refused', 'Recusados'],
           ['refunded', 'Reembolsos'],
           ['chargedback', 'Chargebacks'],
+          ['ignored', 'Ignoradas'],
         ].map(([id, label]) => (
           <button key={label} role="tab" aria-selected={status === id} onClick={() => setStatus(id)} className="tab">{label}</button>
         ))}
@@ -298,6 +300,13 @@ function Filter({ value, onChange, label, values }: { value: string; onChange: (
   )
 }
 
+async function ignoreSale(dashboardId: string, orderId: string, ignore: boolean) {
+  const r = await fetch('/api/orders/ignore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, orderId, ignore }) })
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'Não foi possível salvar.')
+  clearCachedJson()
+  window.dispatchEvent(new Event('scaletrack:meta-sync'))
+}
+
 function Cell({ className = '', children }: { className?: string; children: React.ReactNode }) {
   return <div className={`min-w-0 ${className}`}>{children}</div>
 }
@@ -328,6 +337,12 @@ function SaleDetails({ row, currency, onLink }: { row: any; currency: string; on
             {Number(row.manual) === 1 && <button type="button" onClick={() => undoSaleLink(dashboardId, row.id).catch((e) => setError(e.message))} className="btn">Desfazer vínculo</button>}
           </div>
         )}
+        <div className="pt-1">
+          <button type="button" onClick={() => ignoreSale(dashboardId, row.id, row.status !== 'ignored').catch((e) => setError(e.message))} className="btn"
+                  title={row.status === 'ignored' ? 'Volta a contar no faturamento e no lucro' : 'Venda de teste: sai do faturamento, lucro, ROAS e regras'}>
+            {row.status === 'ignored' ? 'Voltar a contar esta venda' : 'Ignorar venda (teste)'}
+          </button>
+        </div>
         {error && <p role="alert" className="text-bad">{error}</p>}
       </div>
       <div className="space-y-2">

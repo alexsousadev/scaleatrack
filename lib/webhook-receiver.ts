@@ -132,6 +132,10 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
     currency: h.currency,
   })
 
+  // Venda ignorada a mao (teste) nao dispara pixel nem aviso de novo.
+  const kept = await db.execute({ sql: `SELECT status FROM orders WHERE dashboard_id = ? AND platform = ? AND external_id = ?`, args: [h.dashboard_id, h.platform, order.externalId] })
+  if ((kept.rows[0] as any)?.status === 'ignored') return NextResponse.json({ ok: true, ignored: 'venda_ignorada' })
+
   const wantPending = order.status === 'waiting_payment'
   const main = order.items.find((i) => !i.isBump) ?? order.items[0]
   let offerId = await offerOfSale(h.dashboard_id, result.parentProduct ?? main?.productName, result.visit?.offer_id)

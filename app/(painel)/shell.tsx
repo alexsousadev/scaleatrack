@@ -28,7 +28,7 @@ const NAV: NavItem[] = [
     children: [
       { href: '/anuncios', tab: 'Campanhas', title: 'Campanhas', hint: 'Desempenho por conta, campanha, conjunto e anúncio.' },
       { href: '/regras', tab: 'Regras', title: 'Regras', hint: 'Confere vendas e gasto e age na Meta por você. Toda regra começa simulando.', icon: 'rules' },
-      { href: '/comentarios', tab: 'Comentários', title: 'Comentários', hint: 'Oculta golpe, links e responde perguntas simples nos anúncios.', icon: 'bell' },
+      { href: '/orcamento', tab: 'Orçamento', title: 'Orçamento diário', hint: 'Ofertas rodando e programadas, com a soma do orçamento diário de cada uma.', icon: 'money' },
     ],
   },
   { href: '/subir', label: 'Subir campanha', short: 'Subir', hint: 'Monte a estrutura aqui e envie para a Meta sem os extras automáticos.', icon: 'launch' },
@@ -72,8 +72,9 @@ const NAV: NavItem[] = [
 ]
 
 const SETTINGS = { href: '/configuracoes', label: 'Configurações', hint: 'Avisos de venda, resumo do dia e operações.' }
-const NO_PERIOD = new Set(['/calendario', '/integracoes', '/conectar-ia', '/testes', '/subir', '/regras', '/sugestoes', '/comentarios', '/ao-vivo', '/fechamento', '/configuracoes'])
-const NO_META = new Set(['/calendario', '/configuracoes', '/comentarios', '/subir', '/conectar-ia'])
+// /anuncios desenha o periodo perto do funil, na propria pagina.
+const NO_PERIOD = new Set(['/anuncios', '/calendario', '/integracoes', '/conectar-ia', '/testes', '/subir', '/regras', '/sugestoes', '/comentarios', '/orcamento', '/ao-vivo', '/fechamento', '/configuracoes'])
+const NO_META = new Set(['/calendario', '/configuracoes', '/comentarios', '/orcamento', '/subir', '/conectar-ia'])
 
 /** Atalhos fixos no celular; o resto fica em "Mais". */
 const MOBILE = ['/dashboard', '/anuncios', '/subir', '/pedidos']

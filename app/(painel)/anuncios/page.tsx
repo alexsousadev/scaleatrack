@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
-import { Loading, money, num, ratio, usePanel, useQuery } from '../../components/ui'
+import { Loading, money, num, RangePicker, ratio, usePanel, useQuery } from '../../components/ui'
 import LinkLoose from '../../components/link-loose'
 import { isPrivate } from '../../components/private-mode'
 import LinkSale, { type Sale } from '../../components/link-sale'
@@ -73,8 +73,11 @@ export default function CampaignsPage() {
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</p>}
       {data ? <OfferStrip offers={data.offers} selected={offer} onSelect={setOffer} currency={data.currency} /> : !error && <Loading rows={1} />}
 
-      <div className="segmented" role="tablist" aria-label="Campanhas">
-        {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className="segment">{label}</button>)}
+      <div className="sticky top-2 z-20 flex flex-wrap items-center gap-3">
+        <div className="segmented" role="tablist" aria-label="Campanhas">
+          {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className="segment">{label}</button>)}
+        </div>
+        {tab !== 'vincular' && <div className="card flex items-center bg-panel/95 p-1.5 shadow-sm backdrop-blur"><RangePicker /></div>}
       </div>
 
       {tab !== 'vincular' && data?.noAd.length > 0 && !stale && <NoAd rows={data.noAd} currency={data.currency} />}
@@ -209,6 +212,10 @@ function OfferStrip({ offers, selected, onSelect, currency }: { offers: Offer[];
                       <span className="mt-2 flex items-center justify-between gap-2">
                         <span className={`font-semibold tabular-nums ${o.profit >= 0 ? 'text-good' : 'text-bad'}`}>{money(o.profit, currency)}</span>
                         <span className="text-xs tabular-nums text-muted">{o.roas == null ? 'Sem gasto' : `ROAS ${ratio(o.roas)}x`}</span>
+                      </span>
+                      <span className="mt-1 flex items-center justify-between gap-2 text-xs tabular-nums text-muted">
+                        <span>Investido: <span className="text-fg">{money(o.spend, currency)}</span></span>
+                        <span>Faturado: <span className="text-fg">{money(o.revenue, currency)}</span></span>
                       </span>
                     </button>
                   </li>

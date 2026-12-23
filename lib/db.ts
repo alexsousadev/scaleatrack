@@ -804,6 +804,8 @@ async function migrate() {
       await addColumn('api_tokens', 'currency', 'TEXT')
       await addColumn('webhooks', 'currency', 'TEXT')
       await addColumn('orders', 'integration_name', 'TEXT')
+      /* Venda de teste ignorada: status real, para desfazer. */
+      await addColumn('orders', 'ignored_status', 'TEXT')
       // O historico continua dizendo qual regra agiu, mesmo depois de excluida.
       await addColumn('rule_runs', 'rule_name', 'TEXT')
       // Teste A/B dos e-mails de recuperacao: variante sorteada por pedido.

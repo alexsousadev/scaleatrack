@@ -253,7 +253,9 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
             created_at, approved_at, refunded_at, updated_at, raw, original_currency, original_net_cents
           ) VALUES (?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?, datetime('now'), ?, ?, ?)
           ON CONFLICT (dashboard_id, platform, external_id) DO UPDATE SET
-            ${unlessStale('status')},
+            -- Ignorada a mao (teste) continua ignorada; o status novo fica guardado para desfazer.
+            status = CASE WHEN orders.status = 'ignored' THEN 'ignored' WHEN ${STALE} THEN orders.status ELSE excluded.status END,
+            ignored_status = CASE WHEN orders.status = 'ignored' AND NOT (${STALE}) THEN excluded.status ELSE orders.ignored_status END,
             ${unlessStale('currency')},
             payment_method = COALESCE(excluded.payment_method, orders.payment_method),
             ${unlessStale('gross_cents')},
