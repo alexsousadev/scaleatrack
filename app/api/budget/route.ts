@@ -27,6 +27,9 @@ export async function GET(req: NextRequest) {
                 FROM ad_objects o LEFT JOIN ad_objects c ON c.dashboard_id = o.dashboard_id AND c.level = 'campaign' AND c.object_id = COALESCE(o.campaign_id, o.object_id)
                WHERE o.dashboard_id = ? AND o.platform = 'meta' AND o.level IN ('campaign', 'adset')
                  AND o.effective_status = 'ACTIVE' AND o.daily_budget_cents > 0
+                 -- Conta pedindo pagamento ou bloqueada (account_status <> 1) nao entrega: nao conta.
+                 AND NOT EXISTS (SELECT 1 FROM ad_accounts a WHERE a.dashboard_id = o.dashboard_id AND a.account_id = o.account_id
+                                  AND (a.enabled = 0 OR (a.account_status IS NOT NULL AND a.account_status <> 1)))
                GROUP BY COALESCE(o.campaign_id, o.object_id), o.account_id`,
         args: [dashboardId],
       }),
