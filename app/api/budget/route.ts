@@ -5,6 +5,7 @@ import { dailyTotal, normalizeLaunch } from '@/lib/launch'
 import { listOffers } from '@/lib/offer-config'
 import { NO_OFFER, offerResolver } from '@/lib/offers'
 import { errorResponse } from '@/lib/request'
+import { converter } from '@/lib/fx'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -21,11 +22,12 @@ export async function GET(req: NextRequest) {
       db.execute({ sql: `SELECT account_id, name, currency FROM ad_accounts WHERE dashboard_id = ? AND platform = 'meta'`, args: [dashboardId] }),
       // CBO no orcamento da campanha, ABO nos conjuntos: soma os dois niveis ativos.
       db.execute({
-        sql: `SELECT o.campaign_id, o.account_id, MAX(c.name) AS name, SUM(o.daily_budget_cents) AS cents
-                FROM ad_objects o LEFT JOIN ad_objects c ON c.dashboard_id = o.dashboard_id AND c.level = 'campaign' AND c.object_id = o.campaign_id
+        // Linha de campanha nao tem campaign_id: o id dela e o object_id.
+        sql: `SELECT COALESCE(o.campaign_id, o.object_id) AS campaign_id, o.account_id, MAX(c.name) AS name, SUM(o.daily_budget_cents) AS cents
+                FROM ad_objects o LEFT JOIN ad_objects c ON c.dashboard_id = o.dashboard_id AND c.level = 'campaign' AND c.object_id = COALESCE(o.campaign_id, o.object_id)
                WHERE o.dashboard_id = ? AND o.platform = 'meta' AND o.level IN ('campaign', 'adset')
                  AND o.effective_status = 'ACTIVE' AND o.daily_budget_cents > 0
-               GROUP BY o.campaign_id, o.account_id`,
+               GROUP BY COALESCE(o.campaign_id, o.object_id), o.account_id`,
         args: [dashboardId],
       }),
       db.execute({ sql: `SELECT id, name, config, result FROM launches WHERE dashboard_id = ? AND status = 'done' ORDER BY updated_at DESC LIMIT 200`, args: [dashboardId] }),
@@ -54,7 +56,17 @@ export async function GET(req: NextRequest) {
       account: acc.get(String(r.account_id))?.name ?? String(r.account_id), currency: acc.get(String(r.account_id))?.currency ?? 'BRL',
       offer: resolver.ofCampaign(String(r.campaign_id)) ?? NO_OFFER, cents: Number(r.cents) || 0,
     }))
-    return NextResponse.json({ running, scheduled: scheduled.map(({ campaignIds, ...s }) => s), tzOffset: tz })
+    // Tudo em real, com a cotacao de hoje; o valor original segue junto para mostrar entre parenteses.
+    const today = now.slice(0, 10)
+    const rates = new Map<string, ((amount: number, date: string) => number) | null>()
+    for (const cur of new Set([...running, ...scheduled].map((x) => x.currency))) {
+      rates.set(cur, await converter(cur, 'BRL', today, today).catch(() => null))
+    }
+    const brl = <T extends { currency: string; cents: number }>(x: T) => {
+      const fn = rates.get(x.currency)
+      return { ...x, brlCents: fn ? Math.round(fn(x.cents, today)) : null }
+    }
+    return NextResponse.json({ running: running.map(brl), scheduled: scheduled.map(({ campaignIds, ...s }) => brl(s)), tzOffset: tz })
   } catch (e) {
     return errorResponse(e)
   }

@@ -37,9 +37,9 @@ export async function GET(req: NextRequest) {
     // Orcamento diario do que ja esta rodando (CBO na campanha, ABO no conjunto), para prever o gasto do dia.
     const [active, dash] = await Promise.all([
       db.execute({
-        sql: `SELECT o.campaign_id, o.account_id, SUM(o.daily_budget_cents) AS cents FROM ad_objects o
+        sql: `SELECT COALESCE(o.campaign_id, o.object_id) AS campaign_id, o.account_id, SUM(o.daily_budget_cents) AS cents FROM ad_objects o
               WHERE o.dashboard_id = ? AND o.platform = 'meta' AND o.level IN ('campaign', 'adset')
-                AND o.effective_status = 'ACTIVE' AND o.daily_budget_cents > 0 GROUP BY o.campaign_id, o.account_id`,
+                AND o.effective_status = 'ACTIVE' AND o.daily_budget_cents > 0 GROUP BY COALESCE(o.campaign_id, o.object_id), o.account_id`,
         args: [dashboardId],
       }),
       db.execute({ sql: `SELECT tz_offset FROM dashboards WHERE id = ?`, args: [dashboardId] }),
