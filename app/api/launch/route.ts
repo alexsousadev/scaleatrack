@@ -34,11 +34,23 @@ export async function GET(req: NextRequest) {
       db.execute({ sql: `SELECT p.offer_id, t.platform_pixel_id FROM pixels p JOIN pixel_targets t ON t.pixel_id = p.id WHERE p.dashboard_id = ? AND p.offer_id IS NOT NULL`, args: [dashboardId] }),
       db.execute({ sql: `SELECT * FROM launches WHERE dashboard_id = ? ORDER BY updated_at DESC LIMIT 60`, args: [dashboardId] }),
     ])
+    // Orcamento diario do que ja esta rodando (CBO na campanha, ABO no conjunto), para prever o gasto do dia.
+    const [active, dash] = await Promise.all([
+      db.execute({
+        sql: `SELECT o.campaign_id, o.account_id, SUM(o.daily_budget_cents) AS cents FROM ad_objects o
+              WHERE o.dashboard_id = ? AND o.platform = 'meta' AND o.level IN ('campaign', 'adset')
+                AND o.effective_status = 'ACTIVE' AND o.daily_budget_cents > 0 GROUP BY o.campaign_id, o.account_id`,
+        args: [dashboardId],
+      }),
+      db.execute({ sql: `SELECT tz_offset FROM dashboards WHERE id = ?`, args: [dashboardId] }),
+    ])
     return NextResponse.json({
       accounts: (accounts.rows as any[]).map((a) => ({ id: String(a.id), name: String(a.name), currency: String(a.currency), usable: a.status == null || Number(a.status) === 1, enabled: !!Number(a.enabled) })),
       offers: offers.map((o) => ({ id: o.id, name: o.name, pageUrl: o.pageUrl, pixelId: String((pixels.rows as any[]).find((p) => p.offer_id === o.id)?.platform_pixel_id ?? '') })),
       urlTags: urlParamsTemplate('meta'),
       launches: (rows.rows as any[]).map((r) => shape(r, false)),
+      tzOffset: Number((dash.rows[0] as any)?.tz_offset ?? -3),
+      activeBudgets: (active.rows as any[]).map((a) => ({ campaignId: String(a.campaign_id ?? ''), accountId: String(a.account_id), cents: Number(a.cents) || 0 })),
     })
   } catch (e) {
     return errorResponse(e)

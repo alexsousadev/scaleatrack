@@ -18,7 +18,7 @@ import { OfferForm, STEPS, doneCount, sendOffer, stepDone, type OfferRow, type O
 
 const URL_TEMPLATE =
   'utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}&utm_term={{placement}}&src={{site_source_name}}'
-const PLATFORMS = [['kiwify', 'Kiwify'], ['hotmart', 'Hotmart'], ['wiapy', 'Wiapy'], ['lowify', 'Lowify'], ['kirvano', 'Kirvano'], ['cakto', 'Cakto'], ['generic', 'Outra']]
+const PLATFORMS = [['kiwify', 'Kiwify'], ['hotmart', 'Hotmart'], ['wiapy', 'Wiapy'], ['lowify', 'Lowify'], ['kirvano', 'Kirvano'], ['cakto', 'Cakto'], ['xpag', 'XPag'], ['generic', 'Outra']]
 const EVENT_LABELS: Record<string, string> = {
   PageView: 'Visita',
   ViewContent: 'Visualização de conteúdo',

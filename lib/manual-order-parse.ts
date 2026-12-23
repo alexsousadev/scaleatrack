@@ -81,6 +81,7 @@ function detectPlatformFromHost(host: string): string | undefined {
   if (h.includes('wiap')) return 'wiapy'
   if (h.includes('lowify')) return 'lowify'
   if (h.includes('kirvano')) return 'kirvano'
+  if (h.includes('xpag')) return 'xpag'
   return undefined
 }
 

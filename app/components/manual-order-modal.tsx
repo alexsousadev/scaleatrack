@@ -331,6 +331,7 @@ export default function ManualOrderModal({
               <option value="hotmart">Hotmart</option>
               <option value="kiwify">Kiwify</option>
               <option value="wiapy">Wiapy</option>
+              <option value="xpag">XPag</option>
               <option value="lowify">Lowify</option>
               <option value="kirvano">Kirvano</option>
               <option value="generic">Outra</option>

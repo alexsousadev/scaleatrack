@@ -330,9 +330,11 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
   }
 
   // A Meta atrasa e subnotifica (pixel bloqueado, atribuicao, sync de horas): o pedido chega na hora pelo webhook.
-  // Usa o maior entre Meta e o rastreamento proprio (so sem filtro de campanha, que ele nao separa) e garante
-  // que cada etapa seja >= a seguinte, senao o funil mostra 1 checkout e 5 pedidos.
-  const own = !filters.campaignIds
+  // Usa o maior entre Meta e o rastreamento proprio (so sem nenhum filtro: visitas/eventos nao separam
+  // conta, origem, produto, plataforma nem campanha) e garante que cada etapa seja >= a seguinte,
+  // senao o funil mostra 1 checkout e 5 pedidos.
+  const own = !filters.campaignIds?.length && !filters.adAccountIds?.length && !filters.trafficSource &&
+    !filters.productNames?.length && !filters.platforms?.length && !filters.orderIds?.length
   const metaIc = Math.max(n(s.ic), own ? trackedIcs : 0, total)
   const metaLanding = Math.max(n(s.landing_views), own ? Math.max(visitCount, pageViewEvents) : 0, metaIc)
   const metaFunnel = { clicks: Math.max(clicks, metaLanding), landing: metaLanding, ic: metaIc }

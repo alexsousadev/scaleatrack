@@ -348,6 +348,20 @@ async function videoCover(videoId: string, token: string) {
 const VALIDATE = { execution_options: ['validate_only'] }
 
 /** Confere tudo na Meta sem criar nada. Devolve false se algum video ainda esta processando. */
+/** Cria o conjunto ja em "Obter conversoes de todos os publicos" (ad_set_goal BROAD). Se a Meta recusar o campo
+ *  (a escrita dele nao e documentada), cria sem ele e avisa para ajustar a mao. */
+const BROAD_GOAL = { ad_set_goal: { type: 0 } }
+const GOAL_WARNING = 'A Meta não aceitou definir "Obter conversões de todos os públicos" automaticamente: confira a estratégia de ciclo de vida do cliente no conjunto.'
+async function postAdset<T = any>(path: string, token: string, body: Record<string, unknown>, warnings: string[]): Promise<T> {
+  try {
+    return await post<T>(path, token, { ...body, ...BROAD_GOAL })
+  } catch (e) {
+    const r = await post<T>(path, token, body)
+    if (!warnings.includes(GOAL_WARNING)) warnings.push(GOAL_WARNING)
+    return r
+  }
+}
+
 async function preflight(c: LaunchConfig, accountId: string, token: string, startTime: string | undefined, warnings: string[]) {
   const videos = c.ads.flatMap(videosOf)
   const covers: Record<string, string> = {}
@@ -363,7 +377,7 @@ async function preflight(c: LaunchConfig, accountId: string, token: string, star
   const sales = (parents.data || []).filter((p: any) => p.objective === 'OUTCOME_SALES')
   const cbo = c.budgetLevel === 'campaign'
   const parent = sales.find((p: any) => !!(p.daily_budget || p.lifetime_budget) === cbo && (!cbo || p.bid_strategy === (c.bid === 'cap' ? 'COST_CAP' : 'LOWEST_COST_WITHOUT_CAP')))
-  if (parent) await post(`${act}/adsets`, token, { ...adsetBody(c, c.name.trim(), parent.id, startTime), status: 'PAUSED', ...VALIDATE })
+  if (parent) await postAdset(`${act}/adsets`, token, { ...adsetBody(c, c.name.trim(), parent.id, startTime), status: 'PAUSED', ...VALIDATE }, warnings)
   const adset = sales.find((p: any) => p.adsets?.data?.[0])?.adsets.data[0].id
   if (adset) {
     const check = async (ad: LaunchConfig['ads'][number]) => {
@@ -431,7 +445,8 @@ export async function publishLaunch(dashboardId: string, id: string, activate: b
     /** Cria uma vez e grava o ID antes de seguir. */
     const once = async (key: string, path: string, body: () => Promise<Record<string, unknown>> | Record<string, unknown>) => {
       if (!result.ids[key]) {
-        result.ids[key] = String((await post<{ id: string }>(path, token, await body())).id)
+        const send = path.endsWith('/adsets') ? (p: string, t: string, b: Record<string, unknown>) => postAdset<{ id: string }>(p, t, b, (result.warnings ??= [])) : post<{ id: string }>
+        result.ids[key] = String((await send(path, token, await body())).id)
         await save('publishing')
       }
       return result.ids[key]
