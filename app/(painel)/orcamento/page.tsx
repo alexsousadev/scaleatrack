@@ -115,7 +115,7 @@ function Stat({ label, sum, hint, strong }: { label: string; sum: Sum; hint: str
   return (
     <div className={`card p-4 ${strong ? 'border-brand/50' : ''}`}>
       <p className="text-xs text-muted">{label}</p>
-      <p className="mt-1 text-xl font-semibold tabular-nums"><Value sum={sum} /></p>
+      <p className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums"><Value sum={sum} /></p>
       <p className="mt-0.5 text-xs text-muted">{hint}</p>
     </div>
   )

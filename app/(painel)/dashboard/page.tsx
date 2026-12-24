@@ -304,8 +304,8 @@ function Offers({ title, tone, rows, currency, empty }: { title: string; tone: '
 function Stat({ title, value, sub, tone }: { title: string; value: string; sub?: React.ReactNode; tone?: string }) {
   return (
     <div className="min-w-0 bg-panel px-4 py-3 md:px-5">
-      <div className="truncate text-sm text-muted">{title}</div>
-      <div className={`mt-1 truncate font-semibold tabular-nums ${tone || ''}`} title={value}>{value}</div>
+      <div className="truncate text-xs font-medium text-muted">{title}</div>
+      <div className={`mt-1.5 truncate text-xl font-semibold tracking-tight tabular-nums md:text-2xl ${tone || ''}`} title={value}>{value}</div>
       {sub && <div className="mt-0.5 truncate text-xs text-muted">{sub}</div>}
     </div>
   )
