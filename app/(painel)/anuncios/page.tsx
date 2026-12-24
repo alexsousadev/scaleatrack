@@ -212,7 +212,7 @@ function OfferStrip({ offers, selected, onSelect, currency, onChanged }: { offer
             <select aria-label="Ordenar ofertas" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="field w-full sm:w-auto"><option value="spend">Ordenar por gasto</option><option value="profit">Ordenar por lucro</option><option value="revenue">Ordenar por faturamento</option><option value="sales">Ordenar por vendas</option></select>
           </div>
           {rows.length === 0 ? <p className="py-8 text-center text-sm text-muted">{offers.length ? 'Nenhuma oferta com esses filtros.' : 'Nenhuma venda ou gasto no período.'}</p> : (
-            <ul className="mt-4 grid max-h-72 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 xl:grid-cols-4">
+            <ul className="mt-4 grid max-h-[min(23rem,60vh)] snap-y snap-mandatory scroll-py-1 grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-2 overflow-y-auto overscroll-contain p-0.5 pr-1">
               {rows.map((o) => {
                 const on = o.name === selected
                 const isActive = Boolean(o.active)
@@ -220,11 +220,11 @@ function OfferStrip({ offers, selected, onSelect, currency, onChanged }: { offer
                 const activeCount = Number(o.activeCampaigns || 0)
                 const isDeactivated = !isActive
                 return (
-                  <li key={o.name}>
+                  <li key={o.name} className="snap-start">
                     <button
                       aria-pressed={on}
                       onClick={() => onSelect(on ? '' : o.name)}
-                      className={`block w-full rounded-lg border p-3 text-left text-sm transition-colors ${
+                      className={`flex h-full w-full flex-col rounded-lg border p-3 text-left text-sm transition-colors ${
                         on && isActive
                           ? 'border-brand bg-brand/20'
                           : on && isDeactivated
@@ -270,11 +270,11 @@ function OfferStrip({ offers, selected, onSelect, currency, onChanged }: { offer
                           </span>
                         )}
                       </span>
-                      <span className="mt-2 flex items-center justify-between gap-2">
+                      <span className="mb-2 mt-2 flex items-center justify-between gap-2">
                         <span className={`font-semibold tabular-nums ${o.profit >= 0 ? 'text-good' : 'text-bad'}`}>{money(o.profit, currency)}</span>
                         <span className="text-xs tabular-nums text-muted">{o.roas == null ? 'Sem gasto' : `ROAS ${ratio(o.roas)}x`}</span>
                       </span>
-                      <span className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-line/50 pt-2 text-xs tabular-nums text-muted">
+                      <span className="mt-auto grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-x-4 gap-y-1 border-t border-line/50 pt-2 text-xs tabular-nums text-muted [&>span]:whitespace-nowrap">
                         <span className="flex min-w-0 items-center gap-1.5" title="Gasto no período"><Icon name="money" className="h-3.5 w-3.5 shrink-0" />Investido <span className="ml-auto text-fg">{money(o.spend, currency)}</span></span>
                         <span className="flex min-w-0 items-center gap-1.5" title="Faturamento no período"><Icon name="chart" className="h-3.5 w-3.5 shrink-0" />Faturado <span className="ml-auto text-fg">{money(o.revenue, currency)}</span></span>
                         <span className="flex min-w-0 items-center gap-1.5" title="Soma do orçamento diário das campanhas ativas (em reais)"><Icon name="clock" className="h-3.5 w-3.5 shrink-0" />Orçam./dia <span className={`ml-auto ${budget[o.name]?.now ? 'text-fg' : ''}`}>{money(budget[o.name]?.now ?? 0)}</span></span>
