@@ -552,20 +552,23 @@ export async function setAdStatus(dashboardId: string, id: string, on: boolean, 
 }
 
 /** Muda o orcamento ou o lance a partir do valor que esta na Meta agora, nao do ultimo sincronizado. */
-export async function changeAmount(dashboardId: string, id: string, kind: 'budget' | 'bid', next: (current: number) => number | null, checkOnly = false, cap: 'refuse' | 'clamp' = 'refuse') {
+export async function changeAmount(dashboardId: string, id: string, kind: 'budget' | 'bid', next: (current: number) => number | null, checkOnly = false, cap: 'refuse' | 'clamp' = 'refuse', allowInactive = false) {
   await initDb()
   const row: any = (await db.execute({ sql: `SELECT account_id FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta' AND level IN ('campaign', 'adset')`, args: [dashboardId, id] })).rows[0]
   if (!row) throw new LaunchError('Campanha não encontrada nesta operação.')
   const { token } = await launchAccount(dashboardId, String(row.account_id))
   const now = await graph<any>(`${GRAPH}/${id}?fields=effective_status,${kind === 'bid' ? 'bid_amount' : 'daily_budget,lifetime_budget'}&access_token=${encodeURIComponent(token)}`)
-  if (now.effective_status !== 'ACTIVE') throw new LaunchError('Não está mais ativo na Meta.')
+  // Edicao a mao pode mexer em campanha desligada; regras e sugestoes so em ativas.
+  const active = now.effective_status === 'ACTIVE'
+  if (!active && !allowInactive) throw new LaunchError('Não está mais ativo na Meta.')
   const field = kind === 'bid' ? 'bid_amount' : Number(now.daily_budget) > 0 ? 'daily_budget' : 'lifetime_budget'
   const from = Number(now[field]) || 0
   if (!from) throw new LaunchError(kind === 'bid' ? 'Este conjunto não usa limite de lance.' : 'O orçamento não fica neste nível.')
   let to = next(from)
   if (to == null) return { from, to: from }
   // Teto diario: aumentar alem dele e recusado (edicao a mao) ou limitado ao que ainda cabe (regras).
-  if (kind === 'budget' && to > from && field === 'daily_budget') {
+  // Desligada nao gasta agora, entao nao entra no teto.
+  if (active && kind === 'budget' && to > from && field === 'daily_budget') {
     const room = await budgetRoom(dashboardId, id, String(row.account_id), from)
     if (room != null && to - from > room) {
       if (cap === 'refuse') throw new LaunchError('Passaria do teto diário de verba da operação.', 'Aumente o teto em Regras > Teto diário ou escolha um valor menor.')

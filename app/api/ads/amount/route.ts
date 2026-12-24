@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
     if (kind !== 'budget' && kind !== 'bid') return NextResponse.json({ error: 'Tipo inválido.' }, { status: 400 })
     const to = Number(value)
     if (!Number.isInteger(to) || to <= 0 || to > 1e10) return NextResponse.json({ error: 'Informe um valor maior que zero.' }, { status: 400 })
-    const r = await changeAmount(String(dashboardId), String(id), kind, () => to)
+    const r = await changeAmount(String(dashboardId), String(id), kind, () => to, false, 'refuse', true)
     return NextResponse.json(r)
   } catch (e) {
     return launchErrorResponse(e)
