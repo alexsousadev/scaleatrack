@@ -1,4 +1,7 @@
 import { createHmac } from 'crypto'
+import { errMessage } from '../errors'
+import { typedRows } from '../db/query'
+import type { WebhookRow } from '../db/types'
 import type { DbRow } from '../db/query'
 import { after, NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
@@ -39,14 +42,17 @@ async function readWebhookPayload(req: NextRequest): Promise<WebhookPayload> {
   }
 }
 
+type ApiTokenHook = { id: string; dashboard_id: string; enabled: number; name: string; platform: string; currency: string | null }
+
 /** Conta os avisos por evento. Guarda so o nome do evento, nunca os dados do cliente. */
-async function logWebhook(hookId: string, dashboardId: string, platform: string, payload: any, result: string) {
-  const event = String(payload?.event ?? payload?.type ?? payload?.status ?? 'sem nome').slice(0, 60)
+async function logWebhook(hookId: string, dashboardId: string, platform: string, payload: unknown, result: string) {
+  const p = (payload ?? {}) as { event?: unknown; type?: unknown; status?: unknown }
+  const event = String(p.event ?? p.type ?? p.status ?? 'sem nome').slice(0, 60)
   await db.execute({
     sql: `INSERT INTO webhook_log (hook_id, dashboard_id, platform, event, result, total, last_at) VALUES (?,?,?,?,?,1,datetime('now'))
           ON CONFLICT (hook_id, event) DO UPDATE SET result = excluded.result, total = total + 1, last_at = excluded.last_at`,
     args: [hookId, dashboardId, platform, event, result],
-  }).catch((e: any) => console.warn('Registro do webhook:', e?.message))
+  }).catch((e) => console.warn('Registro do webhook:', errMessage(e)))
 }
 
 async function findWebhook(platform: string, webhookId: string) {
@@ -56,7 +62,7 @@ async function findWebhook(platform: string, webhookId: string) {
       sql: `SELECT id, dashboard_id, enabled, name, platform, currency FROM api_tokens WHERE token = ?`,
       args: [webhookId],
     })
-    const token: any = result.rows[0]
+    const token = typedRows<ApiTokenHook>(result)[0]
     if (!token || !token.enabled) {
       return { response: NextResponse.json({ ok: false, error: 'URL invalida' }, { status: 404 }) }
     }
@@ -65,12 +71,12 @@ async function findWebhook(platform: string, webhookId: string) {
     return { hook: { ...token, platform: 'generic', adapter: configured, secret: null, apiTokenId: token.id } }
   }
   const hook = await db.execute({ sql: `SELECT * FROM webhooks WHERE id = ?`, args: [webhookId] })
-  const h: any = hook.rows[0]
+  const h = typedRows<WebhookRow & { currency: string | null }>(hook)[0]
 
   if (!h || !h.enabled) return { response: NextResponse.json({ ok: false, error: 'webhook invalido' }, { status: 404 }) }
   if (h.platform !== platform && integrationPlatform(h.platform, h.name) !== platform) return { response: NextResponse.json({ ok: false, error: 'plataforma divergente' }, { status: 400 }) }
 
-  return { hook: h }
+  return { hook: { ...h, adapter: undefined as string | undefined, apiTokenId: undefined as string | undefined } }
 }
 
 export async function validateWebhookEndpoint(platform: string, webhookId: string) {

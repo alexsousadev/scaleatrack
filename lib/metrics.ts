@@ -274,8 +274,8 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     byAdAccountQuery,
   ])
 
-  const t: any = totals.rows[0] ?? {}
-  const s: any = spendRow.rows[0] ?? {}
+  const t: DbRow = totals.rows[0] ?? {}
+  const s: DbRow = spendRow.rows[0] ?? {}
   const netRevenue = n(t.net_revenue)
   const spend = n(s.spend)
   const cost = n(t.cost)
@@ -568,7 +568,7 @@ export async function getAdObjects(
 
   // Objetos ativos entram mesmo sem gasto/venda no periodo (campanha recem-ligada, sync atrasado).
   const scope = filters.campaignIds ? new Set(filters.campaignIds) : null
-  const isActive = (r: any) =>
+  const isActive = (r: DbRow) =>
     (!scope || scope.has(String(level === 'campaign' ? r.object_id : r.campaign_id))) &&
     Number(r.account_enabled) === 1 && String(r.effective_status ?? r.status ?? '').toUpperCase() === 'ACTIVE'
   const ids = new Set<string>([
