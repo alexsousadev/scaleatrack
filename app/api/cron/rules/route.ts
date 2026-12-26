@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireCronSecret } from '@/lib/cron-auth'
-import { tickRules } from '@/lib/rules'
+import { requireCronSecret } from '@/lib/auth/cron-auth'
+import { tickRules } from '@/lib/rules/rules'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

@@ -1,8 +1,8 @@
-import { unseal } from '@/lib/secret-box'
-import { panelGuard } from '@/lib/panel-auth'
+import { unseal } from '@/lib/auth/secret-box'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
-import { GRAPH, graph } from '@/lib/meta'
+import { GRAPH, graph } from '@/lib/meta/meta'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

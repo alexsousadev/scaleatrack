@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireCronSecret } from '@/lib/cron-auth'
-import { runRecovery } from '@/lib/recovery'
+import { requireCronSecret } from '@/lib/auth/cron-auth'
+import { runRecovery } from '@/lib/recovery/recovery'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

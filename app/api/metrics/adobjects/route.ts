@@ -1,8 +1,8 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { assistedSales } from '@/lib/audience'
 import { getAdObjects } from '@/lib/metrics'
-import { offerScope } from '@/lib/offers'
+import { offerScope } from '@/lib/offers/offers'
 import { errorResponse, readContext } from '@/lib/request'
 
 export const runtime = 'nodejs'

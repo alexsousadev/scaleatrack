@@ -11,7 +11,7 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
 
 process.env.TURSO_DATABASE_URL ||= 'file::memory:'
 
-const { db, initDb, newId } = require('../lib/db.ts')
+const { db, initDb, newId } = require('../lib/db/index.ts')
 const {
   normalizeCountry,
   normalizeCity,
@@ -20,24 +20,24 @@ const {
   hashEmail,
   hashPhone,
   buildPayload,
-} = require('../lib/capi.ts')
-const { normalize } = require('../lib/adapters/index.ts')
-const { normalizeKiwify } = require('../lib/adapters/kiwify.ts')
+} = require('../lib/meta/capi.ts')
+const { normalize } = require('../lib/orders/adapters/index.ts')
+const { normalizeKiwify } = require('../lib/orders/adapters/kiwify.ts')
 const {
   rootDomainOf,
   sameRootDomain,
   corsHeaders,
   firstPartyCookieHeaders,
   cleanTrackingDomain,
-} = require('../lib/first-party.ts')
-const { findVisit } = require('../lib/orders.ts')
-const { offerOfPage } = require('../lib/offer-config.ts')
-const { recoverOrderCapi, recoverManualCapi } = require('../lib/capi-recover.ts')
-const { normalizeCakto } = require('../lib/adapters/cakto.ts')
-const { extractAdTargetsFromDraft, parseCheckoutUrl, parsePastedSaleText } = require('../lib/manual-order-parse.ts')
-const { createManualOrder } = require('../lib/manual-order.ts')
+} = require('../lib/tracking/first-party.ts')
+const { findVisit } = require('../lib/orders/orders.ts')
+const { offerOfPage } = require('../lib/offers/offer-config.ts')
+const { recoverOrderCapi, recoverManualCapi } = require('../lib/meta/capi-recover.ts')
+const { normalizeCakto } = require('../lib/orders/adapters/cakto.ts')
+const { extractAdTargetsFromDraft, parseCheckoutUrl, parsePastedSaleText } = require('../lib/orders/manual-order-parse.ts')
+const { createManualOrder } = require('../lib/orders/manual-order.ts')
 const { getAdObjects, buildRange } = require('../lib/metrics.ts')
-const { reprocessOrder } = require('../lib/order-reprocess.ts')
+const { reprocessOrder } = require('../lib/orders/order-reprocess.ts')
 
 const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex')
 

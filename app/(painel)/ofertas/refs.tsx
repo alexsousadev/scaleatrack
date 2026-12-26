@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Icon from '../../components/icons'
 import { Empty, Field, Loading, Modal, usePanel } from '../../components/ui'
-import { REF_KINDS } from '@/lib/offer-refs'
+import { REF_KINDS } from '@/lib/offers/offer-refs'
 import type { OfferRow } from './shared'
 
 type Ref = { id: string; kind: string; url: string | null; body: string; tags: string[]; createdAt: string }

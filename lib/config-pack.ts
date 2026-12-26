@@ -1,11 +1,11 @@
 import { db, initDb, newId } from './db'
 import { PACK_FORMAT, PACK_VERSION, SECTIONS, validatePack, type Pack, type Section } from './config-pack-schema'
-import { getCriteria, saveCriteria } from './creative-test-criteria'
+import { getCriteria, saveCriteria } from './creatives/creative-test-criteria'
 import { getGoal, saveGoal } from './insights'
-import { normalizeLaunch } from './launch'
-import { listOffers, offerIds } from './offer-config'
-import { getRecovery, saveRecovery } from './recovery'
-import { listRules, ruleOffers, saveRule } from './rules'
+import { normalizeLaunch } from './launch/launch'
+import { listOffers, offerIds } from './offers/offer-config'
+import { getRecovery, saveRecovery } from './recovery/recovery'
+import { listRules, ruleOffers, saveRule } from './rules/rules'
 
 /** Exporta so configuracao reutilizavel: nada de tokens, contas, pixels, pedidos ou e-mails de remetente. */
 export async function exportPack(dashboardId: string): Promise<Pack> {

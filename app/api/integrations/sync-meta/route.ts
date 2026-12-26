@@ -1,6 +1,6 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { syncEnabledMetaAccounts } from '@/lib/meta-sync'
+import { syncEnabledMetaAccounts } from '@/lib/meta/meta-sync'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

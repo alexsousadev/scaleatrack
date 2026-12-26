@@ -1,7 +1,7 @@
 'use client'
 
-import { buildHourlySchedule, buildScheduleRules, isOutsideActiveWindow, localHourNow, suggestScheduleRule, type DaypartId, type DaypartVerdict, type HourBucket, type ScheduleRuleSuggestion } from '@/lib/hourly-schedule'
-import { LEVELS, ruleSentence, type Level } from '@/lib/rule-config'
+import { buildHourlySchedule, buildScheduleRules, isOutsideActiveWindow, localHourNow, suggestScheduleRule, type DaypartId, type DaypartVerdict, type HourBucket, type ScheduleRuleSuggestion } from '@/lib/rules/hourly-schedule'
+import { LEVELS, ruleSentence, type Level } from '@/lib/rules/rule-config'
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { cachedJson, clearCachedJson } from '../../components/cached-json'

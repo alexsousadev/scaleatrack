@@ -11,7 +11,7 @@ require.extensions['.ts'] = (module, filename) => {
   module._compile(outputText, filename)
 }
 
-const { normalize } = require('../lib/adapters/index.ts')
+const { normalize } = require('../lib/orders/adapters/index.ts')
 const hotmart = (status, event, eventId = 'event-1') => ({
   id: eventId, event, creation_date: 1792080000000,
   data: {
@@ -116,7 +116,7 @@ test('Dedicated Lowify and Wiapy routes use their own adapters', () => {
 })
 
 test('Legacy integration settings recognize providers and preserve custom names separately', () => {
-  const { integrationPlatform } = require('../lib/integration-platform.ts')
+  const { integrationPlatform } = require('../lib/orders/integration-platform.ts')
   assert.equal(integrationPlatform('API', 'wiapy'), 'wiapy')
   assert.equal(integrationPlatform('generic', 'lowify'), 'lowify')
   assert.equal(integrationPlatform('wiapy', 'Minha Loja'), 'wiapy')
@@ -126,7 +126,7 @@ test('Legacy integration settings recognize providers and preserve custom names 
 
 test('Historical orders recover only one unambiguous source within their dashboard', async () => {
   const { createClient } = require('@libsql/client')
-  const { ORDER_INTEGRATION_BACKFILL } = require('../lib/order-integration-backfill.ts')
+  const { ORDER_INTEGRATION_BACKFILL } = require('../lib/orders/order-integration-backfill.ts')
   const db = createClient({ url: 'file::memory:' })
   try {
     await db.executeMultiple(`

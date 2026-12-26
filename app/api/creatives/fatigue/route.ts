@@ -1,6 +1,6 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { getFatigue } from '@/lib/fatigue'
+import { getFatigue } from '@/lib/creatives/fatigue'
 import { errorResponse, readContext } from '@/lib/request'
 
 export const runtime = 'nodejs'

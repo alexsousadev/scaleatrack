@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { dashboardExists, db, newId } from '@/lib/db'
-import { findOffer, offerOfPage, pixelsFor } from '@/lib/offer-config'
-import { domainAllowed, normalizeVisitorId } from '@/lib/attribution'
-import { splitNameId } from '@/lib/utm'
-import { corsHeaders } from '@/lib/first-party'
+import { findOffer, offerOfPage, pixelsFor } from '@/lib/offers/offer-config'
+import { domainAllowed, normalizeVisitorId } from '@/lib/tracking/attribution'
+import { splitNameId } from '@/lib/tracking/utm'
+import { corsHeaders } from '@/lib/tracking/first-party'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

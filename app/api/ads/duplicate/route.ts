@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { panelGuard } from '@/lib/panel-auth'
-import { launchErrorResponse } from '@/lib/launch-meta'
-import { duplicateAdObject } from '@/lib/duplicate-meta'
+import { panelGuard } from '@/lib/auth/panel-auth'
+import { launchErrorResponse } from '@/lib/launch/launch-meta'
+import { duplicateAdObject } from '@/lib/meta/duplicate-meta'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

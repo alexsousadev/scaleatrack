@@ -1,6 +1,6 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { creativeTests } from '@/lib/creative-tests'
+import { creativeTests } from '@/lib/creatives/creative-tests'
 import { errorResponse, readContext } from '@/lib/request'
 
 export const runtime = 'nodejs'

@@ -2,8 +2,8 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
-import { DEFAULT_SETTINGS, type NotificationSettings } from '@/lib/notification-settings'
-import { playSound, unlockAudio } from '@/lib/sale-sound'
+import { DEFAULT_SETTINGS, type NotificationSettings } from '@/lib/notifications/notification-settings'
+import { playSound, unlockAudio } from '@/lib/notifications/sale-sound'
 import Icon from './icons'
 import { isPrivate } from './private-mode'
 import { usePanel } from './ui'

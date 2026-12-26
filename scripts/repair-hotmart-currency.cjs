@@ -4,7 +4,7 @@ require('@next/env').loadEnvConfig(process.cwd())
 const fs = require('node:fs')
 const ts = require('typescript')
 require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, filename)
-const { normalizeHotmart } = require('../lib/adapters/hotmart.ts')
+const { normalizeHotmart } = require('../lib/orders/adapters/hotmart.ts')
 const { createClient } = require('@libsql/client')
 const db = createClient({ url: process.env.TURSO_DATABASE_URL || 'file:local.db', authToken: process.env.TURSO_AUTH_TOKEN })
 async function main() {

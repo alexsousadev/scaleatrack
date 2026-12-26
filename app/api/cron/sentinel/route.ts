@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireCronSecret } from '@/lib/cron-auth'
+import { requireCronSecret } from '@/lib/auth/cron-auth'
 import { runSentinel } from '@/lib/sentinel'
 
 export const runtime = 'nodejs'

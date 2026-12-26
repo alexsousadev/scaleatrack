@@ -1,4 +1,4 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { getGoal, saveGoal } from '@/lib/insights'
 import { db, initDb } from '@/lib/db'

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
-import { findOffer, offerOfPage, pixelsFor } from '@/lib/offer-config'
-import { corsHeaders } from '@/lib/first-party'
+import { findOffer, offerOfPage, pixelsFor } from '@/lib/offers/offer-config'
+import { corsHeaders } from '@/lib/tracking/first-party'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

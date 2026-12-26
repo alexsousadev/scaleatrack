@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { previewDuplicateNames, stripCopySuffix } from '@/lib/launch'
+import { previewDuplicateNames, stripCopySuffix } from '@/lib/launch/launch'
 import { Field, Modal } from '../../components/ui'
 
 export default function DuplicateDraftModal({

@@ -1,4 +1,4 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { exportPack, importPack } from '@/lib/config-pack'
 import { MAX_PACK_CHARS, SECTIONS, validatePack, type Section } from '@/lib/config-pack-schema'

@@ -1,6 +1,6 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { getCriteria, saveCriteria } from '@/lib/creative-test-criteria'
+import { getCriteria, saveCriteria } from '@/lib/creatives/creative-test-criteria'
 import { errorResponse, readContext } from '@/lib/request'
 
 export const runtime = 'nodejs'

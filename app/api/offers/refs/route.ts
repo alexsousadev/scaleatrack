@@ -1,8 +1,8 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
-import { findOffer } from '@/lib/offer-config'
-import { cleanRef } from '@/lib/offer-refs'
+import { findOffer } from '@/lib/offers/offer-config'
+import { cleanRef } from '@/lib/offers/offer-refs'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

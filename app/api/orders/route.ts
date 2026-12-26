@@ -1,8 +1,8 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { dashboardExists, db, initDb } from '@/lib/db'
-import { createManualOrder } from '@/lib/manual-order'
-import { offerResolver } from '@/lib/offers'
+import { createManualOrder } from '@/lib/orders/manual-order'
+import { offerResolver } from '@/lib/offers/offers'
 import { errorResponse, readContext } from '@/lib/request'
 
 export const runtime = 'nodejs'

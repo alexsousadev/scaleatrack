@@ -1,12 +1,12 @@
 import { db, initDb } from './db'
-import { getFatigue } from './fatigue'
+import { getFatigue } from './creatives/fatigue'
 import { buildRange } from './metrics'
-import { getSettings, sendPush } from './notifications'
-import { listOffers } from './offer-config'
-import { offerResolver } from './offers'
-import { publicHost } from './recovery'
-import { landingKey } from './attribution'
-import type { NotificationSettings } from './notification-settings'
+import { getSettings, sendPush } from './notifications/notifications'
+import { listOffers } from './offers/offer-config'
+import { offerResolver } from './offers/offers'
+import { publicHost } from './recovery/recovery'
+import { landingKey } from './tracking/attribution'
+import type { NotificationSettings } from './notifications/notification-settings'
 
 /* Sentinela de operacao: confere o que quebra em silencio e avisa por push, sem repetir o mesmo alerta. */
 

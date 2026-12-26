@@ -1,7 +1,7 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { decideSuggestion, listSuggestions } from '@/lib/ai-suggestions'
-import { launchErrorResponse } from '@/lib/launch-meta'
+import { launchErrorResponse } from '@/lib/launch/launch-meta'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

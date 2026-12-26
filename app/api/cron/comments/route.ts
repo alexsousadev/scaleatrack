@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireCronSecret } from '@/lib/cron-auth'
-import { runComments } from '@/lib/comments'
+import { requireCronSecret } from '@/lib/auth/cron-auth'
+import { runComments } from '@/lib/comments/comments'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

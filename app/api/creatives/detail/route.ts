@@ -1,9 +1,9 @@
-import { unseal } from '@/lib/secret-box'
-import { panelGuard } from '@/lib/panel-auth'
+import { unseal } from '@/lib/auth/secret-box'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { adDays, shiftDay } from '@/lib/creatives'
+import { adDays, shiftDay } from '@/lib/creatives/creatives'
 import { db } from '@/lib/db'
-import { fetchAdChanges } from '@/lib/meta'
+import { fetchAdChanges } from '@/lib/meta/meta'
 import { buildRange } from '@/lib/metrics'
 import { errorResponse, readContext } from '@/lib/request'
 

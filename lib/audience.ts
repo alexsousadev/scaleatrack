@@ -1,8 +1,8 @@
 import { db, initDb } from './db'
-import { parseUserAgent } from './device'
+import { parseUserAgent } from './tracking/device'
 import type { Range } from './metrics'
-import { offerIds, offerOfProduct, type Offer } from './offer-config'
-import { splitNameId } from './utm'
+import { offerIds, offerOfProduct, type Offer } from './offers/offer-config'
+import { splitNameId } from './tracking/utm'
 
 const n = (v: any) => Number(v || 0)
 

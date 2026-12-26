@@ -1,4 +1,4 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { dismissClone, listClones } from '@/lib/clones'
 import { errorResponse } from '@/lib/request'

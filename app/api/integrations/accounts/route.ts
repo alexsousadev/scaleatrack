@@ -1,9 +1,9 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
-import { liveAccounts } from '@/lib/offers'
+import { liveAccounts } from '@/lib/offers/offers'
 import { errorResponse } from '@/lib/request'
-import { importMetaToken, metaOAuthConfigured } from '@/lib/meta-oauth'
+import { importMetaToken, metaOAuthConfigured } from '@/lib/meta/meta-oauth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

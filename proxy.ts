@@ -1,4 +1,4 @@
-import { SESSION_COOKIE, validSession } from './lib/auth-token'
+import { SESSION_COOKIE, validSession } from './lib/auth/auth-token'
 import { NextResponse, type NextRequest } from 'next/server'
 
 function isPublicPath(pathname: string) {

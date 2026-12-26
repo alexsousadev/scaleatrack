@@ -1,7 +1,7 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { buildEmail, cleanRecovery } from '@/lib/recovery-plan'
-import { getRecovery } from '@/lib/recovery'
+import { buildEmail, cleanRecovery } from '@/lib/recovery/recovery-plan'
+import { getRecovery } from '@/lib/recovery/recovery'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

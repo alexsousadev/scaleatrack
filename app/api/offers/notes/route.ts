@@ -1,6 +1,6 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { addOfferNote, deleteOfferNote, getOfferNotes, notesPromptSection } from '@/lib/offer-notes'
+import { addOfferNote, deleteOfferNote, getOfferNotes, notesPromptSection } from '@/lib/offers/offer-notes'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

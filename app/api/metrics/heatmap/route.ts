@@ -1,7 +1,7 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { heatmap } from '@/lib/insights'
-import { offerScope } from '@/lib/offers'
+import { offerScope } from '@/lib/offers/offers'
 import { errorResponse, readContext } from '@/lib/request'
 
 export const runtime = 'nodejs'

@@ -1,5 +1,5 @@
-import { seal, secretSuffix } from '@/lib/secret-box'
-import { panelGuard } from '@/lib/panel-auth'
+import { seal, secretSuffix } from '@/lib/auth/secret-box'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { errorResponse } from '@/lib/request'

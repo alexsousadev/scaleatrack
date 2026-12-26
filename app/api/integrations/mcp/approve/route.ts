@@ -1,7 +1,7 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { dashboardExists } from '@/lib/db'
-import { clientLabel, createCode, getClient } from '@/lib/mcp-oauth'
+import { clientLabel, createCode, getClient } from '@/lib/mcp/mcp-oauth'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

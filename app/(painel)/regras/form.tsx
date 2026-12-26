@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../../components/icons'
 import { Field, Modal, money, num, usePanel } from '../../components/ui'
-import { ACTIONS, changesAmount, cleanRule, FREQUENCIES, groupsOf, isCut, isMoney, readsSales as readsSalesOf, LEVELS, levelsFor, LIMITS, METRICS, OPS, PERIODS, ruleSentence, type Action, type Level, type Metric } from '@/lib/rule-config'
+import { ACTIONS, changesAmount, cleanRule, FREQUENCIES, groupsOf, isCut, isMoney, readsSales as readsSalesOf, LEVELS, levelsFor, LIMITS, METRICS, OPS, PERIODS, ruleSentence, type Action, type Level, type Metric } from '@/lib/rules/rule-config'
 import Picker from './picker'
 import type { Campaign, Offer, Rule, Verdict } from './types'
 

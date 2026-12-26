@@ -1,9 +1,9 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
-import { listOffers, offerIds } from '@/lib/offer-config'
+import { listOffers, offerIds } from '@/lib/offers/offer-config'
 import { errorResponse } from '@/lib/request'
-import { listRules, maybeApplySchedulePauseNow, ruleOffers, saveRule } from '@/lib/rules'
+import { listRules, maybeApplySchedulePauseNow, ruleOffers, saveRule } from '@/lib/rules/rules'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

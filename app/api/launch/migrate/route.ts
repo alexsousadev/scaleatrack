@@ -1,7 +1,7 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { launchErrorResponse } from '@/lib/launch-meta'
-import { listWinners, migrateWinners } from '@/lib/launch-migrate'
+import { launchErrorResponse } from '@/lib/launch/launch-meta'
+import { listWinners, migrateWinners } from '@/lib/launch/launch-migrate'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

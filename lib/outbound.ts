@@ -1,8 +1,8 @@
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { db, initDb, newId } from './db'
-import { privateIp } from './recovery'
-import { seal, unseal } from './secret-box'
+import { privateIp } from './recovery/recovery'
+import { seal, unseal } from './auth/secret-box'
 
 export const HOOK_KINDS = ['telegram', 'discord', 'slack', 'webhook'] as const
 export const HOOK_EVENTS = ['venda_aprovada', 'reembolso', 'regra_executada', 'stop_loss'] as const

@@ -1,8 +1,8 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { errorResponse, readContext } from '@/lib/request'
-import { getPixelQuality, failedRecoverable } from '@/lib/pixel-quality'
-import { getPageMetrics } from '@/lib/page-metrics'
+import { getPixelQuality, failedRecoverable } from '@/lib/tracking/pixel-quality'
+import { getPageMetrics } from '@/lib/tracking/page-metrics'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

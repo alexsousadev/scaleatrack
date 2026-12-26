@@ -1,9 +1,9 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { after, NextRequest, NextResponse } from 'next/server'
 import { dashboardExists } from '@/lib/db'
 import { errorResponse } from '@/lib/request'
-import { requeueFailed } from '@/lib/pixel-quality'
-import { flushCapiQueue } from '@/lib/capi'
+import { requeueFailed } from '@/lib/tracking/pixel-quality'
+import { flushCapiQueue } from '@/lib/meta/capi'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

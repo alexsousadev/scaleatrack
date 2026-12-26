@@ -1,8 +1,8 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
 import { db, initDb } from '@/lib/db'
-import { calendarFor } from '@/lib/opportunity-calendar'
+import { calendarFor } from '@/lib/offers/opportunity-calendar'
 import { isDay } from '@/lib/expenses'
 import { errorResponse } from '@/lib/request'
 

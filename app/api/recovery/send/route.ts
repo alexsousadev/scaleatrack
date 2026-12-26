@@ -1,6 +1,6 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { manualPlan, sendManual } from '@/lib/recovery'
+import { manualPlan, sendManual } from '@/lib/recovery/recovery'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

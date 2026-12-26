@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Icon from '../../components/icons'
 import { Field, Loading, Modal, usePanel } from '../../components/ui'
-import { prepStatus, type CalendarItem } from '@/lib/opportunity-calendar'
+import { prepStatus, type CalendarItem } from '@/lib/offers/opportunity-calendar'
 
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 const KIND: Record<string, [string, string]> = {

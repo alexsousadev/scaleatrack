@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server'
-import { handleWebhookHead, handleWebhookPost, validateWebhookEndpoint } from '@/lib/webhook-receiver'
+import { handleWebhookHead, handleWebhookPost, validateWebhookEndpoint } from '@/lib/orders/webhook-receiver'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

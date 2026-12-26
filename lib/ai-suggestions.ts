@@ -1,7 +1,7 @@
 import { db, initDb, newId } from './db'
-import { changeAmount, LaunchError, setAdStatus } from './launch-meta'
-import { normalizeLaunch } from './launch'
-import { notifyRule } from './notifications'
+import { changeAmount, LaunchError, setAdStatus } from './launch/launch-meta'
+import { normalizeLaunch } from './launch/launch'
+import { notifyRule } from './notifications/notifications'
 
 /* Sugestoes da IA: o MCP so cria linhas aqui. Quem executa na Meta e a pessoa, aprovando na tela. */
 

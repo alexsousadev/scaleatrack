@@ -1,4 +1,4 @@
-import { adClickMetrics } from './ad-click-metrics'
+import { adClickMetrics } from './tracking/ad-click-metrics'
 import { db, initDb } from './db'
 import { expensesTotal } from './expenses'
 

@@ -1,8 +1,8 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
-import { integrationPlatform } from '@/lib/integration-platform'
-import { integrationUrl } from '@/lib/integration-url'
+import { integrationPlatform } from '@/lib/orders/integration-platform'
+import { integrationUrl } from '@/lib/orders/integration-url'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

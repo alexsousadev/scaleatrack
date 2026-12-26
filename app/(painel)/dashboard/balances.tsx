@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Icon from '../../components/icons'
 import { money, num } from '../../components/ui'
-import type { LiveAccount } from '@/lib/offers'
+import type { LiveAccount } from '@/lib/offers/offers'
 import AccountDetail from './account-detail'
 import Cashflow from './cashflow'
 

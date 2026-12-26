@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { extractFacebookPageId, filterLaunchPages, type LaunchPageOption } from '@/lib/launch'
+import { extractFacebookPageId, filterLaunchPages, type LaunchPageOption } from '@/lib/launch/launch'
 import Icon from '../../components/icons'
 
 export default function PagePicker({

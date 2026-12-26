@@ -1,4 +1,4 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { getDre, getPartners, isMonth, savePartners, splitProfit } from '@/lib/dre'
 import { errorResponse, readContext } from '@/lib/request'

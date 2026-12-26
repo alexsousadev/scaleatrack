@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { OAuthError, exchangeCode, refreshToken } from '@/lib/mcp-oauth'
+import { OAuthError, exchangeCode, refreshToken } from '@/lib/mcp/mcp-oauth'
 
 export const runtime = 'nodejs'
 

@@ -1,7 +1,7 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { getCommentSettings, getCommentStatus, listComments, runCommentsFor, saveCommentSettings } from '@/lib/comments'
-import { DEFAULT_QUESTIONS, DEFAULT_WORDS } from '@/lib/comments-config'
+import { getCommentSettings, getCommentStatus, listComments, runCommentsFor, saveCommentSettings } from '@/lib/comments/comments'
+import { DEFAULT_QUESTIONS, DEFAULT_WORDS } from '@/lib/comments/comments-config'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

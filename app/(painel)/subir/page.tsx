@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { PRESETS, emptyLaunch, type LaunchConfig } from '@/lib/launch'
+import { PRESETS, emptyLaunch, type LaunchConfig } from '@/lib/launch/launch'
 import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
 import { Empty, Loading, Modal, money, usePanel } from '../../components/ui'

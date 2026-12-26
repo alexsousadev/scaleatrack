@@ -1,7 +1,7 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
-import { activeBudgets, getBudgetCap, saveBudgetCap } from '@/lib/budget-cap'
+import { activeBudgets, getBudgetCap, saveBudgetCap } from '@/lib/rules/budget-cap'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

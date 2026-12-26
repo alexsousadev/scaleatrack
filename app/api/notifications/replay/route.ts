@@ -1,7 +1,7 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
-import { sendPush } from '@/lib/notifications'
+import { sendPush } from '@/lib/notifications/notifications'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

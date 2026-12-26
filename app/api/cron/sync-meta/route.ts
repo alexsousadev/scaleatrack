@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireCronSecret } from '@/lib/cron-auth'
-import { syncEnabledMetaAccounts } from '@/lib/meta-sync'
-import { flushCapiQueue } from '@/lib/capi'
+import { requireCronSecret } from '@/lib/auth/cron-auth'
+import { syncEnabledMetaAccounts } from '@/lib/meta/meta-sync'
+import { flushCapiQueue } from '@/lib/meta/capi'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

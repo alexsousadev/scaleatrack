@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { db, initDb } from '@/lib/db'
 import { listHooks, saveHook, testHook } from '@/lib/outbound'
 

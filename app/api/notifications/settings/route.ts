@@ -1,6 +1,6 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { getSettings, pushPublicKey, saveSettings } from '@/lib/notifications'
+import { getSettings, pushPublicKey, saveSettings } from '@/lib/notifications/notifications'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

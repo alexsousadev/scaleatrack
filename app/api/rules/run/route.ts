@@ -1,7 +1,7 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { errorResponse } from '@/lib/request'
-import { runRuleNow } from '@/lib/rules'
+import { runRuleNow } from '@/lib/rules/rules'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

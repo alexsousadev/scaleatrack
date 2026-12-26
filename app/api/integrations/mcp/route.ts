@@ -1,8 +1,8 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
-import { getMcpLaunchPolicy, saveMcpLaunchPolicy } from '@/lib/mcp-launch'
-import { resourceUrl } from '@/lib/mcp-oauth'
+import { getMcpLaunchPolicy, saveMcpLaunchPolicy } from '@/lib/mcp/mcp-launch'
+import { resourceUrl } from '@/lib/mcp/mcp-oauth'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

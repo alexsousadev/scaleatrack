@@ -1,7 +1,7 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { createShare, listShares, revokeShare } from '@/lib/share-links'
-import { parseBase } from '@/lib/integration-url'
+import { createShare, listShares, revokeShare } from '@/lib/auth/share-links'
+import { parseBase } from '@/lib/orders/integration-url'
 import { errorResponse, readContext } from '@/lib/request'
 
 export const runtime = 'nodejs'

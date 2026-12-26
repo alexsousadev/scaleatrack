@@ -1,8 +1,8 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { after, NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
-import { sendDueSummaries } from '@/lib/notifications'
-import { tickRules } from '@/lib/rules'
+import { sendDueSummaries } from '@/lib/notifications/notifications'
+import { tickRules } from '@/lib/rules/rules'
 import { errorResponse } from '@/lib/request'
 
 export const runtime = 'nodejs'

@@ -1,9 +1,9 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
-import { dailyTotal, normalizeLaunch } from '@/lib/launch'
-import { listOffers } from '@/lib/offer-config'
-import { NO_OFFER, offerResolver } from '@/lib/offers'
+import { dailyTotal, normalizeLaunch } from '@/lib/launch/launch'
+import { listOffers } from '@/lib/offers/offer-config'
+import { NO_OFFER, offerResolver } from '@/lib/offers/offers'
 import { errorResponse } from '@/lib/request'
 import { converter } from '@/lib/fx'
 

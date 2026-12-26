@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { resourceMetadata } from '@/lib/mcp-oauth'
+import { resourceMetadata } from '@/lib/mcp/mcp-oauth'
 
 export const dynamic = 'force-dynamic'
 

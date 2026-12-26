@@ -1,6 +1,6 @@
 'use client'
 
-import { dailyTotal } from '@/lib/launch'
+import { dailyTotal } from '@/lib/launch/launch'
 import { money } from '../../components/ui'
 import type { Launch, LaunchData } from './page'
 

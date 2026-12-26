@@ -1,5 +1,5 @@
 const assert = require('node:assert'); const fs = require('node:fs'); const ts = require('typescript')
-const src = ts.transpileModule(fs.readFileSync('lib/launch.ts', 'utf8'), { compilerOptions: { module: 'CommonJS', target: ts.ScriptTarget.ES2022 } }).outputText
+const src = ts.transpileModule(fs.readFileSync('lib/launch/launch.ts', 'utf8'), { compilerOptions: { module: 'CommonJS', target: ts.ScriptTarget.ES2022 } }).outputText
 const m = { exports: {} }; new Function('module', 'exports', 'require', src)(m, m.exports, require)
 const L = m.exports
 const ads = [{ id: 'a', name: 'CT1', kind: 'image', hash: 'h' }, { id: 'b', name: 'CT2', kind: 'video', videoId: '9', message: 'proprio' }]

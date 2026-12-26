@@ -1,7 +1,7 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { exchangeCode, importMetaToken, metaRedirectUri, readState } from '@/lib/meta-oauth'
-import { parseBase } from '@/lib/integration-url'
+import { exchangeCode, importMetaToken, metaRedirectUri, readState } from '@/lib/meta/meta-oauth'
+import { parseBase } from '@/lib/orders/integration-url'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

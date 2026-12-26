@@ -1,6 +1,6 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
-import { makeState, metaAuthUrl, metaOAuthConfigured, metaRedirectUri } from '@/lib/meta-oauth'
+import { makeState, metaAuthUrl, metaOAuthConfigured, metaRedirectUri } from '@/lib/meta/meta-oauth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

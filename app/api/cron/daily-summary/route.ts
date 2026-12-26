@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireCronSecret } from '@/lib/cron-auth'
-import { syncEnabledMetaAccounts } from '@/lib/meta-sync'
-import { getSettings, sendDueSummaries } from '@/lib/notifications'
+import { requireCronSecret } from '@/lib/auth/cron-auth'
+import { syncEnabledMetaAccounts } from '@/lib/meta/meta-sync'
+import { getSettings, sendDueSummaries } from '@/lib/notifications/notifications'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

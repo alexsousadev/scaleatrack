@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { panelGuard } from '@/lib/panel-auth'
-import { cleanTag, listTags, MAX_TAGS, setTag } from '@/lib/creative-tags'
+import { panelGuard } from '@/lib/auth/panel-auth'
+import { cleanTag, listTags, MAX_TAGS, setTag } from '@/lib/creatives/creative-tags'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
