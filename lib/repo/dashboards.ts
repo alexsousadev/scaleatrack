@@ -1,3 +1,4 @@
+import { invalidateOffers } from '../offers/offers-cache'
 import { queryOne, queryRows, run, runBatch } from '../db/query'
 import type { Args } from '../db/query'
 
@@ -36,6 +37,7 @@ const DASHBOARD_TABLES = ['webhooks', 'api_tokens', 'ad_accounts', 'ad_objects',
   'rules', 'rule_runs', 'launches', 'mcp_tokens', 'mcp_codes', 'mcp_calls', 'webhook_log', 'recovery_emails', 'order_items']
 
 export async function deleteDashboardCascade(id: string) {
+  invalidateOffers(id)
   await runBatch([
     { sql: `DELETE FROM pixel_targets WHERE pixel_id IN (SELECT id FROM pixels WHERE dashboard_id = ?)`, args: [id] },
     ...DASHBOARD_TABLES.map((t) => ({ sql: `DELETE FROM ${t} WHERE dashboard_id = ?`, args: [id] })),

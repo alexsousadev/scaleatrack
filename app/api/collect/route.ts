@@ -88,9 +88,8 @@ export async function POST(req: NextRequest) {
   // Visita na pagina e sinal de anuncio rodando: aproveita para conferir as regras vencidas.
   after(() => tickRules())
   // Script geral (sem data-offer): a pagina cadastrada na oferta diz de qual oferta e a visita.
-  const offerId = (await findOffer(dashboardId, text(body.offerId, 64)))?.id
-    ?? (await offerOfPage(dashboardId, text(body.url, 2000)))?.id
-    ?? null
+  const [byId, byPage] = await Promise.all([findOffer(dashboardId, text(body.offerId, 64)), offerOfPage(dashboardId, text(body.url, 2000))])
+  const offerId = byId?.id ?? byPage?.id ?? null
 
   const ua = text(req.headers.get('user-agent'))
   const userIn = body?.user && typeof body.user === 'object' ? body.user : {}
@@ -132,6 +131,8 @@ export async function POST(req: NextRequest) {
 
   // Pagina fora dos dominios liberados nos pixels: ninguem da operacao instalou o script la.
   const mapped = EVENTS[type]
+  const lastVisit = type === 'page_view' && visitorId && sessionId ? lastSessionVisit(dashboardId, visitorId, sessionId) : null
+  lastVisit?.catch(() => {})
   const pixels = await cachedPixels(dashboardId, offerId)
   if (pixels.length && pixels.every((p) => String(p.allowed_domain ?? '').trim()) && !pixels.some((p) => domainAllowed(p.allowed_domain, url))) {
     after(() => recordClone(dashboardId, offerId, String(pixels[0]?.id ?? ''), url, now))
@@ -142,7 +143,7 @@ export async function POST(req: NextRequest) {
   const writes: Stmt[] = []
   let insertedVisit = false
   if (type === 'page_view' && visitorId && sessionId) {
-    const last = await lastSessionVisit(dashboardId, visitorId, sessionId)
+    const last = await lastVisit
     const touch = [utms.utm_campaign, utms.utm_content, clicks.fbclid, clicks.gclid, clicks.ttclid, offerId]
     const same = last && touch.join('|') === [last.utm_campaign, last.utm_content, last.fbclid, last.gclid, last.ttclid, last.offer_id].join('|')
     if (!same) {

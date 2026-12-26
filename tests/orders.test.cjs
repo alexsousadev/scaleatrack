@@ -67,6 +67,7 @@ test('Merged offers answer as the main one and can be split', async () => {
   assert.equal(offerOfProduct(offers, '+300 Actividades + BONO').id, 'o1')
   assert.equal((await findOffer('d1', 'o2')).id, 'o1')
   await db.execute(`UPDATE offers SET merged_into = NULL WHERE id = 'o2'`)
+  require('../lib/offers/offers-cache.ts').invalidateOffers('d1')
   offers = await listOffers('d1')
   assert.equal(offerOfProduct(offers, '+300 Actividades + BONO').id, 'o2')
 })

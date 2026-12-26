@@ -1,6 +1,7 @@
 import { domainAllowed, landingKey } from '../tracking/attribution'
 import { db } from '../db'
 import { pixelRowsFor } from '../repo/pixels'
+import { cachedOffers } from './offers-cache'
 
 const list = (v: unknown): string[] => {
   try { const j = JSON.parse(String(v || '[]')); return Array.isArray(j) ? j.map(String) : [] } catch { return [] }
@@ -17,9 +18,11 @@ export const parseOffer = (r: any): Offer => ({
   checkoutLinks: list(r.checkout_links), doneSteps: list(r.done_steps), createdAt: String(r.created_at),
 })
 
-export async function listOffers(dashboardId: string): Promise<Offer[]> {
-  const r = await db.execute({ sql: `SELECT * FROM offers WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] })
-  return foldMerged(r.rows)
+export function listOffers(dashboardId: string): Promise<Offer[]> {
+  return cachedOffers(dashboardId, async () => {
+    const r = await db.execute({ sql: `SELECT * FROM offers WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] })
+    return foldMerged(r.rows)
+  })
 }
 
 /** Ofertas juntadas ficam dentro da principal. Se a principal sumiu, voltam a ser independentes. */

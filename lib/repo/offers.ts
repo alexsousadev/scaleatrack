@@ -1,5 +1,12 @@
 import { queryOne, queryRows, run, runBatch } from '../db/query'
 import type { Args } from '../db/query'
+import { invalidateOffers } from '../offers/offers-cache'
+
+/** Invalida o cache de ofertas depois da escrita (e antes, para quem ler no meio nao fixar o valor velho). */
+async function mutating<T>(dashboardId: string | undefined, fn: () => Promise<T>): Promise<T> {
+  invalidateOffers(dashboardId)
+  try { return await fn() } finally { invalidateOffers(dashboardId) }
+}
 
 export type OfferPixelRow = { offer_id: string; platform_pixel_id: string; test_code: string | null; token_raw: string | null }
 export type OfferProductRow = { name: string; sales: number; bump: number }
@@ -41,29 +48,39 @@ export function adLandings(dashboardId: string) {
 }
 
 export async function insertOffer(id: string, dashboardId: string, name: string, products: string[], pageUrl: string | null) {
-  await run(`INSERT INTO offers (id, dashboard_id, name, products, page_url) VALUES (?,?,?,?,?)`, [id, dashboardId, name, JSON.stringify(products), pageUrl])
+  return mutating(dashboardId, async () => {
+    await run(`INSERT INTO offers (id, dashboard_id, name, products, page_url) VALUES (?,?,?,?,?)`, [id, dashboardId, name, JSON.stringify(products), pageUrl])
+  })
 }
 
 export async function setOfferProducts(updates: { id: string; products: string[] }[]) {
-  await runBatch(updates.map((o) => ({ sql: `UPDATE offers SET products = ? WHERE id = ?`, args: [JSON.stringify(o.products), o.id] })))
+  return mutating(undefined, async () => {
+    await runBatch(updates.map((o) => ({ sql: `UPDATE offers SET products = ? WHERE id = ?`, args: [JSON.stringify(o.products), o.id] })))
+  })
 }
 
 /** Quem ja tinha outras juntas leva todas para a nova principal. */
 export async function mergeOffers(offerId: string, dashboardId: string, mergeIds: string[]) {
-  await run(
-    `UPDATE offers SET merged_into = ? WHERE dashboard_id = ? AND id <> ? AND (id IN (SELECT value FROM json_each(?)) OR merged_into IN (SELECT value FROM json_each(?)))`,
-    [offerId, dashboardId, offerId, JSON.stringify(mergeIds), JSON.stringify(mergeIds)],
-  )
+  return mutating(dashboardId, async () => {
+    await run(
+      `UPDATE offers SET merged_into = ? WHERE dashboard_id = ? AND id <> ? AND (id IN (SELECT value FROM json_each(?)) OR merged_into IN (SELECT value FROM json_each(?)))`,
+      [offerId, dashboardId, offerId, JSON.stringify(mergeIds), JSON.stringify(mergeIds)],
+    )
+  })
 }
 
 export async function splitOffer(dashboardId: string, splitId: string, offerId: string) {
-  await run(`UPDATE offers SET merged_into = NULL WHERE dashboard_id = ? AND id = ? AND merged_into = ?`, [dashboardId, splitId, offerId])
+  return mutating(dashboardId, async () => {
+    await run(`UPDATE offers SET merged_into = NULL WHERE dashboard_id = ? AND id = ? AND merged_into = ?`, [dashboardId, splitId, offerId])
+  })
 }
 
 export async function updateOfferColumns(offerId: string, set: Record<string, string | null>) {
   const columns = Object.keys(set)
   if (!columns.length) return
-  await run(`UPDATE offers SET ${columns.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [...(Object.values(set) as Args), offerId])
+  return mutating(undefined, async () => {
+    await run(`UPDATE offers SET ${columns.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [...(Object.values(set) as Args), offerId])
+  })
 }
 
 export function offerPixel(offerId: string) {
@@ -94,9 +111,11 @@ export async function removeOfferPixel(offerId: string) {
 }
 
 export async function deleteOffer(offerId: string) {
-  await run(`DELETE FROM offer_links WHERE offer_id = ?`, [offerId])
-  await run(`UPDATE offers SET merged_into = NULL WHERE merged_into = ?`, [offerId])
-  await run(`DELETE FROM offers WHERE id = ?`, [offerId])
+  return mutating(undefined, async () => {
+    await run(`DELETE FROM offer_links WHERE offer_id = ?`, [offerId])
+    await run(`UPDATE offers SET merged_into = NULL WHERE merged_into = ?`, [offerId])
+    await run(`DELETE FROM offers WHERE id = ?`, [offerId])
+  })
 }
 
 export async function orderProductNames(dashboardId: string) {
