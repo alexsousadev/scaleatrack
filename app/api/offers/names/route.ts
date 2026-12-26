@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { orderProductNames } from '@/lib/repo/offers'
 import { listOffers, withMerged } from '@/lib/offers/offer-config'
 import { route } from '@/lib/http/route'
 
@@ -12,8 +13,8 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   await initDb()
   const [offers, products] = await Promise.all([
     listOffers(dashboardId),
-    db.execute({ sql: `SELECT DISTINCT product_name AS name FROM order_items WHERE dashboard_id = ? AND product_name <> ''`, args: [dashboardId] }),
+    orderProductNames(dashboardId),
   ])
   const names = offers.flatMap((o) => withMerged(o).flatMap((m) => [m.name, ...m.products, m.pageUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '')]))
-  return NextResponse.json({ names: [...new Set([...names, ...(products.rows as any[]).map((p) => String(p.name))])].filter(Boolean) })
+  return NextResponse.json({ names: [...new Set([...names, ...products.map((p) => String(p.name))])].filter(Boolean) })
 })

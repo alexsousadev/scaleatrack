@@ -103,3 +103,107 @@ export async function deleteOffer(offerId: string) {
   await run(`UPDATE offers SET merged_into = NULL WHERE merged_into = ?`, [offerId])
   await run(`DELETE FROM offers WHERE id = ?`, [offerId])
 }
+
+export async function orderProductNames(dashboardId: string) {
+  return queryRows<{ name: string }>(`SELECT DISTINCT product_name AS name FROM order_items WHERE dashboard_id = ? AND product_name <> ''`, [dashboardId])
+}
+
+export type OfferRefRecord = { id: string; kind: string; url: string | null; body: string; tags: string; created_at: string }
+
+export function listOfferRefs(dashboardId: string, offerId: string) {
+  return queryRows<OfferRefRecord>(`SELECT * FROM offer_refs WHERE dashboard_id = ? AND offer_id = ? ORDER BY created_at DESC`, [dashboardId, offerId])
+}
+
+export async function countOfferRefs(dashboardId: string, offerId: string) {
+  return Number((await queryOne<{ c: number }>(`SELECT COUNT(*) AS c FROM offer_refs WHERE dashboard_id = ? AND offer_id = ?`, [dashboardId, offerId]))?.c)
+}
+
+type RefFields = { kind: string; url: string | null; body: string; tags: string[] }
+
+export async function insertOfferRef(id: string, dashboardId: string, offerId: string, c: RefFields) {
+  await run(`INSERT INTO offer_refs (id, dashboard_id, offer_id, kind, url, body, tags, created_at) VALUES (?,?,?,?,?,?,?,?)`, [id, dashboardId, offerId, c.kind, c.url, c.body, JSON.stringify(c.tags), new Date().toISOString()])
+}
+
+export async function updateOfferRef(id: string, dashboardId: string, c: RefFields) {
+  const r = await run(`UPDATE offer_refs SET kind = ?, url = ?, body = ?, tags = ? WHERE id = ? AND dashboard_id = ?`, [c.kind, c.url, c.body, JSON.stringify(c.tags), id, dashboardId])
+  return r.rowsAffected
+}
+
+export async function deleteOfferRef(id: string, dashboardId: string) {
+  await run(`DELETE FROM offer_refs WHERE id = ? AND dashboard_id = ?`, [id, dashboardId])
+}
+
+export type CampaignChildRow = { id: string; level: string; name: string | null; adset_id: string | null; status: string | null }
+
+export function campaignChildren(dashboardId: string, campaignId: string) {
+  return queryRows<CampaignChildRow>(
+    `SELECT object_id AS id, level, name, adset_id, effective_status AS status FROM ad_objects
+            WHERE dashboard_id = ? AND campaign_id = ? AND level IN ('adset', 'ad') ORDER BY effective_status = 'ACTIVE' DESC, name`,
+    [dashboardId, campaignId],
+  )
+}
+
+export function linkableAccounts(dashboardId: string) {
+  return queryRows<{ id: string; name: string | null; enabled: number }>(`SELECT account_id AS id, name, enabled FROM ad_accounts WHERE dashboard_id = ? ORDER BY enabled DESC, name`, [dashboardId])
+}
+
+export function linkableCampaigns(dashboardId: string) {
+  return queryRows<{ id: string; name: string | null; account_id: string; status: string | null }>(
+    `SELECT object_id AS id, name, account_id, effective_status AS status FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign' ORDER BY effective_status = 'ACTIVE' DESC, object_id DESC`,
+    [dashboardId],
+  )
+}
+
+export function offerLinks(dashboardId: string) {
+  return queryRows<{ object_id: string; offer_id: string }>(`SELECT object_id, offer_id FROM offer_links WHERE dashboard_id = ?`, [dashboardId])
+}
+
+export async function applyOfferLinks(dashboardId: string, ids: string[], level: string, offerId: string, on: unknown, unlinkIds: string[]) {
+  await runBatch(ids.map((id) => on
+    ? { sql: `INSERT INTO offer_links (dashboard_id, object_id, level, offer_id) VALUES (?,?,?,?) ON CONFLICT (dashboard_id, object_id) DO UPDATE SET offer_id = excluded.offer_id, level = excluded.level`, args: [dashboardId, id, level, offerId] }
+    : { sql: `DELETE FROM offer_links WHERE dashboard_id = ? AND object_id = ? AND offer_id IN (SELECT value FROM json_each(?))`, args: [dashboardId, id, JSON.stringify(unlinkIds)] }))
+}
+
+export type UnlinkedSpendRow = { id: string; spend: number; name: string | null; status: string | null; account: string | null }
+
+export function campaignSpendWithNames(dashboardId: string, fromLocal: string, toLocal: string) {
+  return queryRows<UnlinkedSpendRow>(
+    `SELECT i.campaign_id AS id, SUM(i.spend_cents) AS spend,
+                   (SELECT name FROM ad_objects o WHERE o.dashboard_id = i.dashboard_id AND o.object_id = i.campaign_id LIMIT 1) AS name,
+                   (SELECT effective_status FROM ad_objects o WHERE o.dashboard_id = i.dashboard_id AND o.object_id = i.campaign_id LIMIT 1) AS status,
+                   (SELECT name FROM ad_accounts a WHERE a.dashboard_id = i.dashboard_id AND a.account_id = i.account_id LIMIT 1) AS account
+            FROM ad_insights i WHERE i.dashboard_id = ? AND i.date BETWEEN ? AND ? AND i.campaign_id IS NOT NULL
+            GROUP BY i.campaign_id HAVING SUM(i.spend_cents) > 0 ORDER BY spend DESC`,
+    [dashboardId, fromLocal, toLocal],
+  )
+}
+
+export type OfferEconomics = { fee_percent: number | null; tax_percent: number | null; unit_cost_cents: number | null }
+
+export function offerEconomics(offerId: string) {
+  return queryOne<OfferEconomics>(`SELECT fee_percent, tax_percent, unit_cost_cents FROM offers WHERE id = ?`, [offerId])
+}
+
+export type OfferSalesTotals = { paid: number | null; paid_all: number | null; gross: number | null; net: number | null; refunded: number | null }
+
+export function offerSalesTotals(dashboardId: string, fromUtc: string, toUtc: string, orderIds: string[]) {
+  return queryOne<OfferSalesTotals>(
+    `SELECT SUM(status = 'paid' AND parent_id IS NULL) AS paid, SUM(status = 'paid') AS paid_all, SUM(CASE WHEN status = 'paid' THEN gross_cents ELSE 0 END) AS gross,
+                   SUM(CASE WHEN status = 'paid' THEN net_cents ELSE 0 END) AS net,
+                   SUM(status IN ('refunded', 'chargedback') AND parent_id IS NULL) AS refunded
+            FROM orders WHERE dashboard_id = ? AND created_at BETWEEN ? AND ? AND id IN (SELECT value FROM json_each(?))`,
+    [dashboardId, fromUtc, toUtc, JSON.stringify(orderIds)],
+  )
+}
+
+export async function campaignSpendTotal(dashboardId: string, fromLocal: string, toLocal: string, campaignIds: string[]) {
+  const r = await queryOne<{ spend: number }>(
+    `SELECT COALESCE(SUM(spend_cents), 0) AS spend FROM ad_insights WHERE dashboard_id = ? AND date BETWEEN ? AND ? AND campaign_id IN (SELECT value FROM json_each(?))`,
+    [dashboardId, fromLocal, toLocal, JSON.stringify(campaignIds)],
+  )
+  return Number(r?.spend || 0)
+}
+
+export async function setOfferEconomics(offerId: string, fee: number | null, tax: number | null, cost: number | null) {
+  await run(`UPDATE offers SET fee_percent = ?, tax_percent = ?, unit_cost_cents = ? WHERE id = ?`, [fee, tax, cost, offerId])
+}

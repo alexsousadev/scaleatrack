@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { campaignSpendTotal, offerEconomics, offerSalesTotals, setOfferEconomics } from '@/lib/repo/offers'
 import { findOffer } from '@/lib/offers/offer-config'
 import { offerScope } from '@/lib/offers/offers'
+import type { OfferEconomics, OfferSalesTotals } from '@/lib/repo/offers'
 import { readContext } from '@/lib/request'
 import { route, z } from '@/lib/http/route'
 
@@ -14,23 +16,14 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   if (!offer) return NextResponse.json({ error: 'Oferta não encontrada.' }, { status: 404 })
   const scope = await offerScope(dashboardId, range, offer.name)
   const [config, orders, spend] = await Promise.all([
-    db.execute({ sql: `SELECT fee_percent, tax_percent, unit_cost_cents FROM offers WHERE id = ?`, args: [offer.id] }),
-    db.execute({
-      sql: `SELECT SUM(status = 'paid' AND parent_id IS NULL) AS paid, SUM(status = 'paid') AS paid_all, SUM(CASE WHEN status = 'paid' THEN gross_cents ELSE 0 END) AS gross,
-                   SUM(CASE WHEN status = 'paid' THEN net_cents ELSE 0 END) AS net,
-                   SUM(status IN ('refunded', 'chargedback') AND parent_id IS NULL) AS refunded
-            FROM orders WHERE dashboard_id = ? AND created_at BETWEEN ? AND ? AND id IN (SELECT value FROM json_each(?))`,
-      args: [dashboardId, range.fromUtc, range.toUtc, JSON.stringify(scope.orderIds ?? [])],
-    }),
-    db.execute({
-      sql: `SELECT COALESCE(SUM(spend_cents), 0) AS spend FROM ad_insights WHERE dashboard_id = ? AND date BETWEEN ? AND ? AND campaign_id IN (SELECT value FROM json_each(?))`,
-      args: [dashboardId, range.fromLocal, range.toLocal, JSON.stringify(scope.campaignIds ?? [])],
-    }),
+    offerEconomics(offer.id),
+    offerSalesTotals(dashboardId, range.fromUtc, range.toUtc, scope.orderIds ?? []),
+    campaignSpendTotal(dashboardId, range.fromLocal, range.toLocal, scope.campaignIds ?? []),
   ])
-  const o: any = orders.rows[0] ?? {}, c: any = config.rows[0] ?? {}
+  const o = orders ?? {} as Partial<OfferSalesTotals>, c = config ?? {} as Partial<OfferEconomics>
   const paid = Number(o.paid || 0), refunded = Number(o.refunded || 0)
   return NextResponse.json({
-    currency, paid, spend: Number((spend.rows[0] as any)?.spend || 0),
+    currency, paid, spend,
     ticket: paid ? Math.round(Number(o.gross || 0) / paid) : 0,
     net: paid ? Math.round(Number(o.net || 0) / paid) : 0,
     refundRate: paid + refunded ? refunded / (paid + refunded) : 0,
@@ -47,6 +40,6 @@ export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z
   const fee = pct(b.feePercent), tax = pct(b.taxPercent)
   const cost = b.unitCostCents === null || b.unitCostCents === '' || b.unitCostCents === undefined ? null : Math.max(0, Math.round(Number(b.unitCostCents)))
   if ([fee, tax, cost].some((v) => v !== null && !Number.isFinite(v))) return NextResponse.json({ error: 'Valor inválido.' }, { status: 400 })
-  await db.execute({ sql: `UPDATE offers SET fee_percent = ?, tax_percent = ?, unit_cost_cents = ? WHERE id = ?`, args: [fee, tax, cost, offer.id] })
+  await setOfferEconomics(offer.id, fee, tax, cost)
   return NextResponse.json({ ok: true })
 })
