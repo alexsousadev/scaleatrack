@@ -1,5 +1,6 @@
 /* Logica pura de permissoes e montagem de campanhas via MCP (sem db nem node:*). */
 import { PRESETS, normalizeLaunch, withPreset, type LaunchAd, type LaunchCard, type LaunchConfig } from '../launch/launch'
+import { asObject } from '../json'
 
 export type McpLaunchPolicy = { enabled: boolean; allowActivate: boolean }
 
@@ -44,44 +45,47 @@ function mapBid(v: unknown): LaunchConfig['bid'] | undefined {
   return undefined
 }
 
-function mapAdKind(raw: any): LaunchAd['kind'] {
-  const k = String(raw?.kind ?? raw?.tipo ?? '').trim().toLowerCase()
-  if (k === 'carousel' || k === 'carrossel' || Array.isArray(raw?.cards) || Array.isArray(raw?.cartoes)) return 'carousel'
-  if (k === 'video' || k === 'vídeo' || raw?.videoId || raw?.video_id) return 'video'
+function mapAdKind(input: unknown): LaunchAd['kind'] {
+  const raw = asObject(input)
+  const k = String(raw.kind ?? raw.tipo ?? '').trim().toLowerCase()
+  if (k === 'carousel' || k === 'carrossel' || Array.isArray(raw.cards) || Array.isArray(raw.cartoes)) return 'carousel'
+  if (k === 'video' || k === 'vídeo' || raw.videoId || raw.video_id) return 'video'
   return 'image'
 }
 
-function mapCard(raw: any, makeId: () => string): LaunchCard {
-  const videoId = raw?.videoId ?? raw?.video_id
-  const kind: LaunchCard['kind'] = String(raw?.kind ?? raw?.tipo ?? '').toLowerCase().includes('vid') || videoId ? 'video' : 'image'
-  const headline = raw?.headline ?? raw?.titulo
+function mapCard(input: unknown, makeId: () => string): LaunchCard {
+  const raw = asObject(input)
+  const videoId = raw.videoId ?? raw.video_id
+  const kind: LaunchCard['kind'] = String(raw.kind ?? raw.tipo ?? '').toLowerCase().includes('vid') || videoId ? 'video' : 'image'
+  const headline = raw.headline ?? raw.titulo
   return {
-    id: String(raw?.id || makeId()),
+    id: String(raw.id || makeId()),
     kind,
-    ...(raw?.hash ? { hash: String(raw.hash) } : {}),
+    ...(raw.hash ? { hash: String(raw.hash) } : {}),
     ...(videoId ? { videoId: String(videoId) } : {}),
     ...(headline ? { headline: String(headline) } : {}),
   }
 }
 
-function mapAd(raw: any, index: number, makeId: () => string): LaunchAd {
+function mapAd(input: unknown, index: number, makeId: () => string): LaunchAd {
+  const raw = asObject(input)
   const kind = mapAdKind(raw)
-  const videoId = raw?.videoId ?? raw?.video_id
-  const message = raw?.message ?? raw?.mensagem
-  const headline = raw?.headline ?? raw?.titulo
-  const group = raw?.group ?? raw?.grupo
-  const rawCards = Array.isArray(raw?.cards) ? raw.cards : Array.isArray(raw?.cartoes) ? raw.cartoes : undefined
+  const videoId = raw.videoId ?? raw.video_id
+  const message = raw.message ?? raw.mensagem
+  const headline = raw.headline ?? raw.titulo
+  const group = raw.group ?? raw.grupo
+  const rawCards = Array.isArray(raw.cards) ? raw.cards : Array.isArray(raw.cartoes) ? raw.cartoes : undefined
   return {
-    id: String(raw?.id || makeId()),
-    name: String(raw?.name ?? raw?.nome ?? `CT${index + 1}`).trim().slice(0, 100) || `CT${index + 1}`,
+    id: String(raw.id || makeId()),
+    name: String(raw.name ?? raw.nome ?? `CT${index + 1}`).trim().slice(0, 100) || `CT${index + 1}`,
     kind,
-    ...(raw?.hash ? { hash: String(raw.hash) } : {}),
+    ...(raw.hash ? { hash: String(raw.hash) } : {}),
     ...(videoId ? { videoId: String(videoId) } : {}),
-    ...(raw?.thumb ? { thumb: String(raw.thumb) } : {}),
+    ...(raw.thumb ? { thumb: String(raw.thumb) } : {}),
     ...(message ? { message: String(message) } : {}),
     ...(headline ? { headline: String(headline) } : {}),
     ...(group ? { group: String(group) } : {}),
-    ...(kind === 'carousel' ? { cards: (rawCards ?? []).map((x: any) => mapCard(x, makeId)) } : {}),
+    ...(kind === 'carousel' ? { cards: (rawCards ?? []).map((x) => mapCard(x, makeId)) } : {}),
   }
 }
 
@@ -89,7 +93,7 @@ const fallbackId = () => Math.random().toString(36).slice(2, 10)
 
 export function mergeMcpLaunchConfig(
   base: LaunchConfig,
-  args: Record<string, any>,
+  args: Record<string, unknown>,
   opts?: {
     currency?: string
     offer?: { id: string; pageUrl?: string; pixelId?: string } | null
@@ -98,7 +102,7 @@ export function mergeMcpLaunchConfig(
   },
 ): LaunchConfig {
   const makeId = opts?.makeId ?? fallbackId
-  let next: Record<string, any> = { ...base }
+  let next: Record<string, unknown> = { ...base }
 
   const presetId = typeof args.preset === 'string' ? args.preset.trim() : ''
   if (presetId) {
@@ -107,9 +111,9 @@ export function mergeMcpLaunchConfig(
   }
 
   if (args.config && typeof args.config === 'object') {
-    const cfg = args.config as Record<string, any>
+    const cfg = args.config as Record<string, unknown>
     next = { ...next, ...cfg }
-    if (Array.isArray(cfg.ads)) next.ads = cfg.ads.map((a: any, i: number) => mapAd(a, i, makeId))
+    if (Array.isArray(cfg.ads)) next.ads = cfg.ads.map((a, i) => mapAd(a, i, makeId))
   }
 
   if (args.nome !== undefined) next.name = String(args.nome).trim().slice(0, 120)
@@ -150,7 +154,7 @@ export function mergeMcpLaunchConfig(
   if (args.advantage !== undefined) next.advantage = Boolean(args.advantage)
   if (Array.isArray(args.posicionamentos)) next.placements = args.posicionamentos.map(String)
   if (args.so_celular !== undefined) next.mobileOnly = Boolean(args.so_celular)
-  if (Array.isArray(args.anuncios)) next.ads = args.anuncios.map((a: any, i: number) => mapAd(a, i, makeId))
+  if (Array.isArray(args.anuncios)) next.ads = args.anuncios.map((a, i) => mapAd(a, i, makeId))
 
   if (opts?.offer) {
     next.offerId = opts.offer.id

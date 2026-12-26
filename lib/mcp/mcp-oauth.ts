@@ -6,6 +6,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { NextRequest } from 'next/server'
 import { db, initDb, newId } from '../db'
+import type { DbRow } from '../db/query'
 import { parseBase } from '../orders/integration-url'
 
 const ACCESS_DAYS = 30
@@ -65,7 +66,7 @@ export async function registerClient(name: string, redirectUris: string[]) {
 export async function getClient(id: string) {
   await initDb()
   const r = await db.execute({ sql: `SELECT id, name, redirect_uris FROM mcp_clients WHERE id = ?`, args: [id] })
-  const row: any = r.rows[0]
+  const row: DbRow | undefined = r.rows[0]
   return row ? { id: String(row.id), name: String(row.name), redirectUris: JSON.parse(String(row.redirect_uris)) as string[] } : null
 }
 
@@ -111,8 +112,8 @@ export class OAuthError extends Error {
 export async function exchangeCode(p: { code: string; clientId: string; redirectUri: string; verifier: string }) {
   await initDb()
   const r = await db.execute({ sql: `DELETE FROM mcp_codes WHERE code = ? RETURNING *`, args: [hash(p.code)] })
-  const row: any = r.rows[0]
-  if (!row || row.expires_at < new Date().toISOString()) throw new OAuthError('invalid_grant', 'Código inválido ou expirado.')
+  const row: DbRow | undefined = r.rows[0]
+  if (!row || String(row.expires_at) < new Date().toISOString()) throw new OAuthError('invalid_grant', 'Código inválido ou expirado.')
   if (row.client_id !== p.clientId || row.redirect_uri !== p.redirectUri) throw new OAuthError('invalid_grant', 'Código de outro cliente.')
   if (createHash('sha256').update(p.verifier).digest('base64url') !== row.challenge) throw new OAuthError('invalid_grant', 'PKCE não confere.')
   const client = await getClient(p.clientId)
@@ -122,7 +123,7 @@ export async function exchangeCode(p: { code: string; clientId: string; redirect
 export async function refreshToken(refresh: string, clientId: string) {
   await initDb()
   const r = await db.execute({ sql: `SELECT id, dashboard_id, client_id, client_name FROM mcp_tokens WHERE refresh_hash = ?`, args: [hash(refresh)] })
-  const row: any = r.rows[0]
+  const row: DbRow | undefined = r.rows[0]
   if (!row || !clientId || row.client_id !== clientId) throw new OAuthError('invalid_grant', 'Conexão revogada. Conecte de novo.')
   return issue(String(row.dashboard_id), String(row.client_id), String(row.client_name), String(row.id))
 }
@@ -142,8 +143,8 @@ export async function bearerAuth(req: NextRequest): Promise<McpAuth | null> {
     sql: `SELECT t.id, t.dashboard_id, t.client_name, t.expires_at, d.tz_offset, d.currency FROM mcp_tokens t JOIN dashboards d ON d.id = t.dashboard_id WHERE t.access_hash = ?`,
     args: [hash(m[1])],
   })
-  const row: any = r.rows[0]
-  if (!row || row.expires_at < new Date().toISOString()) return null
-  void db.execute({ sql: `UPDATE mcp_tokens SET last_used_at = datetime('now') WHERE id = ?`, args: [row.id] }).catch(() => {})
+  const row: DbRow | undefined = r.rows[0]
+  if (!row || String(row.expires_at) < new Date().toISOString()) return null
+  void db.execute({ sql: `UPDATE mcp_tokens SET last_used_at = datetime('now') WHERE id = ?`, args: [String(row.id)] }).catch(() => {})
   return { dashboardId: String(row.dashboard_id), tokenId: String(row.id), clientName: String(row.client_name), tzOffset: Number(row.tz_offset ?? -3), currency: String(row.currency || 'BRL') }
 }
