@@ -504,11 +504,11 @@ async function turnedOn(c: LaunchConfig, act: string, ids: string[], token: stri
         { field: 'ad.id', operator: 'IN', value: batch },
         { field: 'ad.effective_status', operator: 'IN', value: statuses },
       ]))
-      const r = await graph<{ data?: any[] }>(
+      const r = await graph<{ data?: { creative?: { degrees_of_freedom_spec?: { creative_features_spec?: Record<string, { enroll_status?: string } | undefined> }; contextual_multi_ads?: { enroll_status?: string } } }[] }>(
         `${GRAPH}/${act}/ads?filtering=${filter}&fields=id,creative{degrees_of_freedom_spec,contextual_multi_ads}&limit=50&access_token=${encodeURIComponent(token)}`,
       )
       for (const ad of r.data || []) {
-        for (const [key, v] of Object.entries<any>(ad.creative?.degrees_of_freedom_spec?.creative_features_spec || {})) if (v?.enroll_status === 'OPT_IN' && !c.extras.includes(key)) found.add(EXTRAS.find((e) => e.key === key)?.label ?? key)
+        for (const [key, v] of Object.entries(ad.creative?.degrees_of_freedom_spec?.creative_features_spec || {})) if (v?.enroll_status === 'OPT_IN' && !c.extras.includes(key)) found.add(EXTRAS.find((e) => e.key === key)?.label ?? key)
         if (!c.multiAdvertiser && ad.creative?.contextual_multi_ads?.enroll_status === 'OPT_IN') found.add('Anúncios com vários anunciantes')
       }
     }
@@ -560,7 +560,7 @@ export async function changeAmount(dashboardId: string, id: string, kind: 'budge
   const row = typedRows<DbRow>(await db.execute({ sql: `SELECT account_id FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta' AND level IN ('campaign', 'adset')`, args: [dashboardId, id] }))[0]
   if (!row) throw new LaunchError('Campanha não encontrada nesta operação.')
   const { token } = await launchAccount(dashboardId, String(row.account_id))
-  const now = await graph<any>(`${GRAPH}/${id}?fields=effective_status,${kind === 'bid' ? 'bid_amount' : 'daily_budget,lifetime_budget'}&access_token=${encodeURIComponent(token)}`)
+  const now = await graph<Record<string, string | undefined>>(`${GRAPH}/${id}?fields=effective_status,${kind === 'bid' ? 'bid_amount' : 'daily_budget,lifetime_budget'}&access_token=${encodeURIComponent(token)}`)
   // Edicao a mao pode mexer em campanha desligada; regras e sugestoes so em ativas.
   const active = now.effective_status === 'ACTIVE'
   if (!active && !allowInactive) throw new LaunchError('Não está mais ativo na Meta.')
@@ -599,7 +599,7 @@ export async function moveImage(from: { id: string; token: string }, to: { id: s
     if (copied) return copied
   } catch { /* cai para baixar e reenviar */ }
   try {
-    const list = await graph<any>(`${GRAPH}/act_${from.id}/adimages?hashes=${encodeURIComponent(JSON.stringify([hash]))}&fields=hash,url&access_token=${encodeURIComponent(from.token)}`)
+    const list = await graph<{ data?: { url?: string }[] }>(`${GRAPH}/act_${from.id}/adimages?hashes=${encodeURIComponent(JSON.stringify([hash]))}&fields=hash,url&access_token=${encodeURIComponent(from.token)}`)
     const url = String(list.data?.[0]?.url || '')
     if (!/^https:\/\//.test(url)) return null
     const res = await fetch(url, { signal: AbortSignal.timeout(20000), cache: 'no-store' })
@@ -615,7 +615,7 @@ export async function moveImage(from: { id: string; token: string }, to: { id: s
 /** A Meta busca o arquivo pelo link temporario do video original. Null = nao deu. */
 export async function moveVideo(from: { id: string; token: string }, to: { id: string; token: string }, videoId: string, title: string): Promise<string | null> {
   try {
-    const v = await graph<any>(`${GRAPH}/${encodeURIComponent(videoId)}?fields=source&access_token=${encodeURIComponent(from.token)}`)
+    const v = await graph<{ source?: string }>(`${GRAPH}/${encodeURIComponent(videoId)}?fields=source&access_token=${encodeURIComponent(from.token)}`)
     const source = String(v.source || '')
     if (!/^https:\/\//.test(source)) return null
     const r = await post<{ id: string }>(`act_${to.id}/advideos`, to.token, { file_url: source, title: title.slice(0, 100) || 'Vídeo' }, VIDEO_GRAPH)
