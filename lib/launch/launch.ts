@@ -81,14 +81,21 @@ export const emptyLaunch = (): LaunchConfig => ({
   extras: [], multiAdvertiser: false, ads: [], regional: null,
 })
 
+type Loose = Record<string, unknown>
+const loose = (v: unknown): Loose => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Loose) : {})
+
 /** Completa rascunhos antigos e descarta campos desconhecidos ou do tipo errado. */
-export function normalizeLaunch(raw: any): LaunchConfig {
-  const base = emptyLaunch() as any
-  for (const k of Object.keys(base)) {
-    const v = raw?.[k]
+export function normalizeLaunch(input: unknown): LaunchConfig {
+  const raw = loose(input)
+  const base = emptyLaunch()
+  const slot = base as unknown as Loose
+  for (const k of Object.keys(slot)) {
+    const v = raw[k]
     if (v === undefined || v === null) continue
-    if (k === 'regional') base.regional = { categories: Array.isArray(v.categories) ? v.categories.map(String) : [], identities: v.identities && typeof v.identities === 'object' ? v.identities : {} }
-    else if (Array.isArray(base[k]) ? Array.isArray(v) : typeof v === typeof base[k]) base[k] = v
+    if (k === 'regional') {
+      const r = loose(v)
+      base.regional = { categories: Array.isArray(r.categories) ? r.categories.map(String) : [], identities: r.identities && typeof r.identities === 'object' ? (r.identities as Record<string, string>) : {} } as LaunchConfig['regional']
+    } else if (Array.isArray(slot[k]) ? Array.isArray(v) : typeof v === typeof slot[k]) slot[k] = v
   }
   // Enums e listas tipadas: valor fora do esperado volta ao padrao (um item nao-texto derrubava targetingOf).
   const oneOf = <T,>(v: unknown, list: readonly T[], fallback: T): T => (list.includes(v as T) ? (v as T) : fallback)
@@ -96,18 +103,22 @@ export function normalizeLaunch(raw: any): LaunchConfig {
   base.budgetLevel = oneOf(base.budgetLevel, ['campaign', 'adset'] as const, 'campaign')
   base.bid = oneOf(base.bid, ['volume', 'cap'] as const, 'volume')
   base.gender = oneOf(base.gender, [0, 1, 2] as const, 0)
-  for (const k of ['countries', 'excluded', 'placements', 'extras']) base[k] = base[k].filter((x: unknown) => typeof x === 'string')
-  base.locales = base.locales.filter((x: unknown) => typeof x === 'number' && Number.isFinite(x))
+  for (const k of ['countries', 'excluded', 'placements', 'extras']) slot[k] = (slot[k] as unknown[]).filter((x) => typeof x === 'string')
+  base.locales = (base.locales as unknown[]).filter((x): x is number => typeof x === 'number' && Number.isFinite(x))
   if (base.startAt && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(base.startAt)) base.startAt = ''
   const thumbOf = (t: unknown) => (typeof t === 'string' && t.startsWith('data:image/') && t.length < 60000 ? t : undefined)
-  const media = (a: any) => ({
-    id: String(a.id), kind: a.kind === 'video' ? 'video' as const : 'image' as const,
-    hash: a.hash ? String(a.hash) : undefined, videoId: a.videoId ? String(a.videoId) : undefined, thumb: thumbOf(a.thumb),
-    headline: typeof a.headline === 'string' ? a.headline : undefined,
-  })
-  base.ads = base.ads.slice(0, 50).filter((a: any) => a && typeof a === 'object').map((a: any) => ({
+  const media = (input: unknown) => {
+    const a = loose(input)
+    return {
+      id: String(a.id), kind: a.kind === 'video' ? 'video' as const : 'image' as const,
+      hash: a.hash ? String(a.hash) : undefined, videoId: a.videoId ? String(a.videoId) : undefined, thumb: thumbOf(a.thumb),
+      headline: typeof a.headline === 'string' ? a.headline : undefined,
+    }
+  }
+  const isObj = (x: unknown): x is Loose => !!x && typeof x === 'object'
+  base.ads = (base.ads as unknown[]).slice(0, 50).filter(isObj).map((a) => ({
     ...media(a), name: String(a.name || '').slice(0, 100),
-    ...(a.kind === 'carousel' ? { kind: 'carousel', cards: (Array.isArray(a.cards) ? a.cards : []).slice(0, 10).filter((x: any) => x && typeof x === 'object').map(media) } : {}),
+    ...(a.kind === 'carousel' ? { kind: 'carousel' as const, cards: (Array.isArray(a.cards) ? a.cards : []).slice(0, 10).filter(isObj).map(media) } : {}),
     message: typeof a.message === 'string' ? a.message : undefined, group: a.group ? String(a.group) : undefined,
   }))
   return base
@@ -376,8 +387,8 @@ export function cleanSavedLaunchPages(raw: unknown): SavedLaunchPage[] {
   const seen = new Set<string>()
   const out: SavedLaunchPage[] = []
   for (const item of raw) {
-    const id = extractFacebookPageId(String((item as any)?.id ?? ''))
-    const name = String((item as any)?.name ?? '').trim().slice(0, 120)
+    const id = extractFacebookPageId(String(loose(item).id ?? ''))
+    const name = String(loose(item).name ?? '').trim().slice(0, 120)
     if (!id || !name || seen.has(id)) continue
     seen.add(id)
     out.push({ id, name })
