@@ -179,3 +179,12 @@ export interface MetaVideoInfo {
   picture?: string
   thumbnails?: MetaPaging<{ uri?: string; is_preferred?: boolean }>
 }
+
+export interface MetaPageToken { id: string; access_token?: string }
+
+export interface MetaPageTokenBusiness extends MetaBusiness {
+  owned_pages?: MetaPaging<MetaPageToken>
+  client_pages?: MetaPaging<MetaPageToken>
+}
+
+export interface MetaComment { id: string; created_time: string; message?: string; from?: { id?: string; name?: string }; [field: string]: unknown }

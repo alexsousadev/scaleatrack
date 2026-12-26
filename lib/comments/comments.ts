@@ -1,4 +1,5 @@
 import { db, initDb } from '../db'
+import type { MetaComment, MetaMe, MetaPageToken, MetaPageTokenBusiness, MetaPaging } from '../meta/types'
 import type { DbRow } from '../db/query'
 import { errMessage } from '../errors'
 import {
@@ -89,10 +90,10 @@ export function sanitizeMetaMessage(raw: string): string {
 
 /** Traduz o erro da Meta mantendo conta, pagina, etapa e o motivo real para diagnostico. */
 export function explainCommentError(
-  e: any,
+  e: unknown,
   context?: { accountName?: string; pageId?: string; step?: CommentErrorStep },
 ): string {
-  const raw = sanitizeMetaMessage(String(e?.message || e || 'erro desconhecido'))
+  const raw = sanitizeMetaMessage(String(errMessage(e) || e || 'erro desconhecido'))
   const parts = [
     context?.accountName,
     context?.pageId ? `Página ${context.pageId}` : '',
@@ -109,7 +110,7 @@ export function explainCommentError(
   return `${prefix}${raw}`
 }
 
-function explain(e: any, context?: { accountName?: string; pageId?: string; step?: CommentErrorStep }) {
+function explain(e: unknown, context?: { accountName?: string; pageId?: string; step?: CommentErrorStep }) {
   return explainCommentError(e, context)
 }
 
@@ -127,7 +128,7 @@ async function metaPost(path: string, token: string, body: Record<string, string
   }
 }
 
-function registerPages(target: Map<string, string>, list: any[]) {
+function registerPages(target: Map<string, string>, list: MetaPageToken[]) {
   for (const p of list) {
     const id = String(p?.id || '').trim()
     const token = typeof p?.access_token === 'string' ? p.access_token.trim() : ''
@@ -152,10 +153,10 @@ export async function loadTokenDirectory(
   const auth = `access_token=${encodeURIComponent(userToken)}`
   const [permsRes, meRes, accountPages, assignedPages, businesses] = await Promise.all([
     graphFn<{ data?: Array<{ permission?: string; status?: string }> }>(`${GRAPH}/me/permissions?${auth}`).catch(() => null),
-    graphFn<any>(`${GRAPH}/me?fields=id,name&metadata=1&${auth}`).catch(() => null),
-    graphAllFn<any>(`${GRAPH}/me/accounts?fields=id,access_token&limit=100&${auth}`).catch(() => [] as any[]),
-    graphAllFn<any>(`${GRAPH}/me/assigned_pages?fields=id,access_token&limit=100&${auth}`).catch(() => [] as any[]),
-    graphAllFn<any>(`${GRAPH}/me/businesses?fields=id,owned_pages.limit(100){id,access_token},client_pages.limit(100){id,access_token}&limit=50&${auth}`).catch(() => [] as any[]),
+    graphFn<MetaMe>(`${GRAPH}/me?fields=id,name&metadata=1&${auth}`).catch(() => null),
+    graphAllFn<MetaPageToken>(`${GRAPH}/me/accounts?fields=id,access_token&limit=100&${auth}`).catch(() => [] as MetaPageToken[]),
+    graphAllFn<MetaPageToken>(`${GRAPH}/me/assigned_pages?fields=id,access_token&limit=100&${auth}`).catch(() => [] as MetaPageToken[]),
+    graphAllFn<MetaPageTokenBusiness>(`${GRAPH}/me/businesses?fields=id,owned_pages.limit(100){id,access_token},client_pages.limit(100){id,access_token}&limit=50&${auth}`).catch(() => [] as MetaPageTokenBusiness[]),
   ])
 
   const pages = new Map<string, string>()
@@ -163,22 +164,22 @@ export async function loadTokenDirectory(
   registerPages(pages, assignedPages)
 
   const seenBusinesses = new Set<string>()
-  const extraPageFetches: Promise<any[]>[] = []
+  const extraPageFetches: Promise<MetaPageToken[]>[] = []
   for (const biz of businesses) {
     const id = String(biz?.id || '').trim()
     if (id) seenBusinesses.add(id)
     registerPages(pages, biz?.owned_pages?.data || [])
     registerPages(pages, biz?.client_pages?.data || [])
-    if (biz?.owned_pages?.paging?.next) extraPageFetches.push(graphAllFn<any>(String(biz.owned_pages.paging.next)).catch(() => []))
-    if (biz?.client_pages?.paging?.next) extraPageFetches.push(graphAllFn<any>(String(biz.client_pages.paging.next)).catch(() => []))
+    if (biz?.owned_pages?.paging?.next) extraPageFetches.push(graphAllFn<MetaPageToken>(String(biz.owned_pages.paging.next)).catch(() => [] as MetaPageToken[]))
+    if (biz?.client_pages?.paging?.next) extraPageFetches.push(graphAllFn<MetaPageToken>(String(biz.client_pages.paging.next)).catch(() => [] as MetaPageToken[]))
   }
   for (const rawBizId of bizIds) {
     const bizId = String(rawBizId || '').trim()
     if (!bizId || seenBusinesses.has(bizId)) continue
     seenBusinesses.add(bizId)
     extraPageFetches.push(
-      graphAllFn<any>(`${GRAPH}/${encodeURIComponent(bizId)}/owned_pages?fields=id,access_token&limit=100&${auth}`).catch(() => []),
-      graphAllFn<any>(`${GRAPH}/${encodeURIComponent(bizId)}/client_pages?fields=id,access_token&limit=100&${auth}`).catch(() => []),
+      graphAllFn<MetaPageToken>(`${GRAPH}/${encodeURIComponent(bizId)}/owned_pages?fields=id,access_token&limit=100&${auth}`).catch(() => [] as MetaPageToken[]),
+      graphAllFn<MetaPageToken>(`${GRAPH}/${encodeURIComponent(bizId)}/client_pages?fields=id,access_token&limit=100&${auth}`).catch(() => [] as MetaPageToken[]),
     )
   }
   if (extraPageFetches.length) {
@@ -233,7 +234,7 @@ export async function resolvePageToken(
       return { token: fromDir, cached: false }
     }
     try {
-      const res = await graphFn<any>(`${GRAPH}/${encodeURIComponent(pageId)}?fields=access_token&access_token=${encodeURIComponent(userToken)}`)
+      const res = await graphFn<{ access_token?: string }>(`${GRAPH}/${encodeURIComponent(pageId)}?fields=access_token&access_token=${encodeURIComponent(userToken)}`)
       const direct = typeof res?.access_token === 'string' ? res.access_token.trim() : ''
       if (direct) {
         dir.pages.set(pageId, direct)
@@ -262,7 +263,7 @@ export async function fetchStoryComments(
   const auth = `access_token=${encodeURIComponent(pageAccessToken)}`
   for (const fields of COMMENT_FIELD_SETS) {
     try {
-      const res = await graphFn<any>(
+      const res = await graphFn<Partial<MetaPaging<MetaComment>>>(
         `${GRAPH}/${encodeURIComponent(story)}/comments?fields=${fields}&filter=stream&order=reverse_chronological&limit=50&${auth}`,
       )
       return res?.data || []
@@ -350,13 +351,13 @@ async function moderate(dashboardId: string, s: CommentSettings, status: Comment
 
     const addPageError = (pageId: string, step: CommentErrorStep, err: unknown) => {
       if (diag.pageErrors.length >= MAX_PAGE_ERRORS_PER_ACCOUNT) return
-      diag.pageErrors.push({ pageId, step, message: sanitizeMetaMessage(String((err as any)?.message || err || '')) })
+      diag.pageErrors.push({ pageId, step, message: sanitizeMetaMessage(String(errMessage(err) || err || '')) })
     }
 
     const ads = (await db.execute({
       sql: `SELECT object_id FROM ad_objects WHERE dashboard_id = ? AND level = 'ad' AND account_id = ? AND effective_status = 'ACTIVE' ORDER BY updated_at DESC LIMIT ${MAX_ADS_PER_ACCOUNT}`,
       args: [dashboardId, accountId],
-    })).rows.map((r: any) => String(r.object_id))
+    })).rows.map((r) => String(r.object_id))
     diag.activeAds = ads.length
     if (!ads.length) continue
 
@@ -365,7 +366,7 @@ async function moderate(dashboardId: string, s: CommentSettings, status: Comment
       for (let i = 0; i < ads.length; i += 50) {
         const batch = ads.slice(i, i + 50)
         const filter = encodeURIComponent(JSON.stringify([{ field: 'ad.id', operator: 'IN', value: batch }]))
-        const page = await graph<{ data?: any[] }>(
+        const page = await graph<Partial<MetaPaging<{ id?: string; creative?: { effective_object_story_id?: string; object_story_id?: string; object_story_spec?: { page_id?: string } } }>>>(
           `${GRAPH}/act_${accountId}/ads?filtering=${filter}&fields=id,creative{effective_object_story_id,object_story_id,object_story_spec{page_id}}&limit=50&access_token=${encodeURIComponent(userToken)}`,
         )
         for (const ad of page.data || []) {
@@ -411,7 +412,7 @@ async function moderate(dashboardId: string, s: CommentSettings, status: Comment
       }
 
       const token = resolved.token
-      let comments: any[]
+      let comments: MetaComment[]
       try {
         comments = await fetchStoryComments(story, token)
       } catch (e) {
@@ -437,7 +438,7 @@ async function moderate(dashboardId: string, s: CommentSettings, status: Comment
         (await db.execute({
           sql: `SELECT id FROM ad_comments WHERE id IN (SELECT value FROM json_each(?))`,
           args: [JSON.stringify(recent.map((c) => String(c.id)))],
-        })).rows.map((r: any) => String(r.id)),
+        })).rows.map((r) => String(r.id)),
       )
 
       for (const c of recent) {
