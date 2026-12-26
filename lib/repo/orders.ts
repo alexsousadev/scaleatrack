@@ -165,3 +165,17 @@ export async function setOrderIgnored(dashboardId: string, orderId: string, igno
   invalidateSummaries()
   return r.rowsAffected
 }
+
+/**
+ * Confirma a mao uma venda pendente (o gateway nao avisou o pagamento). Vale tambem para os order bumps pendentes.
+ * Aviso atrasado de "aguardando pagamento" nao a rebaixa depois (regra STALE do ingest). Devolve as linhas afetadas.
+ */
+export async function confirmOrderPaid(dashboardId: string, orderId: string) {
+  const r = await run(
+    `UPDATE orders SET status = 'paid', approved_at = COALESCE(approved_at, datetime('now')), updated_at = datetime('now')
+     WHERE dashboard_id = ? AND (id = ? OR parent_id = ?) AND status = 'waiting_payment'`,
+    [dashboardId, orderId, orderId],
+  )
+  invalidateSummaries()
+  return r.rowsAffected
+}

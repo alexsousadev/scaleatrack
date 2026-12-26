@@ -313,6 +313,13 @@ async function ignoreSale(dashboardId: string, orderId: string, ignore: boolean)
   window.dispatchEvent(new Event('scaletrack:meta-sync'))
 }
 
+async function confirmSale(dashboardId: string, orderId: string) {
+  const r = await fetch('/api/orders/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, orderId }) })
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'Não foi possível confirmar.')
+  clearCachedJson()
+  window.dispatchEvent(new Event('scaletrack:sale'))
+}
+
 function Cell({ className = '', children }: { className?: string; children: React.ReactNode }) {
   return <div className={`min-w-0 ${className}`}>{children}</div>
 }
@@ -320,6 +327,7 @@ function Cell({ className = '', children }: { className?: string; children: Reac
 function SaleDetails({ row, currency, onLink }: { row: any; currency: string; onLink: () => void }) {
   const { dashboardId } = usePanel()
   const [error, setError] = useState('')
+  const [confirming, setConfirming] = useState(false)
   return (
     <div className="grid md:grid-cols-3 gap-6 break-words border-t border-line/60 bg-ink/40 p-4 text-sm">
       <div className="space-y-2">
@@ -341,6 +349,19 @@ function SaleDetails({ row, currency, onLink }: { row: any; currency: string; on
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button type="button" onClick={onLink} className="btn">{Number(row.manual) ? 'Trocar anúncio' : 'Vincular a um anúncio'}</button>
             {Number(row.manual) === 1 && <button type="button" onClick={() => undoSaleLink(dashboardId, row.id).catch((e) => setError(e.message))} className="btn">Desfazer vínculo</button>}
+          </div>
+        )}
+        {row.status === 'waiting_payment' && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button type="button" className="btn"
+                    title="O pagamento caiu mas o gateway não avisou: passa a contar no faturamento, lucro e ROAS"
+                    onClick={() => {
+                      if (!confirming) return setConfirming(true)
+                      confirmSale(dashboardId, row.id).catch((e) => setError(e.message)).finally(() => setConfirming(false))
+                    }}>
+              {confirming ? 'Clique de novo para confirmar' : 'Confirmar pagamento'}
+            </button>
+            {confirming && <button type="button" className="btn" onClick={() => setConfirming(false)}>Cancelar</button>}
           </div>
         )}
         <div className="pt-1">
