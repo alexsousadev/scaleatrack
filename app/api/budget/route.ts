@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { activeDailyBudgets, doneLaunches, metaAccountCurrencies } from '@/lib/repo/budget'
+import { dashboardTzOffset } from '@/lib/repo/dashboards'
 import { dailyTotal, normalizeLaunch } from '@/lib/launch/launch'
 import { listOffers } from '@/lib/offers/offer-config'
 import { NO_OFFER, offerResolver } from '@/lib/offers/offers'
@@ -16,28 +18,16 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   const [resolver, offers, accounts, active, launches, dash] = await Promise.all([
     offerResolver(dashboardId),
     listOffers(dashboardId),
-    db.execute({ sql: `SELECT account_id, name, currency FROM ad_accounts WHERE dashboard_id = ? AND platform = 'meta'`, args: [dashboardId] }),
-    // CBO no orcamento da campanha, ABO nos conjuntos: soma os dois niveis ativos.
-    db.execute({
-      // Linha de campanha nao tem campaign_id: o id dela e o object_id.
-      sql: `SELECT COALESCE(o.campaign_id, o.object_id) AS campaign_id, o.account_id, MAX(c.name) AS name, SUM(o.daily_budget_cents) AS cents
-              FROM ad_objects o LEFT JOIN ad_objects c ON c.dashboard_id = o.dashboard_id AND c.level = 'campaign' AND c.object_id = COALESCE(o.campaign_id, o.object_id)
-             WHERE o.dashboard_id = ? AND o.platform = 'meta' AND o.level IN ('campaign', 'adset')
-               AND o.effective_status = 'ACTIVE' AND o.daily_budget_cents > 0
-               -- Conta pedindo pagamento ou bloqueada (account_status <> 1) nao entrega: nao conta.
-               AND NOT EXISTS (SELECT 1 FROM ad_accounts a WHERE a.dashboard_id = o.dashboard_id AND a.account_id = o.account_id
-                                AND (a.enabled = 0 OR (a.account_status IS NOT NULL AND a.account_status <> 1)))
-             GROUP BY COALESCE(o.campaign_id, o.object_id), o.account_id`,
-      args: [dashboardId],
-    }),
-    db.execute({ sql: `SELECT id, name, config, result FROM launches WHERE dashboard_id = ? AND status = 'done' ORDER BY updated_at DESC LIMIT 200`, args: [dashboardId] }),
-    db.execute({ sql: `SELECT tz_offset FROM dashboards WHERE id = ?`, args: [dashboardId] }),
+    metaAccountCurrencies(dashboardId),
+    activeDailyBudgets(dashboardId),
+    doneLaunches(dashboardId),
+    dashboardTzOffset(dashboardId),
   ])
-  const tz = Number((dash.rows[0] as any)?.tz_offset ?? -3)
+  const tz = dash
   const now = new Date(Date.now() + tz * 3600 * 1000).toISOString().slice(0, 16)
-  const acc = new Map((accounts.rows as any[]).map((a) => [String(a.account_id), { name: String(a.name || a.account_id), currency: String(a.currency || 'BRL') }]))
+  const acc = new Map(accounts.map((a) => [String(a.account_id), { name: String(a.name || a.account_id), currency: String(a.currency || 'BRL') }]))
 
-  const scheduled = (launches.rows as any[]).flatMap((r) => {
+  const scheduled = launches.flatMap((r) => {
     const config = normalizeLaunch(JSON.parse(String(r.config)))
     const result = JSON.parse(String(r.result || '{}'))
     if (!result.active || !config.startAt || config.startAt <= now) return []
@@ -51,7 +41,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   // Programada ja existe na Meta como ativa: nao contar como rodando.
   const future = new Set(scheduled.flatMap((s) => s.campaignIds))
 
-  const running = (active.rows as any[]).filter((r) => !future.has(String(r.campaign_id))).map((r) => ({
+  const running = active.filter((r) => !future.has(String(r.campaign_id))).map((r) => ({
     campaignId: String(r.campaign_id), name: String(r.name || r.campaign_id), accountId: String(r.account_id),
     account: acc.get(String(r.account_id))?.name ?? String(r.account_id), currency: acc.get(String(r.account_id))?.currency ?? 'BRL',
     offer: resolver.ofCampaign(String(r.campaign_id)) ?? NO_OFFER, cents: Number(r.cents) || 0,

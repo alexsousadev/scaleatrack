@@ -166,10 +166,16 @@ export function listMcpActivity(dashboardId: string) {
   )
 }
 
-export async function dashboardRowExists(id: string) {
-  return !!(await queryOne(`SELECT 1 FROM dashboards WHERE id = ?`, [id]))
-}
-
 export async function deleteMcpToken(id: string, dashboardId: string) {
   await run(`DELETE FROM mcp_tokens WHERE id = ? AND dashboard_id = ?`, [id, dashboardId])
+}
+
+/* ---------- outbound_hooks ---------- */
+
+export async function setOutboundHookActive(dashboardId: string, id: string, active: boolean) {
+  await run(`UPDATE outbound_hooks SET active = ? WHERE dashboard_id = ? AND id = ?`, [active ? 1 : 0, dashboardId, id])
+}
+
+export async function deleteOutboundHook(dashboardId: string, id: string) {
+  await run(`DELETE FROM outbound_hooks WHERE dashboard_id = ? AND id = ?`, [dashboardId, id])
 }

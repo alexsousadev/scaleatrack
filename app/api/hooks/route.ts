@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { deleteOutboundHook, setOutboundHookActive } from '@/lib/repo/integrations'
 import { listHooks, saveHook, testHook } from '@/lib/outbound'
 import { route, z } from '@/lib/http/route'
 
@@ -19,11 +20,9 @@ export const POST = route(
     if (!dashboardId) return NextResponse.json({ error: 'Operação inválida.' }, { status: 400 })
     await initDb()
     if (b.action === 'test') { await testHook(dashboardId, String(b.id || '')); return NextResponse.json({ ok: true }) }
-    if (b.action === 'toggle') {
-      await db.execute({ sql: `UPDATE outbound_hooks SET active = ? WHERE dashboard_id = ? AND id = ?`, args: [b.active ? 1 : 0, dashboardId, String(b.id || '')] })
-    } else if (b.action === 'delete') {
-      await db.execute({ sql: `DELETE FROM outbound_hooks WHERE dashboard_id = ? AND id = ?`, args: [dashboardId, String(b.id || '')] })
-    } else await saveHook(dashboardId, b)
+    if (b.action === 'toggle') await setOutboundHookActive(dashboardId, String(b.id || ''), !!b.active)
+    else if (b.action === 'delete') await deleteOutboundHook(dashboardId, String(b.id || ''))
+    else await saveHook(dashboardId, b)
     return NextResponse.json({ hooks: await listHooks(dashboardId) })
   },
 )

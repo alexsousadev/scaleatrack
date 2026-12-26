@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { initDb } from '@/lib/db'
-import { dashboardRowExists, deleteMcpToken, listMcpActivity, listMcpConnections } from '@/lib/repo/integrations'
+import { deleteMcpToken, listMcpActivity, listMcpConnections } from '@/lib/repo/integrations'
+import { dashboardRowExists } from '@/lib/repo/dashboards'
 import { getMcpLaunchPolicy, saveMcpLaunchPolicy } from '@/lib/mcp/mcp-launch'
 import { resourceUrl } from '@/lib/mcp/mcp-oauth'
 import { route, z } from '@/lib/http/route'
