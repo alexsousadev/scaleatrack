@@ -1,6 +1,7 @@
 import type { Client } from '@libsql/client'
 import { up as initial } from './001-initial'
 import { up as webhookLogSample } from './002-webhook-log-sample'
+import { up as orderAliases } from './003-order-aliases'
 
 export type Migration = { version: number; name: string; up: (db: Client) => Promise<void> }
 
@@ -8,6 +9,7 @@ export type Migration = { version: number; name: string; up: (db: Client) => Pro
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'initial', up: initial },
   { version: 2, name: 'webhook-log-sample', up: webhookLogSample },
+  { version: 3, name: 'order-aliases', up: orderAliases },
 ]
 
 export async function runMigrations(db: Client) {

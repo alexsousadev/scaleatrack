@@ -8,6 +8,7 @@ import { normalize, type NormalizedOrder } from './adapters'
 import { hashEmail, hashPhone } from '../meta/capi'
 import { converter } from '../fx'
 import { invalidateSummaries } from '../summary-cache'
+import { findExistingOrder, saveAliases } from './order-match'
 
 export type MatchedVisit = {
   visitor_id: string; fbp: string | null; fbc: string | null; ip: string | null; user_agent: string | null
@@ -156,6 +157,14 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
   await initDb()
   await convertOrder(dashboardId, order, integration?.currency)
 
+  const manual = integration?.id.startsWith('manual:')
+  const existing = manual ? null : await findExistingOrder(dashboardId, platform, order)
+  if (existing) {
+    platform = existing.platform
+    order.aliases = [...new Set([order.externalId, ...(order.aliases ?? [])])]
+    order.externalId = existing.externalId
+  }
+
   let utms = dropMacros(order.utms || {})
   let clickIds = order.clickIds || {}
 
@@ -244,7 +253,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
             ${unlessStale('gateway_fee_cents')},
             ${unlessStale('tax_cents')},
             ${unlessStale('cost_cents')},
-            approved_at = COALESCE(excluded.approved_at, orders.approved_at),
+            approved_at = COALESCE(orders.approved_at, excluded.approved_at),
             refunded_at = COALESCE(excluded.refunded_at, orders.refunded_at),
             -- so preenche atribuicao se ainda estiver vazia: o primeiro webhook
             -- (pix gerado) costuma trazer as UTMs, o de aprovacao nem sempre.
@@ -287,6 +296,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
     args: [dashboardId, platform, order.externalId],
   })
   invalidateSummaries()
+  await saveAliases(dashboardId, platform, order.externalId, order).catch((e) => console.error('Ids do pedido:', errMessage(e)))
   const orderId = String((found.rows[0] as DbRow).id)
   if (integration) {
     await db.execute({
@@ -317,5 +327,5 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
   })
   const parentProduct = parent.rows[0] ? String((parent.rows[0] as DbRow).product_name) : null
 
-  return { stale, parentProduct, orderId, trafficSource: ref.trafficSource, adId, campaignId, visit: visit as MatchedVisit | null, visitorId }
+  return { stale, platform, externalId: order.externalId, parentProduct, orderId, trafficSource: ref.trafficSource, adId, campaignId, visit: visit as MatchedVisit | null, visitorId }
 }

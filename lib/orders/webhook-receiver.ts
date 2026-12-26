@@ -141,7 +141,8 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
   })
 
   // Venda ignorada a mao (teste) nao dispara pixel nem aviso de novo.
-  const kept = await db.execute({ sql: `SELECT status FROM orders WHERE dashboard_id = ? AND platform = ? AND external_id = ?`, args: [h.dashboard_id, h.platform, order.externalId] })
+  const orderPlatform = result.platform
+  const kept = await db.execute({ sql: `SELECT status FROM orders WHERE dashboard_id = ? AND platform = ? AND external_id = ?`, args: [h.dashboard_id, orderPlatform, order.externalId] })
   if ((kept.rows[0] as DbRow)?.status === 'ignored') return NextResponse.json({ ok: true, ignored: 'venda_ignorada' })
 
   const wantPending = order.status === 'waiting_payment'
@@ -159,7 +160,7 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
   const visit = result.visit
   const contentIds = order.items.map((i) => String(i.productId || i.productName)).filter(Boolean).slice(0, 20)
   const numItems = order.items.reduce((sum, i) => sum + (i.quantity || 1), 0) || 1
-  const icEventId = `${h.platform}-ic-${order.externalId}`
+  const icEventId = `${orderPlatform}-ic-${order.externalId}`
   const orderMs = Date.parse(order.createdAt)
   const safeOrderMs = Number.isFinite(orderMs) ? orderMs : Date.now()
   const baseEventData = {
@@ -239,7 +240,7 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
 
     await enqueueCapi(h.dashboard_id, String(p.id), {
       eventName,
-      eventId: eventName === 'AddPaymentInfo' ? `${h.platform}-pi-${order.externalId}` : `${h.platform}-${order.externalId}`,
+      eventId: eventName === 'AddPaymentInfo' ? `${orderPlatform}-pi-${order.externalId}` : `${orderPlatform}-${order.externalId}`,
       eventTime,
       valueCents,
       orderId: order.externalId,
@@ -248,7 +249,7 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
   }
 
   after(() => tickRules())
-  if (!result.stale) after(() => notifyOrder(h.dashboard_id, h.platform, order).catch((e) => console.error('Aviso:', e?.message)))
+  if (!result.stale) after(() => notifyOrder(h.dashboard_id, orderPlatform, order).catch((e) => console.error('Aviso:', e?.message)))
   after(() => flushCapiQueue(20).catch((e) => console.error('CAPI:', e?.message)))
 
   return NextResponse.json({ ok: true, orderId: result.orderId, trafficSource: result.trafficSource })
