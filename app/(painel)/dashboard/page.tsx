@@ -22,6 +22,7 @@ export default function DashboardPage() {
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [selectedAccount, setSelectedAccount] = useState<string>('all')
+  const [traffic, setTraffic] = useState<'all' | 'paid' | 'organic'>('all')
   const dataRef = useRef<any>(null)
 
   useEffect(() => {
@@ -39,6 +40,8 @@ export default function DashboardPage() {
     if (selectedAccount && selectedAccount !== 'all') {
       url += `&accounts=${encodeURIComponent(selectedAccount)}`
     }
+
+    if (traffic !== 'all') url += `&trafficSource=${traffic}`
 
     const mine = ++latest.current
     cachedJson(url, (j) => { if (mine === latest.current) { shown.current = url; setData(j); setLoading(false) } }, { force })
@@ -62,7 +65,7 @@ export default function DashboardPage() {
       window.removeEventListener('scaletrack:meta-sync', sync)
       window.removeEventListener('scaletrack:sale', sync)
     }
-  }, [dashboardId, from, to, selectedAccount])
+  }, [dashboardId, from, to, selectedAccount, traffic])
 
   const exportSummaryCsv = () => {
     if (!data) return
@@ -115,10 +118,15 @@ export default function DashboardPage() {
   return (
     <div className="space-y-5">
       {createPortal(
+        <><select aria-label="Tipo de tráfego" value={traffic} onChange={(e) => setTraffic(e.target.value as typeof traffic)} className="field">
+          <option value="all">Todos os tráfegos</option>
+          <option value="paid">Pago</option>
+          <option value="organic">Orgânico</option>
+        </select>
         <select aria-label="Conta de anúncio" value={selectedAccount} onChange={(e) => setSelectedAccount(e.target.value)} className="field">
           <option value="all">Todas as contas</option>
           {accounts.map((acc: any) => <option key={acc.accountId} value={acc.accountId}>{acc.name || acc.accountId}</option>)}
-        </select>, document.getElementById('header-filters')!)}
+        </select></>, document.getElementById('header-filters')!)}
       {createPortal(
         <button onClick={exportSummaryCsv} className="btn h-11 md:h-11" aria-label="Exportar"><Icon name="download" /><span className="hidden sm:inline">Exportar</span></button>,
         document.getElementById('header-actions')!)}

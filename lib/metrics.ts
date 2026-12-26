@@ -54,7 +54,9 @@ function filterSql(filters: Filters, args: Args): string {
     sql += ` AND o.platform IN (${filters.platforms.map(() => '?').join(',')})`
     args.push(...filters.platforms)
   }
-  if (filters.trafficSource) {
+  if (filters.trafficSource === 'paid') sql += ` AND COALESCE(o.traffic_source, 'organic') <> 'organic'`
+  else if (filters.trafficSource === 'organic') sql += ` AND COALESCE(o.traffic_source, 'organic') = 'organic'`
+  else if (filters.trafficSource) {
     sql += ` AND o.traffic_source = ?`
     args.push(filters.trafficSource)
   }
@@ -125,7 +127,9 @@ async function computeSummary(dashboardId: string, range: Range, filters: Filter
     spendWhere += ` AND account_id IN (${filters.adAccountIds.map(() => '?').join(',')})`
     spendArgs.push(...filters.adAccountIds)
   }
-  if (filters.trafficSource) {
+  // Organico nao tem gasto; "pago" mantem todo o gasto.
+  if (filters.trafficSource === 'organic') spendWhere += ` AND 0`
+  else if (filters.trafficSource && filters.trafficSource !== 'paid') {
     spendWhere += ` AND platform = ?`
     spendArgs.push(filters.trafficSource)
   }
