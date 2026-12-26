@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { panelGuard } from '@/lib/auth/panel-auth'
 import { cleanTag, listTags, MAX_TAGS, setTag } from '@/lib/creatives/creative-tags'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
   const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
   return NextResponse.json({ tags: await listTags(dashboardId) })
-}
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }

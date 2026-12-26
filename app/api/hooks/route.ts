@@ -2,14 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { panelGuard } from '@/lib/auth/panel-auth'
 import { db, initDb } from '@/lib/db'
 import { listHooks, saveHook, testHook } from '@/lib/outbound'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ hooks: await listHooks(req.nextUrl.searchParams.get('dashboardId') || '') })
-}
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }
