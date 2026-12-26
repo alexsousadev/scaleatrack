@@ -15,6 +15,6 @@ export const POST = route(
     if (typeof body.dashboardId !== 'string' || !body.dashboardId.trim()) {
       return NextResponse.json({ error: 'Dashboard obrigatório.' }, { status: 400 })
     }
-    return NextResponse.json(await syncEnabledMetaAccounts(Number(body.days || 7), body.dashboardId, typeof body.accountId === 'string' ? body.accountId : undefined))
+    return NextResponse.json(await syncEnabledMetaAccounts(Number(body.days || 7), body.dashboardId, typeof body.accountId === 'string' ? body.accountId : undefined, { discover: true }))
   },
 )

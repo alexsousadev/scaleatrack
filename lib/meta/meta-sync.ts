@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { getSetting, setSetting } from '../repo/settings'
 import { unseal } from '../auth/secret-box'
 import { errMessage } from '../errors'
 import { typedRows } from '../db/query'
@@ -18,13 +20,15 @@ type SyncAccount = AdAccountRow & {
 /** 1: visualizacoes de video (Hook e Retencao). */
 const INSIGHTS_VERSION = 1
 
-export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: string, accountId?: string) {
+const DISCOVER_EVERY_MS = 864e5
+
+export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: string, accountId?: string, opts: { discover?: boolean } = {}) {
   await initDb()
   const days = Math.min(Math.max(Number(daysInput) || 3, 1), 90)
 
   if (!accountId) await repairCurrency(dashboardId).catch((e) => console.error('Moeda:', e?.message))
 
-  // Contas criadas na Meta depois da importacao nao apareciam em lugar nenhum.
+  // Contas criadas na Meta depois da importacao: busca no maximo 1x por dia por token (ou quando pedido).
   const warnings: string[] = []
   const tokens = await db.execute({
     sql: `SELECT DISTINCT dashboard_id, access_token FROM ad_accounts
@@ -34,7 +38,11 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
   // Uma conta so: pula a busca de contas novas.
   for (const t of accountId ? [] : typedRows<{ dashboard_id: string; access_token: string }>(tokens)) {
     try {
+      const key = `meta_discover:${t.dashboard_id}:${createHash('sha256').update(t.access_token).digest('hex').slice(0, 16)}`
+      const last = Number(await getSetting(key)) || 0
+      if (!opts.discover && Date.now() - last < DISCOVER_EVERY_MS) continue
       await discoverMetaAccounts(t.dashboard_id, unseal(t.access_token))
+      await setSetting(key, String(Date.now()))
     } catch (e) {
       warnings.push(`Buscar contas novas: ${errMessage(e) || 'falha'}`)
     }
