@@ -2,20 +2,20 @@
 
 import Link from 'next/link'
 import { createPortal } from 'react-dom'
-import MetricGuide from '../../components/metric-guide'
+import MetricGuide from '../../components/ui/metric-guide'
 import { metricBand, BAND_LABELS } from '../../../lib/metric-thresholds'
 import { toCsv } from '../../../lib/csv'
 import { useEffect, useRef, useState } from 'react'
-import BarChart from '../../components/bar-chart'
-import { cachedJson } from '../../components/cached-json'
-import Icon, { type IconName } from '../../components/icons'
-import LinkLoose from '../../components/link-loose'
-import LinkOffer from '../../components/link-offer'
-import AudiencePanel from '../../components/audience-panel'
+import BarChart from '../../components/ui/bar-chart'
+import { cachedJson, onRefresh } from '../../components/ui/cached-json'
+import Icon, { type IconName } from '../../components/ui/icons'
+import LinkLoose from '../../components/features/link-loose'
+import LinkOffer from '../../components/features/link-offer'
+import AudiencePanel from '../../components/features/audience-panel'
 import Balances from './balances'
 import ShareCard from './share-card'
 import { Delta, GoalPanel, Heatmap, deltaLabel } from './insights'
-import { CardGroup, decimal, Empty, Loading, money, num, pct, ratio, todayLocal, usePanel } from '../../components/ui'
+import { CardGroup, decimal, Empty, Loading, money, num, pct, ratio, todayLocal, usePanel } from '../../components/ui/ui'
 
 export default function DashboardPage() {
   const { dashboardId, from, to, currency } = usePanel()
@@ -30,7 +30,7 @@ export default function DashboardPage() {
 
   const latest = useRef(0)
   const shown = useRef('')
-  const fetchSummary = () => {
+  const fetchSummary = (force = false) => {
     if (!dashboardId) return
     const hasData = Boolean(dataRef.current)
     if (!hasData) setLoading(true)
@@ -41,7 +41,7 @@ export default function DashboardPage() {
     }
 
     const mine = ++latest.current
-    cachedJson(url, (j) => { if (mine === latest.current) { shown.current = url; setData(j); setLoading(false) } })
+    cachedJson(url, (j) => { if (mine === latest.current) { shown.current = url; setData(j); setLoading(false) } }, { force })
       .catch((e) => {
         // Falha passageira nao apaga o que ja esta na tela.
         if (mine === latest.current && shown.current !== url) setData({ error: e?.message || 'Falha ao carregar dashboard.' })
@@ -52,15 +52,15 @@ export default function DashboardPage() {
   }
 
   useEffect(() => {
-    fetchSummary()
-    const refresh = () => { if (document.visibilityState === 'visible') fetchSummary() }
-    const timer = window.setInterval(refresh, 30000)
-    window.addEventListener('focus', refresh)
-    window.addEventListener('scaletrack:meta-sync', fetchSummary)
+    fetchSummary(true)
+    const stop = onRefresh(() => fetchSummary())
+    const sync = () => fetchSummary(true)
+    window.addEventListener('scaletrack:meta-sync', sync)
+    window.addEventListener('scaletrack:sale', sync)
     return () => {
-      window.clearInterval(timer)
-      window.removeEventListener('focus', refresh)
-      window.removeEventListener('scaletrack:meta-sync', fetchSummary)
+      stop()
+      window.removeEventListener('scaletrack:meta-sync', sync)
+      window.removeEventListener('scaletrack:sale', sync)
     }
   }, [dashboardId, from, to, selectedAccount])
 
@@ -133,7 +133,7 @@ export default function DashboardPage() {
         <Kpi icon="chart" title="ROAS médio" value={data.roas == null ? '—' : `${ratio(data.roas)}x`} tone={roasBand === 'ideal' ? 'good' : roasBand === 'attention' ? 'warn' : roasBand ? 'bad' : 'sky'} sub={roasBand ? BAND_LABELS[roasBand] : 'Sem gasto no período'} delta={<Delta value={data.delta?.roas} label={vs} />} />
       </div>
 
-      <GoalPanel data={data} currency={currency} reload={fetchSummary} />
+      <GoalPanel data={data} currency={currency} reload={() => fetchSummary(true)} />
 
       <CardGroup className="grid-cols-2 sm:grid-cols-4">
         <Stat title="Vendas" value={num(o.approved)} sub={<Delta value={data.delta?.sales} label={vs} />} />
@@ -226,7 +226,7 @@ export default function DashboardPage() {
 
       <Block title="Saldo das contas" hint="Saldo pré-pago ou fatura atual de cada conta" aside={prepaidTotal > 0 && <span className="text-sm text-muted">Pré-pago total <b className="tabular-nums text-fg">{money(prepaidTotal, currency)}</b></span>}>
         {accounts.length === 0 ? <Empty>Nenhuma conta importada. <Link href="/integracoes" className="text-brand hover:underline">Conectar em Integrações</Link></Empty> : (
-          <Balances accounts={accounts.map((a: any) => ({ ...a, enabled: !!Number(a.enabled), live: data.liveAccounts?.[a.accountId] ?? null }))} currency={currency} reload={fetchSummary} />
+          <Balances accounts={accounts.map((a: any) => ({ ...a, enabled: !!Number(a.enabled), live: data.liveAccounts?.[a.accountId] ?? null }))} currency={currency} reload={() => fetchSummary(true)} />
         )}
       </Block>
     </div>

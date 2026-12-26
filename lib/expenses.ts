@@ -1,4 +1,5 @@
 import { db } from './db'
+import { typedRows } from './db/query'
 
 export const EXPENSE_CATEGORIES = ['ferramentas', 'proxy', 'dominio', 'equipe', 'iof', 'outros'] as const
 /** one_time: valor unico na data. monthly: valor do mes, rateado por dia. fixed: valor por dia (legado). */
@@ -27,5 +28,5 @@ export function expenseInRange(e: { kind: string; amount_cents: number; date: st
 
 export async function expensesTotal(dashboardId: string, from: string, to: string) {
   const r = await db.execute({ sql: `SELECT kind, amount_cents, date, end_date FROM expenses WHERE dashboard_id = ?`, args: [dashboardId] })
-  return (r.rows as any[]).reduce((sum, e) => sum + expenseInRange(e, from, to), 0)
+  return typedRows<{ kind: string; amount_cents: number; date: string | null; end_date: string | null }>(r).reduce((sum, e) => sum + expenseInRange(e, from, to), 0)
 }

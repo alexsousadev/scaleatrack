@@ -1,18 +1,19 @@
 'use client'
 
 import Link from 'next/link'
+import { errMessage } from '@/lib/errors'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import Icon from '../../components/icons'
-import { Card, CardGroup, CopyBox, Field, Loading, Modal, Table, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { Card, CardGroup, CopyBox, Field, Loading, Modal, Table, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui/ui'
 import LinkCampaigns from '../anuncios/links'
 import AnalyzeOffer from './analyze'
 import OfferNotes from './notes'
 import Breakeven from './breakeven'
 import Refs from './refs'
-import ShareModal from '../../components/share-modal'
-import AudiencePanel from '../../components/audience-panel'
-import PageLink from '../../components/page-link'
+import ShareModal from '../../components/features/share-modal'
+import AudiencePanel from '../../components/features/audience-panel'
+import PageLink from '../../components/ui/page-link'
 import { hostingerWebsite } from '@/lib/hostinger'
 import { OfferForm, STEPS, doneCount, sendOffer, stepDone, type OfferRow, type OffersData, type StepId } from './shared'
 
@@ -169,7 +170,7 @@ function useSave(save: StepProps['save']) {
   const run = async (patch: Record<string, unknown>) => {
     setBusy(true)
     setError('')
-    try { await save(patch); return true } catch (e: any) { setError(e.message); return false } finally { setBusy(false) }
+    try { await save(patch); return true } catch (e) { setError(errMessage(e)); return false } finally { setBusy(false) }
   }
   return { busy, run, setError, message: error && <p role="alert" className="text-sm text-bad">{error}</p> }
 }

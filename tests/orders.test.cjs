@@ -11,8 +11,8 @@ process.env.TURSO_AUTH_TOKEN = ''
 require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, filename)
-const { db, initDb } = require('../lib/db.ts')
-const { ingestOrder } = require('../lib/orders.ts')
+const { db, initDb } = require('../lib/db/index.ts')
+const { ingestOrder } = require('../lib/orders/orders.ts')
 test.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }) })
 
 const send = (status, extra = {}) => ingestOrder('d1', 'hotmart', {
@@ -46,7 +46,7 @@ test('Unreplaced ad macros fall back to the visit', async () => {
 })
 
 test('A sale stored in the buyer currency is repaired once', async () => {
-  const { repairCurrency } = require('../lib/orders.ts')
+  const { repairCurrency } = require('../lib/orders/orders.ts')
   const raw = { event: 'PURCHASE_APPROVED', data: { product: { name: 'Hidroponia' }, commissions: [
     { source: 'MARKETPLACE', currency_value: 'USD', value: 1.09 },
     { source: 'PRODUCER', currency_value: 'USD', value: 8.87, currency_conversion: { converted_value: 51.21, converted_to_currency: 'BRL', conversion_rate: 5.772976 } },
@@ -60,19 +60,20 @@ test('A sale stored in the buyer currency is repaired once', async () => {
 })
 
 test('Merged offers answer as the main one and can be split', async () => {
-  const { listOffers, findOffer, offerOfProduct } = require('../lib/offer-config.ts')
+  const { listOffers, findOffer, offerOfProduct } = require('../lib/offers/offer-config.ts')
   await db.execute(`INSERT INTO offers (id, dashboard_id, name, merged_into) VALUES ('o1', 'd1', '+100 Actividades', NULL), ('o2', 'd1', '+300 Actividades', 'o1')`)
   let offers = await listOffers('d1')
   assert.deepEqual(offers.map((o) => o.id), ['o1'])
   assert.equal(offerOfProduct(offers, '+300 Actividades + BONO').id, 'o1')
   assert.equal((await findOffer('d1', 'o2')).id, 'o1')
   await db.execute(`UPDATE offers SET merged_into = NULL WHERE id = 'o2'`)
+  require('../lib/offers/offers-cache.ts').invalidateOffers('d1')
   offers = await listOffers('d1')
   assert.equal(offerOfProduct(offers, '+300 Actividades + BONO').id, 'o2')
 })
 
 test('A sale without tracking can be linked to an ad, kept on resend, and undone', async () => {
-  const { linkSale, unlinkSale } = require('../lib/sale-link.ts')
+  const { linkSale, unlinkSale } = require('../lib/orders/sale-link.ts')
   await db.execute(`INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, adset_id, name, status, effective_status) VALUES
     ('d1', 'meta', 'campaign', 'c1', 'a1', NULL, NULL, 'C1', 'ACTIVE', 'ACTIVE'), ('d1', 'meta', 'adset', 's1', 'a1', 'c1', NULL, 'S1', 'ACTIVE', 'ACTIVE'),
     ('d1', 'meta', 'ad', 'x1', 'a1', 'c1', 's1', 'X1', 'ACTIVE', 'ACTIVE'), ('d1', 'meta', 'ad', 'x2', 'a1', 'c1', 's1', 'X2', 'PAUSED', 'PAUSED'),
@@ -92,7 +93,7 @@ test('A sale without tracking can be linked to an ad, kept on resend, and undone
 })
 
 test('Turning a campaign off and on updates what is inside it, and a Meta refusal changes nothing', async (t) => {
-  const { setAdStatus } = require('../lib/launch-meta.ts')
+  const { setAdStatus } = require('../lib/launch/launch-meta.ts')
   await db.execute(`INSERT INTO ad_accounts (id, dashboard_id, platform, account_id, name, access_token) VALUES ('acc', 'd1', 'meta', 'a1', 'Conta', 'tk')`)
   const sent = []
   let refuse = false

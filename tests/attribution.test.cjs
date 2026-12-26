@@ -3,9 +3,9 @@ const fs = require('node:fs')
 const test = require('node:test')
 const ts = require('typescript')
 require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, filename)
-const { normalize } = require('../lib/adapters/index.ts')
-const { parseAdRef } = require('../lib/utm.ts')
-const { domainAllowed } = require('../lib/attribution.ts')
+const { normalize } = require('../lib/orders/adapters/index.ts')
+const { parseAdRef } = require('../lib/tracking/utm.ts')
+const { domainAllowed } = require('../lib/tracking/attribution.ts')
 
 const hotmart = (origin) => normalize('hotmart', { event: 'PURCHASE_APPROVED', data: { product: { id: 1, name: 'P' }, buyer: {}, purchase: { transaction: 'T1', status: 'APPROVED', order_date: 1792080000000, price: { value: 10, currency_value: 'BRL' }, origin } } })
 const vid = '0123456789abcdef0123456789abcdef'

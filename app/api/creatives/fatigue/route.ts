@@ -1,17 +1,12 @@
-import { panelGuard } from '@/lib/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
-import { getFatigue } from '@/lib/fatigue'
-import { errorResponse, readContext } from '@/lib/request'
+import { NextResponse } from 'next/server'
+import { getFatigue } from '@/lib/creatives/fatigue'
+import { readContext } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId, tzOffset } = await readContext(req)
-    return NextResponse.json({ fatigue: await getFatigue(dashboardId, tzOffset) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const { dashboardId, tzOffset } = await readContext(req)
+  return NextResponse.json({ fatigue: await getFatigue(dashboardId, tzOffset) })
+})

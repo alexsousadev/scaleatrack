@@ -1,10 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { PRESETS, emptyLaunch, type LaunchConfig } from '@/lib/launch'
-import { cachedJson } from '../../components/cached-json'
-import Icon from '../../components/icons'
-import { Empty, Loading, Modal, money, usePanel } from '../../components/ui'
+import { errMessage } from '@/lib/errors'
+import { PRESETS, emptyLaunch, type LaunchConfig } from '@/lib/launch/launch'
+import { cachedJson } from '../../components/ui/cached-json'
+import Icon from '../../components/ui/icons'
+import { Empty, Loading, Modal, money, usePanel } from '../../components/ui/ui'
 import { Tree } from './fields'
 import Editor from './editor'
 import Migrate from './migrate'
@@ -117,8 +118,8 @@ export default function LaunchPage() {
           }
           if (!finished) throw new Error('A Meta ainda está processando o vídeo. Tente continuar depois.')
           ok.push(item.name)
-        } catch (e: any) {
-          fail.push(`${item.name}: ${e?.message || 'falha'}`)
+        } catch (e) {
+          fail.push(`${item.name}: ${errMessage(e) || 'falha'}`)
         }
       }
       setSelected(new Set())

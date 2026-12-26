@@ -1,13 +1,14 @@
 'use client'
 
 import Link from 'next/link'
+import { errMessage } from '@/lib/errors'
 import { useEffect, useState } from 'react'
-import { cachedJson, clearCachedJson } from '../../components/cached-json'
-import LinkOffer from '../../components/link-offer'
-import Icon from '../../components/icons'
-import { decimal, money, num, pct, useQuery } from '../../components/ui'
+import { cachedJson, clearCachedJson } from '../../components/ui/cached-json'
+import LinkOffer from '../../components/features/link-offer'
+import Icon from '../../components/ui/icons'
+import { decimal, money, num, pct, useQuery } from '../../components/ui/ui'
 import { AnalyzeAllOffers } from './analyze'
-import PageLink from '../../components/page-link'
+import PageLink from '../../components/ui/page-link'
 import { hostingerWebsite } from '@/lib/hostinger'
 import JoinOffers, { joinable } from './join'
 import { STEPS, OfferForm, doneCount, sendOffer, type OfferRow, type OffersData } from './shared'
@@ -40,11 +41,12 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
   useEffect(() => {
     if (!query) return
     let active = true
-    const load = () => cachedJson(`/api/offers/results?${query}`, (j) => { if (active) { setRes({ ...j, query }); setError('') } })
+    const load = (force = false) => cachedJson(`/api/offers/results?${query}`, (j) => { if (active) { setRes({ ...j, query }); setError('') } }, { force })
       .catch(() => active && setError('Não foi possível carregar os resultados. Os cadastros continuam disponíveis.'))
     void load()
-    window.addEventListener('scaletrack:meta-sync', load)
-    return () => { active = false; window.removeEventListener('scaletrack:meta-sync', load) }
+    const sync = () => void load(true)
+    window.addEventListener('scaletrack:meta-sync', sync)
+    return () => { active = false; window.removeEventListener('scaletrack:meta-sync', sync) }
   }, [query])
 
   const ready = res?.query === query
@@ -80,7 +82,7 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
       await sendOffer('PATCH', { dashboardId, id: o.id, status: next })
       clearCachedJson()
       await reload()
-    } catch (e: any) { setError(e.message) }
+    } catch (e) { setError(errMessage(e)) }
     setChanged(({ [o.id]: _, ...rest }) => rest)
   }
   const show = (v: string) => { setView(v); try { localStorage.setItem(VIEW_KEY, v) } catch {} }

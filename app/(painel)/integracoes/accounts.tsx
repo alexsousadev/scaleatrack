@@ -1,12 +1,13 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Icon from '../../components/icons'
-import { Field, Modal, Switch, decimal, num } from '../../components/ui'
+import { errMessage } from '@/lib/errors'
+import Icon from '../../components/ui/icons'
+import { Field, Modal, Switch, decimal, num } from '../../components/ui/ui'
 
 export type Account = {
   id: string; account_id: string; name: string | null; profile_name: string | null; business_name: string | null; currency: string; spend_currency_set: string | null; tax_percent: number
-  account_status: number | null; enabled: number; active_campaigns: number; offers: string[]
+  account_status: number | null; enabled: number; active_campaigns: number; offers: string[]; token_expires_at?: string | null
 }
 const usable = (a: Account) => a.account_status == null || Number(a.account_status) === 1
 const currencyOf = (a: Account) => a.spend_currency_set || a.currency
@@ -141,7 +142,7 @@ function AccountForm({ account: a, onClose, onSaved }: { account: Account; onClo
     try {
       await patch({ id: a.id, enabled: true, spendCurrency: currency, taxPercent: percent })
       await onSaved(a, isNew || currency !== currencyOf(a) || percent !== saved)
-    } catch (err: any) { setError(err.message); setBusy(false) }
+    } catch (err) { setError(errMessage(err)); setBusy(false) }
   }
 
   return (

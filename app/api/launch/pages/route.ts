@@ -1,45 +1,30 @@
-import { panelGuard } from '@/lib/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
-import { deleteLaunchPage, getSavedLaunchPages, launchErrorResponse, saveLaunchPage } from '@/lib/launch-meta'
+import { NextResponse } from 'next/server'
+import { deleteLaunchPage, getSavedLaunchPages, launchErrorResponse, saveLaunchPage } from '@/lib/launch/launch-meta'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
-    return NextResponse.json({ pages: await getSavedLaunchPages(dashboardId) })
-  } catch (e) {
-    return launchErrorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel', onError: launchErrorResponse }, async ({ req }) => {
+  const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
+  return NextResponse.json({ pages: await getSavedLaunchPages(dashboardId) })
+})
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const body = await req.json()
-    const dashboardId = String(body?.dashboardId || '').trim()
-    if (!dashboardId) return NextResponse.json({ error: 'Operação ausente.' }, { status: 400 })
-    const result = await saveLaunchPage(dashboardId, {
-      id: String(body?.id || ''),
-      name: String(body?.name || ''),
-    })
-    return NextResponse.json({ ok: true, ...result })
-  } catch (e: any) {
-    if (e?.name === 'LaunchError') return NextResponse.json({ error: e.message }, { status: 400 })
-    return launchErrorResponse(e)
-  }
-}
+const onSaveError = (e: any) => e?.name === 'LaunchError' ? NextResponse.json({ error: e.message }, { status: 400 }) : launchErrorResponse(e)
 
-export async function DELETE(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
-    const id = req.nextUrl.searchParams.get('id') || ''
-    if (!dashboardId || !id) return NextResponse.json({ error: 'Parâmetros ausentes.' }, { status: 400 })
-    return NextResponse.json({ ok: true, pages: await deleteLaunchPage(dashboardId, id) })
-  } catch (e) {
-    return launchErrorResponse(e)
-  }
-}
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any(), name: z.any() }), onError: onSaveError }, async ({ body }) => {
+  const dashboardId = String(body.dashboardId || '').trim()
+  if (!dashboardId) return NextResponse.json({ error: 'Operação ausente.' }, { status: 400 })
+  const result = await saveLaunchPage(dashboardId, {
+    id: String(body.id || ''),
+    name: String(body.name || ''),
+  })
+  return NextResponse.json({ ok: true, ...result })
+})
+
+export const DELETE = route({ auth: 'panel', onError: launchErrorResponse }, async ({ req }) => {
+  const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
+  const id = req.nextUrl.searchParams.get('id') || ''
+  if (!dashboardId || !id) return NextResponse.json({ error: 'Parâmetros ausentes.' }, { status: 400 })
+  return NextResponse.json({ ok: true, pages: await deleteLaunchPage(dashboardId, id) })
+})

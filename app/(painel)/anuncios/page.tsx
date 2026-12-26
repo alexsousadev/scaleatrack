@@ -1,14 +1,14 @@
 'use client'
 
 import { useEffect, useState, useRef } from 'react'
-import { cachedJson, clearCachedJson } from '../../components/cached-json'
-import Icon from '../../components/icons'
-import { Loading, money, num, RangePicker, ratio, usePanel, useQuery } from '../../components/ui'
-import LinkLoose from '../../components/link-loose'
-import { isPrivate } from '../../components/private-mode'
-import LinkSale, { type Sale } from '../../components/link-sale'
-import LinkOffer from '../../components/link-offer'
-import PageLink from '../../components/page-link'
+import { cachedJson, clearCachedJson } from '../../components/ui/cached-json'
+import Icon from '../../components/ui/icons'
+import { Loading, money, num, RangePicker, ratio, usePanel, useQuery } from '../../components/ui/ui'
+import LinkLoose from '../../components/features/link-loose'
+import { isPrivate } from '../../components/features/private-mode'
+import LinkSale, { type Sale } from '../../components/features/link-sale'
+import LinkOffer from '../../components/features/link-offer'
+import PageLink from '../../components/ui/page-link'
 import LinkCampaigns from './links'
 import Summary from './summary'
 import MetaTable from './table'
@@ -96,16 +96,17 @@ export default function CampaignsPage() {
   useEffect(() => {
     if (!query) return
     let latest = 0
-    const load = () => {
+    const load = (force = false) => {
       const request = ++latest
       cachedJson(`/api/metrics/campaigns?${query}${offer ? `&offer=${encodeURIComponent(offer)}` : ''}`, (j) => {
           if (request === latest) { setData({ ...j, key: query + offer }); setError('') }
-        })
+        }, { force })
         .catch((e) => { if (request === latest) setError(e?.message || 'Não foi possível carregar as campanhas.') })
     }
     load()
-    window.addEventListener('scaletrack:meta-sync', load)
-    return () => { latest = -1; window.removeEventListener('scaletrack:meta-sync', load) }
+    const sync = () => load(true)
+    window.addEventListener('scaletrack:meta-sync', sync)
+    return () => { latest = -1; window.removeEventListener('scaletrack:meta-sync', sync) }
   }, [query, offer, version])
 
   const stale = !data || data.key !== query + offer

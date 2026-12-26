@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { handleRpc } from '@/lib/mcp'
-import { baseUrl, bearerAuth } from '@/lib/mcp-oauth'
+import { handleRpc } from '@/lib/mcp/mcp'
+import { baseUrl, bearerAuth } from '@/lib/mcp/mcp-oauth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

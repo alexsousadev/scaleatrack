@@ -1,14 +1,14 @@
-import { panelGuard } from '@/lib/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { dashboardRowExists } from '@/lib/repo/dashboards'
+import { deleteExpense, expenseOwned, insertExpense, listExpenses, updateExpense } from '@/lib/repo/finance'
 import { EXPENSE_CATEGORIES, EXPENSE_KINDS, expenseInRange, isDay } from '@/lib/expenses'
-import { errorResponse, readContext } from '@/lib/request'
+import { readContext, bad } from '@/lib/request'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-const bad = (error: string) => new Response(JSON.stringify({ error }), { status: 400, headers: { 'Content-Type': 'application/json' } })
 
 /** Valida o corpo; devolve os campos prontos para gravar. */
 function clean(b: any) {
@@ -29,70 +29,38 @@ function clean(b: any) {
 }
 
 async function owned(dashboardId: string, id: string) {
-  const r = await db.execute({ sql: `SELECT id FROM expenses WHERE id = ? AND dashboard_id = ?`, args: [id, dashboardId] })
-  if (!r.rows.length) throw new Response(JSON.stringify({ error: 'Despesa não encontrada.' }), { status: 404 })
+  if (!(await expenseOwned(dashboardId, id))) throw new Response(JSON.stringify({ error: 'Despesa não encontrada.' }), { status: 404 })
 }
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId, range } = await readContext(req)
-    const r = await db.execute({ sql: `SELECT id, name, amount_cents, kind, category, date, end_date FROM expenses WHERE dashboard_id = ? ORDER BY COALESCE(date, '') DESC, created_at DESC`, args: [dashboardId] })
-    const expenses = (r.rows as any[]).map((e) => ({
-      id: e.id, name: e.name, amountCents: Number(e.amount_cents), kind: e.kind, category: e.category || 'outros', date: e.date, endDate: e.end_date,
-      inPeriod: expenseInRange(e, range.fromLocal, range.toLocal),
-    }))
-    return NextResponse.json({ expenses, total: expenses.reduce((s, e) => s + e.inPeriod, 0) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const { dashboardId, range } = await readContext(req)
+  const expenses = (await listExpenses(dashboardId)).map((e) => ({
+    id: e.id, name: e.name, amountCents: Number(e.amount_cents), kind: e.kind, category: e.category || 'outros', date: e.date, endDate: e.end_date,
+    inPeriod: expenseInRange(e, range.fromLocal, range.toLocal),
+  }))
+  return NextResponse.json({ expenses, total: expenses.reduce((s, e) => s + e.inPeriod, 0) })
+})
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const body = await req.json().catch(() => null)
-    const c = clean(body)
-    await initDb()
-    const d = await db.execute({ sql: `SELECT id FROM dashboards WHERE id = ?`, args: [String(body?.dashboardId ?? '')] })
-    if (!d.rows.length) return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
-    const id = randomUUID()
-    await db.execute({
-      sql: `INSERT INTO expenses (id, dashboard_id, name, amount_cents, kind, category, date, end_date) VALUES (?,?,?,?,?,?,?,?)`,
-      args: [id, body.dashboardId, c.name, c.amount, c.kind, c.category, c.date, c.endDate],
-    })
-    return NextResponse.json({ id })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any() }) }, async ({ body }) => {
+  const c = clean(body)
+  await initDb()
+  if (!(await dashboardRowExists(String(body?.dashboardId ?? '')))) return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
+  const id = randomUUID()
+  await insertExpense(id, body.dashboardId, c)
+  return NextResponse.json({ id })
+})
 
-export async function PATCH(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const body = await req.json().catch(() => null)
-    const c = clean(body)
-    await initDb()
-    await owned(String(body?.dashboardId ?? ''), String(body?.id ?? ''))
-    await db.execute({
-      sql: `UPDATE expenses SET name = ?, amount_cents = ?, kind = ?, category = ?, date = ?, end_date = ? WHERE id = ? AND dashboard_id = ?`,
-      args: [c.name, c.amount, c.kind, c.category, c.date, c.endDate, body.id, body.dashboardId],
-    })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+  const c = clean(body)
+  await initDb()
+  await owned(String(body?.dashboardId ?? ''), String(body?.id ?? ''))
+  await updateExpense(body.id, body.dashboardId, c)
+  return NextResponse.json({ ok: true })
+})
 
-export async function DELETE(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const body = await req.json().catch(() => null)
-    await initDb()
-    await owned(String(body?.dashboardId ?? ''), String(body?.id ?? ''))
-    await db.execute({ sql: `DELETE FROM expenses WHERE id = ? AND dashboard_id = ?`, args: [body.id, body.dashboardId] })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+  await initDb()
+  await owned(String(body?.dashboardId ?? ''), String(body?.id ?? ''))
+  await deleteExpense(body.id, body.dashboardId)
+  return NextResponse.json({ ok: true })
+})

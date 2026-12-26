@@ -1,31 +1,20 @@
-import { panelGuard } from '@/lib/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { getGoal, saveGoal } from '@/lib/insights'
-import { db, initDb } from '@/lib/db'
-import { errorResponse, readContext } from '@/lib/request'
+import { initDb } from '@/lib/db'
+import { dashboardRowExists } from '@/lib/repo/dashboards'
+import { readContext } from '@/lib/request'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId } = await readContext(req)
-    return NextResponse.json({ goal: await getGoal(dashboardId) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const { dashboardId } = await readContext(req)
+  return { goal: await getGoal(dashboardId) }
+})
 
-export async function PUT(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const body = await req.json().catch(() => null)
-    await initDb()
-    const d = await db.execute({ sql: `SELECT id FROM dashboards WHERE id = ?`, args: [String(body?.dashboardId ?? '')] })
-    if (!d.rows.length) return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
-    return NextResponse.json({ goal: await saveGoal(body.dashboardId, body) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const PUT = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any() }) }, async ({ body }) => {
+  await initDb()
+  if (!(await dashboardRowExists(String(body.dashboardId ?? '')))) return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
+  return { goal: await saveGoal(body.dashboardId, body) }
+})

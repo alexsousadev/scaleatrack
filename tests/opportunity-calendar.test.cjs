@@ -5,7 +5,7 @@ const ts = require('typescript')
 require.extensions['.ts'] = (m, filename) => m._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, filename)
-const { easter, calendarFor, prepStatus } = require('../lib/opportunity-calendar.ts')
+const { easter, calendarFor, prepStatus } = require('../lib/offers/opportunity-calendar.ts')
 
 test('datas moveis do calendario de oportunidades', () => {
   assert.equal(easter(2026), '2026-04-05')

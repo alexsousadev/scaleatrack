@@ -1,6 +1,8 @@
-import { adClickMetrics } from './ad-click-metrics'
+import { adClickMetrics } from './tracking/ad-click-metrics'
+import type { DbRow, Args } from './db/query'
 import { db, initDb } from './db'
 import { expensesTotal } from './expenses'
+import { cachedSummary } from './summary-cache'
 
 export type Range = {
   /** ISO UTC, ja convertido a partir da data local do dashboard. */
@@ -46,7 +48,7 @@ export type Filters = {
   campaignIds?: string[] | null
 }
 
-function filterSql(filters: Filters, args: any[]): string {
+function filterSql(filters: Filters, args: Args): string {
   let sql = ''
   if (filters.platforms?.length) {
     sql += ` AND o.platform IN (${filters.platforms.map(() => '?').join(',')})`
@@ -80,10 +82,15 @@ const IS_SALE = `(o.parent_id IS NULL)`
 
 export type Summary = Awaited<ReturnType<typeof getSummary>>
 
-export async function getSummary(dashboardId: string, range: Range, filters: Filters = {}) {
+/** Cache de poucos segundos por periodo e filtros: abas e polling pedem o mesmo resumo em sequencia. */
+export function getSummary(dashboardId: string, range: Range, filters: Filters = {}) {
+  return cachedSummary(`${dashboardId}|${range.fromUtc}|${range.toUtc}|${range.fromLocal}|${range.toLocal}|${JSON.stringify(filters)}`, () => computeSummary(dashboardId, range, filters))
+}
+
+async function computeSummary(dashboardId: string, range: Range, filters: Filters) {
   await initDb()
 
-  const args: any[] = [dashboardId, range.fromUtc, range.toUtc]
+  const args: Args = [dashboardId, range.fromUtc, range.toUtc]
   const where = `o.dashboard_id = ? AND o.created_at BETWEEN ? AND ?` + filterSql(filters, args)
 
   const totalsQuery = db.execute({
@@ -107,12 +114,12 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
           FROM orders o WHERE ${where}`,
     args,
   })
-  const n = (v: any) => Number(v || 0)
+  const n = (v: unknown) => Number(v || 0)
   // created_at e UTC. A diferenca sai do proprio periodo, que ja respeita o fuso do dashboard.
   const shift = `${(Date.parse(`${range.fromLocal}T00:00:00Z`) - Date.parse(range.fromUtc)) / 60000} minutes`
   const localTime = `datetime(o.created_at, '${shift}')`
 
-  const spendArgs: any[] = [dashboardId, range.fromLocal, range.toLocal]
+  const spendArgs: Args = [dashboardId, range.fromLocal, range.toLocal]
   let spendWhere = `dashboard_id = ? AND date BETWEEN ? AND ?`
   if (filters.adAccountIds?.length) {
     spendWhere += ` AND account_id IN (${filters.adAccountIds.map(() => '?').join(',')})`
@@ -273,8 +280,8 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     byAdAccountQuery,
   ])
 
-  const t: any = totals.rows[0] ?? {}
-  const s: any = spendRow.rows[0] ?? {}
+  const t: DbRow = totals.rows[0] ?? {}
+  const s: DbRow = spendRow.rows[0] ?? {}
   const netRevenue = n(t.net_revenue)
   const spend = n(s.spend)
   const cost = n(t.cost)
@@ -291,11 +298,11 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
   const traffic = adClickMetrics(s)
   const clicks = traffic.clicks
   // O /api/collect grava a visita em visits E um page_view em events: somar os dois contava cada pessoa duas vezes.
-  const visitCount = n((visits.rows[0] as any)?.c)
+  const visitCount = n((visits.rows[0] as DbRow)?.c)
   let pageViewEvents = 0
   let viewContent = 0
   let ics = 0
-  for (const r of events.rows as any[]) {
+  for (const r of events.rows) {
     if (r.type === 'page_view') pageViewEvents += n(r.c)
     if (r.type === 'view_content') viewContent += n(r.c)
     if (r.type === 'initiate_checkout') ics += n(r.c)
@@ -339,7 +346,7 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
   const metaLanding = Math.max(n(s.landing_views), own ? Math.max(visitCount, pageViewEvents) : 0, metaIc)
   const metaFunnel = { clicks: Math.max(clicks, metaLanding), landing: metaLanding, ic: metaIc }
 
-  const approvalByMethod = (byPaymentMethod.rows as any[]).map((m) => {
+  const approvalByMethod = (byPaymentMethod.rows).map((m) => {
     const tot = n(m.total)
     const sls = n(m.sales)
     return {
@@ -352,8 +359,8 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     }
   })
 
-  const totalPlacementSales = (byPlacement.rows as any[]).reduce((sum, r) => sum + n(r.sales), 0)
-  const placements = (byPlacement.rows as any[]).map((p) => {
+  const totalPlacementSales = (byPlacement.rows).reduce((sum, r) => sum + n(r.sales), 0)
+  const placements = (byPlacement.rows).map((p) => {
     const sls = n(p.sales)
     return {
       placement: p.placement,
@@ -402,16 +409,16 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     cpm: n(s.impressions) > 0 ? Math.round((spend / n(s.impressions)) * 1000) : null,
     cpc: traffic.cpc,
     ctr: traffic.ctr,
-    untrackedApproved: n((untracked.rows[0] as any)?.c),
-    byDay: byDay.rows as any[],
-    byHour: byHour.rows as any[],
-    byProduct: byProduct.rows as any[],
-    byPaymentMethod: byPaymentMethod.rows as any[],
+    untrackedApproved: n((untracked.rows[0] as DbRow)?.c),
+    byDay: byDay.rows,
+    byHour: byHour.rows,
+    byProduct: byProduct.rows,
+    byPaymentMethod: byPaymentMethod.rows,
     approvalByMethod,
     byPlacement: placements,
     funnel,
-    bySource: bySource.rows as any[],
-    byAdAccount: byAdAccount.rows as any[],
+    bySource: bySource.rows,
+    byAdAccount: byAdAccount.rows,
   }
 }
 
@@ -430,7 +437,7 @@ export async function getByUtm(dashboardId: string, groupBy: string, range: Rang
   if (!Object.hasOwn(UTM_COLUMNS, groupBy)) throw new Response('Agrupamento invalido', { status: 400 })
   const col = UTM_COLUMNS[groupBy]
 
-  const args: any[] = [dashboardId, range.fromUtc, range.toUtc]
+  const args: Args = [dashboardId, range.fromUtc, range.toUtc]
   const where = `o.dashboard_id = ? AND o.created_at BETWEEN ? AND ?` + filterSql(filters, args)
 
   // O id do objeto de anuncio sai do proprio valor da UTM ("nome|id"),
@@ -464,9 +471,9 @@ export async function getByUtm(dashboardId: string, groupBy: string, range: Rang
   })
   const [rows, spendRows] = await Promise.all([rowsQuery, spendQuery])
   const spendBy = new Map<string, any>()
-  for (const r of spendRows.rows as any[]) if (r.object_id) spendBy.set(String(r.object_id), r)
+  for (const r of spendRows.rows) if (r.object_id) spendBy.set(String(r.object_id), r)
 
-  return (rows.rows as any[]).map((r) => {
+  return rows.rows.map((r) => {
     const sp = r.object_id ? spendBy.get(String(r.object_id)) : null
     return decorate(r, sp)
   })
@@ -481,12 +488,12 @@ export async function getAdObjects(
   parentId?: string | null,
 ) {
   await initDb()
-  const n = (v: any) => Number(v || 0)
+  const n = (v: unknown) => Number(v || 0)
   if (!['account', 'campaign', 'adset', 'ad'].includes(level)) throw new Response('nivel invalido', { status: 400 })
   const col = { account: 'account_id', campaign: 'campaign_id', adset: 'adset_id', ad: 'ad_id' }[level]
   const parentCol = { account: null, campaign: 'account_id', adset: 'campaign_id', ad: 'adset_id' }[level]
 
-  const args: any[] = [dashboardId, range.fromUtc, range.toUtc]
+  const args: Args = [dashboardId, range.fromUtc, range.toUtc]
   let where = `o.dashboard_id = ? AND o.created_at BETWEEN ? AND ?` + filterSql(filters, args)
   if (parentId && parentCol) {
     where += ` AND o.${parentCol} = ?`
@@ -508,7 +515,7 @@ export async function getAdObjects(
           GROUP BY object_id`,
     args,
   })
-  const spendArgs: any[] = [dashboardId, range.fromLocal, range.toLocal]
+  const spendArgs: Args = [dashboardId, range.fromLocal, range.toLocal]
   let spendWhere = `dashboard_id = ? AND date BETWEEN ? AND ? AND ${col} IS NOT NULL`
   if (parentId && parentCol) {
     spendWhere += ` AND ${parentCol} = ?`
@@ -534,7 +541,7 @@ export async function getAdObjects(
     args: spendArgs,
   })
 
-  const namesArgs: any[] = [dashboardId, level]
+  const namesArgs: Args = [dashboardId, level]
   let namesWhere = `dashboard_id = ? AND level = ?`
   if (parentId && parentCol) {
     namesWhere += ` AND ${parentCol} = ?`
@@ -561,22 +568,22 @@ export async function getAdObjects(
   })
   const [salesRows, spendRows, names] = await Promise.all([salesQuery, spendQuery, namesQuery])
   const salesBy = new Map<string, any>()
-  for (const r of salesRows.rows as any[]) salesBy.set(String(r.object_id), r)
+  for (const r of salesRows.rows) salesBy.set(String(r.object_id), r)
   const nameBy = new Map<string, any>()
-  for (const r of names.rows as any[]) nameBy.set(String(r.object_id), r)
+  for (const r of names.rows) nameBy.set(String(r.object_id), r)
 
   // Objetos ativos entram mesmo sem gasto/venda no periodo (campanha recem-ligada, sync atrasado).
   const scope = filters.campaignIds ? new Set(filters.campaignIds) : null
-  const isActive = (r: any) =>
+  const isActive = (r: DbRow) =>
     (!scope || scope.has(String(level === 'campaign' ? r.object_id : r.campaign_id))) &&
     Number(r.account_enabled) === 1 && String(r.effective_status ?? r.status ?? '').toUpperCase() === 'ACTIVE'
   const ids = new Set<string>([
     ...Array.from(salesBy.keys()),
-    ...(spendRows.rows as any[]).map((r) => String(r.object_id)),
-    ...(names.rows as any[]).filter(isActive).map((r) => String(r.object_id)),
+    ...(spendRows.rows).map((r) => String(r.object_id)),
+    ...names.rows.filter(isActive).map((r) => String(r.object_id)),
   ])
   const spendBy = new Map<string, any>()
-  for (const r of spendRows.rows as any[]) spendBy.set(String(r.object_id), r)
+  for (const r of spendRows.rows) spendBy.set(String(r.object_id), r)
 
   return Array.from(ids)
     .map((id) => {
@@ -609,7 +616,7 @@ export async function getAdObjects(
 }
 
 function decorate(sales: any, spendRow: any) {
-  const n = (v: any) => Number(v || 0)
+  const n = (v: unknown) => Number(v || 0)
   const revenue = n(sales.revenue)
   const spend = n(spendRow?.spend)
   const cost = n(sales.cost)

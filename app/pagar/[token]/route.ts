@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import QRCode from 'qrcode'
-import { resolveClick } from '@/lib/recovery'
+import { resolveClick } from '@/lib/recovery/recovery'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

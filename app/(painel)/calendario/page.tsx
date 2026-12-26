@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import Icon from '../../components/icons'
-import { Field, Loading, Modal, usePanel } from '../../components/ui'
-import { prepStatus, type CalendarItem } from '@/lib/opportunity-calendar'
+import { errMessage } from '@/lib/errors'
+import Icon from '../../components/ui/icons'
+import { Field, Loading, Modal, usePanel } from '../../components/ui/ui'
+import { prepStatus, type CalendarItem } from '@/lib/offers/opportunity-calendar'
 
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 const KIND: Record<string, [string, string]> = {
@@ -126,7 +127,7 @@ function EventForm({ initial, dashboardId, onClose, onSaved }: { initial: any; d
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true); setError('')
-    try { await fn(); onSaved() } catch (err: any) { setError(err.message); setBusy(false) }
+    try { await fn(); onSaved() } catch (err) { setError(errMessage(err)); setBusy(false) }
   }
 
   return (

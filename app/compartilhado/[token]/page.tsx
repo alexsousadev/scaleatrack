@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
-import { hitRateLimit, loginRateLimitKey } from '@/lib/login-rate-limit'
-import { shareView } from '@/lib/share-links'
+import { hitRateLimit, loginRateLimitKey } from '@/lib/auth/login-rate-limit'
+import { shareView } from '@/lib/auth/share-links'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Resumo compartilhado', robots: { index: false, follow: false }, referrer: 'no-referrer' }

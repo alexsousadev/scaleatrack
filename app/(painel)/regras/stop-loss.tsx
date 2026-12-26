@@ -1,9 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { cachedJson } from '../../components/cached-json'
-import Icon from '../../components/icons'
-import { Modal, Switch, money, usePanel } from '../../components/ui'
+import { cachedJson, clearCachedJson } from '../../components/ui/cached-json'
+import Icon from '../../components/ui/icons'
+import { Modal, Switch, money, usePanel } from '../../components/ui/ui'
 import type { Offer } from './types'
 
 type Item = { id: string; scope: 'offer' | 'account'; targetId: string; targetName: string; maxLossCents: number; action: 'pause' | 'notify'; active: boolean; lastFiredOn: string | null }
@@ -14,15 +14,16 @@ export default function StopLosses({ offers }: { offers: Offer[] }) {
   const [error, setError] = useState('')
   const [form, setForm] = useState<{ scope: 'offer' | 'account'; targetId: string; max: string; action: 'pause' | 'notify' } | null>(null)
 
-  const load = () => { if (dashboardId) cachedJson(`/api/rules/stop-loss?dashboardId=${dashboardId}`, (j) => { setData(j); setError('') }).catch((e) => setError(e.message)) }
-  useEffect(load, [dashboardId])
+  const load = (force = false) => { if (dashboardId) cachedJson(`/api/rules/stop-loss?dashboardId=${dashboardId}`, (j) => { setData(j); setError('') }, { force }).catch((e) => setError(e.message)) }
+  useEffect(() => load(), [dashboardId])
 
   async function call(method: string, body: object) {
     const res = await fetch('/api/rules/stop-loss', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, ...body }) }).catch(() => null)
     const j = await res?.json().catch(() => null)
     if (!res?.ok) { setError(j?.error || 'Não foi possível salvar. Tente novamente.'); return false }
     setError('')
-    load()
+    clearCachedJson(`/api/rules/stop-loss`)
+    load(true)
     return true
   }
 

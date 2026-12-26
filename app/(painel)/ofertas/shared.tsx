@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { Field, Modal, usePanel } from '../../components/ui'
+import { errMessage } from '@/lib/errors'
+import { Field, Modal, usePanel } from '../../components/ui/ui'
 
 export type OfferRow = {
   status: 'active' | 'paused'; id: string; name: string; products: string[]; pageUrl: string; checkoutPlatform: string; checkoutLinks: string[]; doneSteps: string[]; createdAt: string
@@ -53,8 +54,8 @@ export function OfferForm({ offer, initialProduct = '', onClose, onSaved, onDele
       const j = await sendOffer(offer ? 'PATCH' : 'POST', { dashboardId, id: offer?.id, name, pageUrl, products: !offer && initialProduct ? [initialProduct] : undefined })
       await onSaved(j.id)
       onClose()
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err) {
+      setError(errMessage(err))
       setBusy(false)
     }
   }

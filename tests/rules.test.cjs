@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict'); const fs = require('node:fs'); const test = require('node:test'); const ts = require('typescript')
 require.extensions['.ts'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, f)
-const { cleanRule, matches, nextAmount, isDue, periodDays, ruleSentence, resumeDue, isCut, periodsOf, cleanCap, capRoom } = require('../lib/rule-config.ts')
+const { cleanRule, matches, nextAmount, isDue, periodDays, ruleSentence, resumeDue, isCut, periodsOf, cleanCap, capRoom } = require('../lib/rules/rule-config.ts')
 const base = { level: 'campaign', action: 'pause', period: 'today', conditions: [{ metric: 'spend', op: 'gte', value: 1500 }, { metric: 'sales', op: 'eq', value: 0 }], when: 'interval', everyMin: 60, maxPerDay: 1 }
 
 test('Invalid rules are refused and safe defaults are filled', () => {

@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useState } from 'react'
-import Icon from '../../components/icons'
+import Icon from '../../components/ui/icons'
 
 export type Item = { id: string; name: string; note?: string }
 

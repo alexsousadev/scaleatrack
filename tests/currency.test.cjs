@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict'); const fs = require('node:fs'); const test = require('node:test'); const ts = require('typescript')
 require.extensions['.ts'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, f)
-const { normalize } = require('../lib/adapters/index.ts')
+const { normalize } = require('../lib/orders/adapters/index.ts')
 const hotmart = (commissions, price) => normalize('hotmart', { event: 'PURCHASE_APPROVED', data: { product: { id: 1, name: 'P' }, buyer: {}, commissions, purchase: { transaction: 'T', status: 'APPROVED', order_date: 1792080000000, price } } })
 
 test('Hotmart: comissao em dolar vira real pela conversao do webhook', () => {
@@ -19,7 +19,7 @@ test('Outras plataformas: usa a moeda informada e nao adivinha quando falta', ()
   assert.equal(normalize('kirvano', { event: 'SALE_APPROVED', sale_id: 'a', total_price: 'R$ 9,90' }).currency, 'BRL')
 })
 test('Oferta liga ao produto pelo nome, com ou sem bonus', () => {
-  const { nameKey, offerOfProduct } = require('../lib/offer-config.ts')
+  const { nameKey, offerOfProduct } = require('../lib/offers/offer-config.ts')
   assert.equal(nameKey('Economía en Claro + BONOS'), nameKey('economia en  claro'))
   assert.notEqual(nameKey('+300 Actividades'), nameKey('+100 Actividades'))
   const offers = [{ id: 'a', name: 'Kit Física', products: [] }, { id: 'b', name: 'Outra', products: ['Kit Física + BONOS'] }]

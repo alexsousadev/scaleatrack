@@ -1,11 +1,12 @@
 'use client'
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { cachedJson } from '../../components/cached-json'
-import Thumb, { type Media } from '../../components/ad-thumb'
-import Icon from '../../components/icons'
-import ScaleButton from '../../components/scale-button'
-import { Loading, decimal, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui'
+import { errMessage } from '@/lib/errors'
+import { cachedJson } from '../../components/ui/cached-json'
+import Thumb, { type Media } from '../../components/features/ad-thumb'
+import Icon from '../../components/ui/icons'
+import ScaleButton from '../../components/ui/scale-button'
+import { Loading, decimal, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui/ui'
 import Detail from './detail'
 import Picker, { type Option } from './picker'
 import { TagChips, TagEditor, TagRanking } from './tags'
@@ -89,7 +90,7 @@ export default function CreativesPage() {
   useEffect(() => {
     if (!query) return
     let run = 0
-    const load = async () => {
+    const load = async (force = false) => {
       const mine = ++run
       setLoading(true)
       try {
@@ -97,7 +98,7 @@ export default function CreativesPage() {
         await cachedJson(`/api/metrics/creatives?${query}${offer ? `&offer=${encodeURIComponent(offer)}` : ''}`, (data) => {
           j = data
           if (mine === run) { setData(data); setError(''); setLoading(false); setMediaError(false) }
-        })
+        }, { force })
         if (mine !== run) return
         const missing = (j.ads as Ad[]).filter((a) => a.stale).sort((a, b) => b.spend - a.spend).map((a) => a.id)
         for (let i = 0; i < missing.length && i < 300; i += 50) {
@@ -107,13 +108,14 @@ export default function CreativesPage() {
           if (m) setData((d) => d && { ...d, ads: d.ads.map((a) => (m.media[a.id] ? { ...a, media: m.media[a.id] } : a)) })
           if (!m || m.failed) { setMediaError(true); break }
         }
-      } catch (e: any) {
-        if (mine === run) { setError(e?.message || 'Não foi possível carregar os criativos.'); setLoading(false) }
+      } catch (e) {
+        if (mine === run) { setError(errMessage(e) || 'Não foi possível carregar os criativos.'); setLoading(false) }
       }
     }
     void load()
-    window.addEventListener('scaletrack:meta-sync', load)
-    return () => { run = -1; window.removeEventListener('scaletrack:meta-sync', load) }
+    const sync = () => void load(true)
+    window.addEventListener('scaletrack:meta-sync', sync)
+    return () => { run = -1; window.removeEventListener('scaletrack:meta-sync', sync) }
   }, [query, offer, dashboardId])
   useEffect(() => {
     if (!dashboardId) return

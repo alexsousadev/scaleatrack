@@ -1,9 +1,9 @@
 const assert = require('node:assert/strict'); const fs = require('node:fs'); const test = require('node:test'); const ts = require('typescript')
 require.extensions['.ts'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, f)
 const { cleanPartners, splitProfit, isMonth } = require('../lib/dre.ts')
-const { cleanRef } = require('../lib/offer-refs.ts')
+const { cleanRef } = require('../lib/offers/offer-refs.ts')
 const { validatePack } = require('../lib/config-pack-schema.ts')
-const { hashToken, validTokenShape } = require('../lib/share-links.ts')
+const { hashToken, validTokenShape } = require('../lib/auth/share-links.ts')
 
 test('Partners must add up to 100% and the split keeps every cent', () => {
   assert.match(cleanPartners({ partners: [{ name: 'A', percent: 60 }, { name: 'B', percent: 30 }] }), /100%/)

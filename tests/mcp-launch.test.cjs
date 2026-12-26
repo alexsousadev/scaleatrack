@@ -16,8 +16,8 @@ function loadTs(relPath) {
   return mod.exports
 }
 
-const L = loadTs('lib/launch.ts')
-const M = loadTs('lib/mcp-launch-config.ts')
+const L = loadTs('lib/launch/launch.ts')
+const M = loadTs('lib/mcp/mcp-launch-config.ts')
 
 test('cleanMcpLaunchPolicy forces allowActivate=false when disabled', () => {
   assert.deepEqual(M.cleanMcpLaunchPolicy(undefined), { enabled: false, allowActivate: false })

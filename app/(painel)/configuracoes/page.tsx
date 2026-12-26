@@ -1,13 +1,14 @@
 'use client'
 
 import { useRouter, useSearchParams } from 'next/navigation'
+import { errMessage } from '@/lib/errors'
 import { Suspense, useEffect, useRef, useState } from 'react'
-import Icon, { type IconName } from '../../components/icons'
-import { ColorPicker, NewOperation, colorOf } from '../../components/operations'
-import { NoticeCard } from '../../components/sale-notifier'
-import { Loading, Modal, Switch, usePanel } from '../../components/ui'
-import { DETAILS, SOUNDS, SUMMARY_HOURS, type NotificationSettings } from '@/lib/notification-settings'
-import { playSound } from '@/lib/sale-sound'
+import Icon, { type IconName } from '../../components/ui/icons'
+import { ColorPicker, NewOperation, colorOf } from '../../components/features/operations'
+import { NoticeCard } from '../../components/features/sale-notifier'
+import { Loading, Modal, Switch, usePanel } from '../../components/ui/ui'
+import { DETAILS, SOUNDS, SUMMARY_HOURS, type NotificationSettings } from '@/lib/notifications/notification-settings'
+import { playSound } from '@/lib/notifications/sale-sound'
 import Hooks from './hooks'
 import Recovery from './recovery'
 import ConfigPack from './pack'
@@ -205,7 +206,7 @@ function Push({ publicKey }: { publicKey: string }) {
   async function run(action: () => Promise<void>) {
     setBusy(true)
     setMsg(null)
-    try { await action() } catch (e: any) { setMsg({ text: e?.message || 'Não foi possível concluir.', bad: true }) } finally { setBusy(false) }
+    try { await action() } catch (e) { setMsg({ text: errMessage(e) || 'Não foi possível concluir.', bad: true }) } finally { setBusy(false) }
   }
   const enable = () => run(async () => {
     const permission = await Notification.requestPermission()

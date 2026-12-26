@@ -12,9 +12,9 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, filename)
 
-const { db } = require('../lib/db.ts')
-const { classifyComment, cleanComments, DEFAULT_COMMENTS } = require('../lib/comments-config.ts')
-const { explainCommentError, fetchStoryComments, resolvePageToken } = require('../lib/comments.ts')
+const { db } = require('../lib/db/index.ts')
+const { classifyComment, cleanComments, DEFAULT_COMMENTS } = require('../lib/comments/comments-config.ts')
+const { explainCommentError, fetchStoryComments, resolvePageToken } = require('../lib/comments/comments.ts')
 
 test.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }) })
 

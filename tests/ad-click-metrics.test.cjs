@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const test = require('node:test')
 const ts = require('typescript')
 require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(require('node:fs').readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, filename)
-const { adClickMetrics } = require('../lib/ad-click-metrics.ts')
+const { adClickMetrics } = require('../lib/tracking/ad-click-metrics.ts')
 
 test('Campaign metrics use link clicks rather than total ad interactions', () => {
   const m = adClickMetrics({ spend: 1251, clicks: 22, link_clicks: 4, impressions: 364 })

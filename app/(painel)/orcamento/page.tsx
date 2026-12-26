@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Loading, money, num, usePanel } from '../../components/ui'
+import { Loading, money, num, usePanel } from '../../components/ui/ui'
 
 type Running = { campaignId: string; name: string; account: string; currency: string; offer: string; cents: number; brlCents: number | null }
 type Scheduled = { id: string; name: string; startAt: string; account: string; currency: string; offer: string; cents: number; brlCents: number | null }

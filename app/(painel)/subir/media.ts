@@ -1,4 +1,4 @@
-import type { LaunchAd } from '@/lib/launch'
+import type { LaunchAd } from '@/lib/launch/launch'
 
 const CHUNK = 4 * 1024 * 1024 // a Vercel recusa corpo acima de 4,5 MB
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { optOut } from '@/lib/recovery'
+import { optOut } from '@/lib/recovery/recovery'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

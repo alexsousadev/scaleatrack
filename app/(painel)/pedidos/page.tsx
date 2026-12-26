@@ -2,12 +2,12 @@
 
 import { toCsv } from '@/lib/csv'
 import { useEffect, useMemo, useState } from 'react'
-import { cachedJson, clearCachedJson } from '../../components/cached-json'
-import Icon from '../../components/icons'
-import LinkSale, { undoSaleLink, type Sale } from '../../components/link-sale'
-import LinkOffer from '../../components/link-offer'
-import ManualOrderModal from '../../components/manual-order-modal'
-import { Empty, Loading, money, num, usePanel, useQuery } from '../../components/ui'
+import { cachedJson, clearCachedJson, onRefresh } from '../../components/ui/cached-json'
+import Icon from '../../components/ui/icons'
+import LinkSale, { undoSaleLink, type Sale } from '../../components/features/link-sale'
+import LinkOffer from '../../components/features/link-offer'
+import ManualOrderModal from '../../components/features/manual-order-modal'
+import { Empty, Loading, money, num, usePanel, useQuery } from '../../components/ui/ui'
 import { RecoveryBadge, RecoveryPanel } from './recovery'
 
 const STATUS_LABEL: Record<string, { label: string; color: string }> = {
@@ -38,6 +38,12 @@ function maskEmail(email?: string | null) {
 function fmtDate(iso?: string | null) {
   if (!iso) return '-'
   return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+function paidLater(r: { status?: string | null; created_at?: string | null; approved_at?: string | null }) {
+  if (r.status !== 'paid' || !r.approved_at || !r.created_at) return null
+  const day = (iso: string) => new Date(iso).toLocaleDateString('pt-BR')
+  return day(r.approved_at) === day(r.created_at) ? null : new Date(r.approved_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
 }
 
 function short(v?: string | null, n = 26) {
@@ -82,25 +88,25 @@ export default function PedidosPage() {
     params.set('limit', '300')
 
     let active = true
-    const load = () => cachedJson(`/api/orders?${params.toString()}`, (j) => {
+    const load = (force = false) => cachedJson(`/api/orders?${params.toString()}`, (j) => {
         if (!active) return
         setLoading(false)
         setRows(j.orders || [])
         setOptions(j.options || { products: [], platforms: [], campaigns: [], origins: [] })
-      })
+      }, { force })
       .catch(() => {})
       .finally(() => { if (active) setLoading(false) })
     setLoading(true)
-    void load()
-    const refresh = () => { if (document.visibilityState === 'visible') void load() }
-    const timer = window.setInterval(refresh, 30000)
-    window.addEventListener('scaletrack:meta-sync', refresh)
-    window.addEventListener('focus', refresh)
+    void load(true)
+    const stop = onRefresh(() => void load())
+    const sync = () => void load(true)
+    window.addEventListener('scaletrack:meta-sync', sync)
+    window.addEventListener('scaletrack:sale', sync)
     return () => {
       active = false
-      window.clearInterval(timer)
-      window.removeEventListener('scaletrack:meta-sync', refresh)
-      window.removeEventListener('focus', refresh)
+      stop()
+      window.removeEventListener('scaletrack:meta-sync', sync)
+      window.removeEventListener('scaletrack:sale', sync)
     }
   }, [query, status, origin, product, platform, campaign, term])
 
@@ -244,7 +250,7 @@ export default function PedidosPage() {
                       <div className="text-[11px] text-bad">IC falhou</div>
                     )}
                   </Cell>
-                  <Cell className="order-4 text-right tabular-nums text-muted lg:order-none">{fmtDate(r.created_at)}</Cell>
+                  <Cell className="order-4 text-right tabular-nums text-muted lg:order-none">{fmtDate(r.created_at)}{paidLater(r) && <div className="text-[11px] text-good">pago em {paidLater(r)}</div>}</Cell>
                 </button>
                 {r.status === 'waiting_payment' && String(r.customer_phone || '').replace(/\D/g, '').length >= 8 && <WhatsAppButton orderId={r.id} />}
                 {isOpen && !r.offer && r.main_product && (

@@ -1,7 +1,7 @@
 'use client'
 
-import { dailyTotal } from '@/lib/launch'
-import { money } from '../../components/ui'
+import { dailyTotal } from '@/lib/launch/launch'
+import { money } from '../../components/ui/ui'
 import type { Launch, LaunchData } from './page'
 
 /** Agora no fuso da operacao, no mesmo formato de startAt ("2026-12-24T00:05"). */

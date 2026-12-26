@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Loading, money, num, ratio, useQuery } from '../../components/ui'
+import { Loading, money, num, ratio, useQuery } from '../../components/ui/ui'
 
 type Day = { date: string; spend: number; revenue: number; cost: number; sales: number }
 const short = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}`

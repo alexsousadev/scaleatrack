@@ -6,10 +6,10 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, filename)
 process.env.TURSO_DATABASE_URL ||= 'file::memory:'
-const { normalizePhone, buildPayload } = require('../lib/capi.ts')
-const { normalizeKirvano } = require('../lib/adapters/kirvano.ts')
-const { normalizeCakto } = require('../lib/adapters/cakto.ts')
-const { domainAllowed } = require('../lib/attribution.ts')
+const { normalizePhone, buildPayload } = require('../lib/meta/capi.ts')
+const { normalizeKirvano } = require('../lib/orders/adapters/kirvano.ts')
+const { normalizeCakto } = require('../lib/orders/adapters/cakto.ts')
+const { domainAllowed } = require('../lib/tracking/attribution.ts')
 
 test('telefone BR ganha DDI 55 e perde zero a esquerda', () => {
   assert.equal(normalizePhone('(011) 98765-4321', 'BR'), '5511987654321')

@@ -2,8 +2,8 @@
 
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useState } from 'react'
-import { cachedJson } from '../../components/cached-json'
-import { Loading, usePanel } from '../../components/ui'
+import { cachedJson } from '../../components/ui/cached-json'
+import { Loading, usePanel } from '../../components/ui/ui'
 import OfferDetail from './detail'
 import OfferList from './list'
 import type { OffersData } from './shared'

@@ -1,8 +1,8 @@
 'use client'
 
-import { REQUIRED_COMMENT_PERMS, type CommentDiagnostic, type CommentStatus } from '@/lib/comments-config'
+import { REQUIRED_COMMENT_PERMS, type CommentDiagnostic, type CommentStatus } from '@/lib/comments/comments-config'
 import { useCallback, useEffect, useState } from 'react'
-import { Empty, Loading, Switch, Table, usePanel } from '../../components/ui'
+import { Empty, Loading, Switch, Table, usePanel } from '../../components/ui/ui'
 
 type Settings = { enabled: boolean; words: string[]; hideLinks: boolean; autoReply: boolean; replyText: string; questions: string[] }
 type Data = {

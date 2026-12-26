@@ -12,15 +12,15 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, filename)
 
-const { db, initDb } = require('../lib/db.ts')
+const { db, initDb } = require('../lib/db/index.ts')
 const { buildRange, getAdObjects, getByUtm, getSummary } = require('../lib/metrics.ts')
-const { getOffers } = require('../lib/offers.ts')
-const { offerDetail } = require('../lib/offer-detail.ts')
-const { findOffer } = require('../lib/offer-config.ts')
-const { getCreatives } = require('../lib/creatives.ts')
-const { creativeTests } = require('../lib/creative-tests.ts')
-const { handleRpc } = require('../lib/mcp.ts')
-const { cleanRule, matches, ruleSentence } = require('../lib/rule-config.ts')
+const { getOffers } = require('../lib/offers/offers.ts')
+const { offerDetail } = require('../lib/offers/offer-detail.ts')
+const { findOffer } = require('../lib/offers/offer-config.ts')
+const { getCreatives } = require('../lib/creatives/creatives.ts')
+const { creativeTests } = require('../lib/creatives/creative-tests.ts')
+const { handleRpc } = require('../lib/mcp/mcp.ts')
+const { cleanRule, matches, ruleSentence } = require('../lib/rules/rule-config.ts')
 
 test.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }) })
 
