@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { Empty, Loading, num } from '../../components/ui/ui'
+import { Empty, Loading } from '../../components/ui/ui'
 import { useMetaTable } from './_table/use-meta-table'
 import TableToolbar from './_table/toolbar'
 import GridView from './_table/grid-view'
