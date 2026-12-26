@@ -1,4 +1,5 @@
 import { db } from '../db'
+import type { MetaInsight } from './types'
 import { GRAPH, graphAll } from './meta'
 
 /** Gasto da conta por pais e dia (breakdown country), no mesmo valor convertido do gasto normal. */
@@ -7,7 +8,7 @@ export async function syncMetaCountry(opts: {
   convert: (cents: number, date: string) => number
 }) {
   const { dashboardId, accountId, accessToken, since, until, convert } = opts
-  const rows = await graphAll<any>(
+  const rows = await graphAll<MetaInsight>(
     `${GRAPH}/act_${accountId}/insights?level=account&fields=spend,impressions,clicks&breakdowns=country` +
     `&time_range=${encodeURIComponent(JSON.stringify({ since, until }))}&time_increment=1&limit=500&access_token=${encodeURIComponent(accessToken)}`,
   )

@@ -2,6 +2,8 @@ import { unseal } from '../auth/secret-box'
 import { errMessage } from '../errors'
 import { createHash } from 'crypto'
 import { db, initDb, newId } from '../db'
+import { typedRows } from '../db/query'
+import type { PixelRow, PixelTargetRow } from '../db/types'
 import { GRAPH, MetaApiError, metaRequest } from './client'
 
 
@@ -200,7 +202,9 @@ export function buildPayload(e: CapiEvent, sendIpRule: string) {
   }
 }
 
-type Pixels = Map<string, { pixel: any; targets: any[] }>
+type QueueRow = { id: string; pixel_id: string; payload: string; attempts: number }
+type PixelHead = Pick<PixelRow, 'id' | 'enabled' | 'send_ip_rule'>
+type Pixels = Map<string, { pixel: PixelHead; targets: PixelTargetRow[] }>
 
 /** Os pixels de uma rodada inteira em duas consultas, em vez de duas por evento. */
 async function loadPixels(ids: string[]): Promise<Pixels> {
@@ -209,15 +213,15 @@ async function loadPixels(ids: string[]): Promise<Pixels> {
     db.execute({ sql: `SELECT id, enabled, send_ip_rule FROM pixels WHERE id IN (SELECT value FROM json_each(?))`, args: [list] }),
     db.execute({ sql: `SELECT * FROM pixel_targets WHERE pixel_id IN (SELECT value FROM json_each(?))`, args: [list] }),
   ])
-  return new Map(pixels.rows.map((p) => [String(p.id), { pixel: p, targets: targets.rows.filter((t) => String(t.pixel_id) === String(p.id)) }]))
+  return new Map(typedRows<PixelHead>(pixels).map((p) => [String(p.id), { pixel: p, targets: typedRows<PixelTargetRow>(targets).filter((t) => String(t.pixel_id) === String(p.id)) }]))
 }
 
-async function sendEvent(row: any, pixels: Pixels): Promise<string | null> {
+async function sendEvent(row: QueueRow, pixels: Pixels): Promise<string | null> {
   const found = pixels.get(String(row.pixel_id))
   const pixel = found?.pixel
   if (!pixel || !pixel.enabled) return 'pixel inativo'
   const targets = found.targets
-  const ready = targets.filter((t) => t.capi_token).map((t) => ({ ...t, capi_token: unseal(t.capi_token) }))
+  const ready = targets.filter((t) => t.capi_token).map((t) => ({ ...t, capi_token: unseal(t.capi_token), test_code: t.test_code }))
   if (!ready.length) return 'pixel sem token da API de Conversoes'
 
   const data = buildPayload(JSON.parse(row.payload), pixel.send_ip_rule)
@@ -262,8 +266,8 @@ export async function flushCapiQueue(limit = 100) {
   let sent = 0
   let failed = 0
   const pixels = claimed.rows.length ? await loadPixels(claimed.rows.map((r) => String(r.pixel_id))) : new Map()
-  const deliver = async (row: any) => {
-    const error = await sendEvent(row, pixels).catch((e: any) => e?.message || 'falha')
+  const deliver = async (row: QueueRow) => {
+    const error = await sendEvent(row, pixels).catch((e) => errMessage(e) || 'falha')
     if (!error) {
       await db.execute({ sql: `UPDATE capi_queue SET status='sent', sent_at=datetime('now'), last_error=NULL WHERE id = ?`, args: [row.id] })
       sent++
@@ -278,7 +282,7 @@ export async function flushCapiQueue(limit = 100) {
     failed++
   }
   // Dez por vez: um por um, uma fila cheia estourava o tempo da funcao.
-  const queue = [...claimed.rows]
+  const queue = [...typedRows<QueueRow>(claimed)]
   await Promise.all(Array.from({ length: 10 }, async () => { for (let row; (row = queue.shift()); ) await deliver(row) }))
 
   return { sent, failed, picked: claimed.rows.length }

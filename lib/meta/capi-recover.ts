@@ -1,6 +1,6 @@
 import { db, initDb, newId } from '../db'
 import { typedRows, type DbRow } from '../db/query'
-import type { OrderRow } from '../db/types'
+import type { OrderRow, PixelRow, VisitRow } from '../db/types'
 import { capiInsert, flushCapiQueue, hashEmail, hashPhone, type CapiEvent } from './capi'
 import { offerOfSale, pixelAllowed, pixelsFor } from '../offers/offer-config'
 import { offerResolver } from '../offers/offers'
@@ -14,7 +14,7 @@ async function resolveVisit(dashboardId: string, opts: {
   country?: string | null
   currency?: string | null
   createdAt?: string | null
-}): Promise<any | null> {
+}): Promise<VisitRow | null> {
   const baseMs = opts.createdAt ? Date.parse(opts.createdAt) : Date.now()
   const safeMs = Number.isFinite(baseMs) ? baseMs : Date.now()
   const upper = new Date(safeMs + 600e3).toISOString()
@@ -26,7 +26,7 @@ async function resolveVisit(dashboardId: string, opts: {
             ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
       args: [dashboardId, opts.visitorId, upper],
     })
-    if (r.rows[0]) return r.rows[0]
+    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
   }
   const emailHash = opts.email ? hashEmail(opts.email) : null
   if (emailHash) {
@@ -35,7 +35,7 @@ async function resolveVisit(dashboardId: string, opts: {
             ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
       args: [dashboardId, emailHash, lower30d, upper],
     })
-    if (r.rows[0]) return r.rows[0]
+    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
   }
   const phoneHash = opts.phone ? hashPhone(opts.phone, opts.country, opts.currency) : null
   if (phoneHash) {
@@ -44,7 +44,7 @@ async function resolveVisit(dashboardId: string, opts: {
             ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
       args: [dashboardId, phoneHash, lower30d, upper],
     })
-    if (r.rows[0]) return r.rows[0]
+    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
   }
   return null
 }
@@ -109,8 +109,8 @@ async function readQueueResult(tracked: { pixelId: string; eventName: string; ev
   return { sent, failed, errors }
 }
 
-async function filterReadyPixels(pixels: any[]) {
-  if (!pixels.length) return { ready: [] as any[], noToken: false }
+async function filterReadyPixels<P extends { id: string }>(pixels: P[]) {
+  if (!pixels.length) return { ready: [] as P[], noToken: false }
   const ids = JSON.stringify(pixels.map((p) => String(p.id)))
   const t = await db.execute({
     sql: `SELECT DISTINCT pixel_id FROM pixel_targets WHERE pixel_id IN (SELECT value FROM json_each(?)) AND capi_token IS NOT NULL AND capi_token <> ''`,
@@ -275,7 +275,7 @@ export async function recoverManualCapi(dashboardId: string, input: {
   const pixelRes = input.pixelId
     ? await db.execute({ sql: `SELECT * FROM pixels WHERE dashboard_id = ? AND id = ? AND enabled = 1`, args: [dashboardId, String(input.pixelId)] })
     : await db.execute({ sql: `SELECT * FROM pixels WHERE dashboard_id = ? AND enabled = 1`, args: [dashboardId] })
-  const candidates = pixelRes.rows
+  const candidates = typedRows<PixelRow>(pixelRes)
   if (!candidates.length) return { ok: false, error: 'Nenhum pixel ativo encontrado.' }
 
   const { ready, noToken } = await filterReadyPixels(candidates)

@@ -62,7 +62,7 @@ export async function launchAccount(dashboardId: string, accountId: string) {
           WHERE a.dashboard_id = ? AND a.account_id = ? AND a.platform = 'meta'`,
     args: [dashboardId, accountId],
   })
-  const a: any = r.rows[0]
+  const a: DbRow | undefined = r.rows[0]
   if (!a?.access_token) throw new LaunchError('Conta de anúncio não encontrada nesta operação.')
   return { id: String(a.account_id), name: String(a.name), currency: String(a.currency), token: unseal(a.access_token), tzOffset: Number(a.tz_offset ?? -3) }
 }

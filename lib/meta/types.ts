@@ -196,3 +196,10 @@ export interface MetaAccountBilling {
   is_prepay_account?: boolean
   funding_source_details?: { display_string?: string }
 }
+
+export interface MetaCopyResult {
+  copied_campaign_id?: string
+  copied_adset_id?: string
+  ad_object_ids?: { copied_id?: string }[]
+  id?: string
+}

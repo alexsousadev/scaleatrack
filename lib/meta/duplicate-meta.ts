@@ -1,6 +1,7 @@
 import { budgetRoom } from '../rules/budget-cap'
 import { typedRows, type DbRow } from '../db/query'
 import { db, initDb } from '../db'
+import type { MetaCopyResult } from './types'
 import { GRAPH, MetaApiError, metaRequest } from './client'
 import { LaunchError, launchAccount } from '../launch/launch-meta'
 
@@ -33,9 +34,9 @@ export async function duplicateAdObject({ dashboardId, id, budgetCents, mode }: 
     body.set('start_time', iso)
     body.set('status_option', 'ACTIVE')
   }
-  let json: any
+  let json: MetaCopyResult
   try {
-    json = await metaRequest(`${GRAPH}/${id}/copies`, { method: 'POST', body, timeoutMs: 50000 })
+    json = await metaRequest<MetaCopyResult>(`${GRAPH}/${id}/copies`, { method: 'POST', body, timeoutMs: 50000 })
   } catch (e) {
     if (!(e instanceof MetaApiError) || e.network) throw new LaunchError('A Meta não respondeu a tempo.', 'A cópia pode ter sido criada mesmo assim. Confira no Gerenciador de Anúncios antes de tentar de novo.')
     if (e.code === 190) throw new LaunchError('O token da Meta venceu ou foi trocado.', 'Conecte a conta de novo em Integrações.')
