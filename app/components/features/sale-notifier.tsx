@@ -26,7 +26,7 @@ export function NoticeCard({ notice, onClose }: { notice: Pick<Notice, 'kind' | 
   )
 }
 
-/** Consulta os avisos de todas as operacoes a cada 15s enquanto o painel estiver aberto. */
+/** Consulta os avisos de todas as operacoes a cada 45s (so a aba lider, visivel) enquanto o painel estiver aberto. */
 export default function SaleNotifier() {
   const { setDashboardId } = usePanel()
   const [notices, setNotices] = useState<Notice[]>([])
@@ -36,46 +36,94 @@ export default function SaleNotifier() {
   useEffect(() => {
     const timers = new Set<number>()
     let busy = false
+    let lead = false
+    let last = 0
+    let release: (() => void) | null = null
+    let abort: AbortController | null = null
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('scaletrack-notices')
+    const visible = () => document.visibilityState === 'visible'
     const loadSettings = () => fetch('/api/notifications/settings').then((r) => r.json()).then((j) => { if (j.settings) settings.current = j.settings }).catch(() => {})
 
+    // Mostra os avisos (da consulta desta aba ou repassados pela aba lider).
+    const show = (raw: Notice[]) => {
+      // Produto novo ainda nao esta na lista de nomes: com o olho ligado, o aviso mostra so o valor.
+      const items = raw.map((n) => (isPrivate() && n.kind !== 'summary' ? { ...n, body: '' } : n))
+      if (!items.length) return
+      setNotices((list) => [...list, ...items].slice(-4))
+      const timer = window.setTimeout(() => {
+        timers.delete(timer)
+        setNotices((list) => list.filter((n) => !items.some((i) => i.id === n.id)))
+      }, 12000)
+      timers.add(timer)
+      // Venda e estorno mudam so resumo e pedidos; regra executada pode ter mexido nas campanhas.
+      if (items.some((n) => n.kind === 'sale' || n.kind === 'refund')) window.dispatchEvent(new Event('scaletrack:sale'))
+      if (items.some((n) => n.kind === 'rule')) window.dispatchEvent(new Event('scaletrack:meta-sync'))
+      if (items.some((n) => n.kind === 'sale')) soundOnce(items[items.length - 1].id, settings.current)
+    }
+
     const check = async () => {
-      if (busy) return
+      if (busy || !lead || !visible()) return
       busy = true
+      last = Date.now()
       try {
         const res = await fetch(`/api/notifications${cursor.current == null ? '' : `?after=${cursor.current}`}`)
         if (!res.ok) return
         const j = await res.json()
         cursor.current = j.cursor
-        // Produto novo ainda nao esta na lista de nomes: com o olho ligado, o aviso mostra so o valor.
-        const items: Notice[] = (j.items || []).map((n: Notice) => (isPrivate() && n.kind !== 'summary' ? { ...n, body: '' } : n))
-        if (!items.length) return
-        setNotices((list) => [...list, ...items].slice(-4))
-        const timer = window.setTimeout(() => {
-          timers.delete(timer)
-          setNotices((list) => list.filter((n) => !items.some((i) => i.id === n.id)))
-        }, 12000)
-        timers.add(timer)
-        // A tela pode estar atualizada ha ate 30s: mostra a venda nova ja.
-        window.dispatchEvent(new Event('scaletrack:meta-sync'))
-        if (items.some((n) => n.kind === 'sale')) soundOnce(items[items.length - 1].id, settings.current)
+        const items: Notice[] = j.items || []
+        if (items.length) channel?.postMessage({ cursor: j.cursor, items })
+        show(items)
       } catch {} finally {
         busy = false
       }
     }
 
+    // So a aba lider (visivel, dona do lock) consulta; as outras recebem pelo canal.
+    const claim = () => {
+      if (abort || !visible()) return
+      if (!navigator.locks) { lead = true; void check(); return }
+      const controller = new AbortController()
+      abort = controller
+      navigator.locks.request('scaletrack-notifier-leader', { signal: controller.signal }, () => new Promise<void>((resolve) => {
+        lead = true
+        release = resolve
+        void check()
+      })).catch(() => {})
+    }
+    const yieldLead = () => {
+      lead = false
+      abort?.abort()
+      abort = null
+      release?.()
+      release = null
+    }
+    const onVisibility = () => { if (visible()) claim(); else yieldLead() }
+    const onFocus = () => { if (lead && Date.now() - last > 5000) void check() }
+    const onMessage = (e: MessageEvent) => {
+      if (lead) return
+      cursor.current = e.data.cursor
+      show(e.data.items)
+    }
+
     loadSettings()
-    check()
-    const poll = window.setInterval(check, 15000)
+    claim()
+    const poll = window.setInterval(() => { void check() }, 45000)
     const onChange = () => { loadSettings() }
+    channel?.addEventListener('message', onMessage)
+    document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('scaletrack:notification-settings', onChange)
-    window.addEventListener('focus', check)
+    window.addEventListener('focus', onFocus)
     window.addEventListener('pointerdown', unlockAudio)
     window.addEventListener('keydown', unlockAudio)
     return () => {
+      yieldLead()
       window.clearInterval(poll)
       timers.forEach((t) => window.clearTimeout(t))
+      channel?.removeEventListener('message', onMessage)
+      channel?.close()
+      document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('scaletrack:notification-settings', onChange)
-      window.removeEventListener('focus', check)
+      window.removeEventListener('focus', onFocus)
       window.removeEventListener('pointerdown', unlockAudio)
       window.removeEventListener('keydown', unlockAudio)
     }
