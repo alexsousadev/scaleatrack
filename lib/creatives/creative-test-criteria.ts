@@ -1,4 +1,5 @@
 import { db, initDb } from '../db'
+import { typedRows, type DbRow } from '../db/query'
 
 /** Criterios do teste 1-3-1. Participacoes do ticket em fracao (0,05 = 5%). */
 export type Criteria = { matureDays: number; pauseBelow: number; scaleAbove: number; cpvShare: number; checkoutShare: number }
@@ -35,7 +36,7 @@ export function cleanSettings(input: any): CriteriaSettings {
 
 export async function getCriteria(dashboardId: string): Promise<CriteriaSettings> {
   await initDb()
-  const r: any = (await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [key(dashboardId)] })).rows[0]
+  const r = typedRows<DbRow>(await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [key(dashboardId)] }))[0]
   try { return cleanSettings(r ? JSON.parse(String(r.value)) : null) } catch { return cleanSettings(null) }
 }
 

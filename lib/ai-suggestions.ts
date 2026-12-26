@@ -1,4 +1,5 @@
 import { db, initDb, newId } from './db'
+import { typedRows, type DbRow } from './db/query'
 import { errMessage } from './errors'
 import { changeAmount, LaunchError, setAdStatus } from './launch/launch-meta'
 import { normalizeLaunch } from './launch/launch'
@@ -43,7 +44,7 @@ export async function createSuggestion(dashboardId: string, kind: SuggestionKind
 /** Aprovar executa pelas mesmas funcoes do painel (respeitando o teto diario); rejeitar so marca. */
 export async function decideSuggestion(dashboardId: string, id: string, approve: boolean): Promise<{ status: Suggestion['status']; error?: string }> {
   await initDb()
-  const row: any = (await db.execute({ sql: `SELECT * FROM ai_suggestions WHERE id = ? AND dashboard_id = ?`, args: [id, dashboardId] })).rows[0]
+  const row = typedRows<DbRow>(await db.execute({ sql: `SELECT * FROM ai_suggestions WHERE id = ? AND dashboard_id = ?`, args: [id, dashboardId] }))[0]
   if (!row) throw new LaunchError('Sugestão não encontrada.')
   const claim = await db.execute({ sql: `UPDATE ai_suggestions SET status = ?, decided_at = ? WHERE id = ? AND dashboard_id = ? AND status = 'pending'`, args: [approve ? 'approved' : 'rejected', new Date().toISOString(), id, dashboardId] })
   if (!claim.rowsAffected) throw new LaunchError('Esta sugestão já foi decidida.')

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'crypto'
-import type { DbRow } from '../db/query'
+import { typedRows, type DbRow } from '../db/query'
+import type { ShareLinkRow } from '../db/types'
 import { db, initDb, newId } from '../db'
 import { getDre, isMonth, monthRange, type Dre } from '../dre'
 import { findOffer } from '../offers/offer-config'
@@ -68,9 +69,9 @@ export type ShareView = { kind: 'dre' | 'offer'; month: string; currency: string
 export async function shareView(token: string): Promise<ShareView | null> {
   if (!validTokenShape(token)) return null
   await initDb()
-  const r: any = (await db.execute({ sql: `SELECT * FROM share_links WHERE token_hash = ?`, args: [hashToken(token)] })).rows[0]
+  const r = typedRows<ShareLinkRow>(await db.execute({ sql: `SELECT * FROM share_links WHERE token_hash = ?`, args: [hashToken(token)] }))[0]
   if (!r || Number(r.revoked) || String(r.expires_at) <= new Date().toISOString()) return null
-  const d: any = (await db.execute({ sql: `SELECT currency, tz_offset FROM dashboards WHERE id = ?`, args: [r.dashboard_id] })).rows[0]
+  const d = typedRows<{ currency: string; tz_offset: number | null }>(await db.execute({ sql: `SELECT currency, tz_offset FROM dashboards WHERE id = ?`, args: [r.dashboard_id] }))[0]
   if (!d) return null
   await db.execute({ sql: `UPDATE share_links SET views = views + 1 WHERE id = ?`, args: [r.id] })
   const month = String(r.month), tz = Number(d.tz_offset ?? -3)

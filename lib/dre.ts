@@ -1,4 +1,5 @@
 import { db, initDb } from './db'
+import { typedRows, type DbRow } from './db/query'
 import { expensesTotal } from './expenses'
 import { buildRange } from './metrics'
 
@@ -76,7 +77,7 @@ export function cleanPartners(input: any): string | PartnerSettings {
 
 export async function getPartners(dashboardId: string): Promise<PartnerSettings> {
   await initDb()
-  const r: any = (await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [key(dashboardId)] })).rows[0]
+  const r = typedRows<DbRow>(await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [key(dashboardId)] }))[0]
   try {
     const c = cleanPartners(JSON.parse(String(r?.value ?? '')))
     return typeof c === 'string' ? { partners: [], proLaboreCents: 0 } : c

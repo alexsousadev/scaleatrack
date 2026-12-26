@@ -1,5 +1,5 @@
 import { db, initDb } from '../db'
-import type { DbRow } from '../db/query'
+import { typedRows, type DbRow } from '../db/query'
 import { converter } from '../fx'
 import { capRoom, cleanCap, type BudgetCap } from './rule-config'
 
@@ -7,7 +7,7 @@ const key = (dashboardId: string) => `budget_cap:${dashboardId}`
 
 export async function getBudgetCap(dashboardId: string): Promise<BudgetCap> {
   await initDb()
-  const r: any = (await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [key(dashboardId)] })).rows[0]
+  const r = typedRows<DbRow>(await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [key(dashboardId)] }))[0]
   try { return cleanCap(JSON.parse(String(r?.value || '{}'))) } catch { return cleanCap({}) }
 }
 

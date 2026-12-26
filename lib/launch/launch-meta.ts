@@ -1,6 +1,6 @@
 import { unseal } from '../auth/secret-box'
 import type { MetaAdAccountInfo, MetaAdImage, MetaAdVideo, MetaBusinessWithPages, MetaCampaignTree, MetaCreativeRef, MetaMe, MetaNamed, MetaPaging, MetaVideoInfo } from '../meta/types'
-import type { DbRow } from '../db/query'
+import { typedRows, type DbRow } from '../db/query'
 import { errMessage } from '../errors'
 import { db, initDb } from '../db'
 import {
@@ -74,7 +74,7 @@ const savedPagesKey = (dashboardId: string) => `launch_pages:${dashboardId}`
 export async function getSavedLaunchPages(dashboardId: string): Promise<SavedLaunchPage[]> {
   if (!dashboardId) return []
   await initDb()
-  const row: any = (await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [savedPagesKey(dashboardId)] })).rows[0]
+  const row = typedRows<DbRow>(await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [savedPagesKey(dashboardId)] }))[0]
   try {
     return cleanSavedLaunchPages(JSON.parse(String(row?.value || '[]')))
   } catch {
@@ -405,7 +405,7 @@ const LOCK = `datetime('now', '-3 minutes')`
  */
 export async function publishLaunch(dashboardId: string, id: string, activate: boolean, checkOnly = false): Promise<{ done: boolean; waiting?: string; result: Result }> {
   await initDb()
-  const row: any = (await db.execute({ sql: `SELECT * FROM launches WHERE id = ? AND dashboard_id = ?`, args: [id, dashboardId] })).rows[0]
+  const row = typedRows<DbRow>(await db.execute({ sql: `SELECT * FROM launches WHERE id = ? AND dashboard_id = ?`, args: [id, dashboardId] }))[0]
   if (!row || row.status === 'template') throw new LaunchError('Rascunho não encontrado.')
   const result: Result = { ids: {}, warnings: [], ...JSON.parse(String(row.result || '{}')) }
   if (row.status === 'done') return { done: true, result }
@@ -524,12 +524,12 @@ async function turnedOn(c: LaunchConfig, act: string, ids: string[], token: stri
  */
 export async function setAdStatus(dashboardId: string, id: string, on: boolean, checkOnly = false) {
   await initDb()
-  const row: any = (await db.execute({
+  const row = typedRows<{ level: string; account_id: string; effective_status: string | null }>(await db.execute({
     sql: `SELECT level, account_id, effective_status FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta' AND level IN ('campaign', 'adset', 'ad')`,
     args: [dashboardId, id],
-  })).rows[0]
+  }))[0]
   if (!row) throw new LaunchError('Campanha não encontrada nesta operação.')
-  if (['ARCHIVED', 'DELETED'].includes(row.effective_status)) throw new LaunchError('Este item está arquivado na Meta e não pode ser ligado.')
+  if (['ARCHIVED', 'DELETED'].includes(row.effective_status ?? '')) throw new LaunchError('Este item está arquivado na Meta e não pode ser ligado.')
   const { token } = await launchAccount(dashboardId, String(row.account_id))
   const status = on ? 'ACTIVE' : 'PAUSED'
   await post(id, token, { status, ...(checkOnly ? VALIDATE : {}) })
@@ -550,14 +550,14 @@ export async function setAdStatus(dashboardId: string, id: string, on: boolean, 
       args: [dashboardId, id, id, id],
     },
   ], 'write')
-  const now: any = (await db.execute({ sql: `SELECT effective_status FROM ad_objects WHERE dashboard_id = ? AND object_id = ?`, args: [dashboardId, id] })).rows[0]
+  const now = typedRows<DbRow>(await db.execute({ sql: `SELECT effective_status FROM ad_objects WHERE dashboard_id = ? AND object_id = ?`, args: [dashboardId, id] }))[0]
   return { status, effective: String(now.effective_status) }
 }
 
 /** Muda o orcamento ou o lance a partir do valor que esta na Meta agora, nao do ultimo sincronizado. */
 export async function changeAmount(dashboardId: string, id: string, kind: 'budget' | 'bid', next: (current: number) => number | null, checkOnly = false, cap: 'refuse' | 'clamp' = 'refuse', allowInactive = false) {
   await initDb()
-  const row: any = (await db.execute({ sql: `SELECT account_id FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta' AND level IN ('campaign', 'adset')`, args: [dashboardId, id] })).rows[0]
+  const row = typedRows<DbRow>(await db.execute({ sql: `SELECT account_id FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta' AND level IN ('campaign', 'adset')`, args: [dashboardId, id] }))[0]
   if (!row) throw new LaunchError('Campanha não encontrada nesta operação.')
   const { token } = await launchAccount(dashboardId, String(row.account_id))
   const now = await graph<any>(`${GRAPH}/${id}?fields=effective_status,${kind === 'bid' ? 'bid_amount' : 'daily_budget,lifetime_budget'}&access_token=${encodeURIComponent(token)}`)

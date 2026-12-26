@@ -1,4 +1,5 @@
 import { checkLaunchBudgetCap } from '../rules/budget-cap'
+import { typedRows, type DbRow } from '../db/query'
 import { errHelp, errMessage } from '../errors'
 import { db, initDb, newId } from '../db'
 import { PRESETS, dailyTotal, emptyLaunch, launchPlan, launchProblems, normalizeLaunch, type LaunchConfig } from '../launch/launch'
@@ -16,7 +17,7 @@ const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 
 export async function getMcpLaunchPolicy(dashboardId: string): Promise<McpLaunchPolicy> {
   await initDb()
-  const r: any = (await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [policyKey(dashboardId)] })).rows[0]
+  const r = typedRows<DbRow>(await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [policyKey(dashboardId)] }))[0]
   try { return cleanMcpLaunchPolicy(JSON.parse(String(r?.value || '{}'))) } catch { return cleanMcpLaunchPolicy({}) }
 }
 
@@ -221,19 +222,19 @@ export const LAUNCH_TOOLS: McpTool[] = [
       let aviso: string | undefined
 
       if (targetId) {
-        const existing: any = (await db.execute({ sql: `SELECT config, status FROM launches WHERE id = ? AND dashboard_id = ?`, args: [targetId, ctx.dashboardId] })).rows[0]
+        const existing = typedRows<DbRow>(await db.execute({ sql: `SELECT config, status FROM launches WHERE id = ? AND dashboard_id = ?`, args: [targetId, ctx.dashboardId] }))[0]
         if (!existing || existing.status === 'template') throw new Error('Rascunho não encontrado.')
         if (existing.status !== 'draft') throw new Error('Este rascunho já começou a ser enviado e não pode mais ser editado.')
         baseConfig = normalizeLaunch(JSON.parse(String(existing.config || '{}')))
       } else if (typeof a.base_rascunho_id === 'string' && a.base_rascunho_id.trim()) {
-        const src: any = (await db.execute({ sql: `SELECT config FROM launches WHERE id = ? AND dashboard_id = ?`, args: [a.base_rascunho_id.trim(), ctx.dashboardId] })).rows[0]
+        const src = typedRows<DbRow>(await db.execute({ sql: `SELECT config FROM launches WHERE id = ? AND dashboard_id = ?`, args: [a.base_rascunho_id.trim(), ctx.dashboardId] }))[0]
         if (!src) throw new Error('Rascunho/modelo base não encontrado.')
         baseConfig = { ...normalizeLaunch(JSON.parse(String(src.config || '{}'))), startAt: '' }
       } else if (typeof a.base_anuncio_id === 'string' && a.base_anuncio_id.trim()) {
         const draft = await buildDraft(ctx.dashboardId, a.base_anuncio_id.trim())
         targetId = draft.id
         aviso = draft.warning
-        const created: any = (await db.execute({ sql: `SELECT config FROM launches WHERE id = ? AND dashboard_id = ?`, args: [targetId, ctx.dashboardId] })).rows[0]
+        const created = typedRows<DbRow>(await db.execute({ sql: `SELECT config FROM launches WHERE id = ? AND dashboard_id = ?`, args: [targetId, ctx.dashboardId] }))[0]
         baseConfig = normalizeLaunch(JSON.parse(String(created?.config || '{}')))
       }
 
@@ -241,10 +242,10 @@ export const LAUNCH_TOOLS: McpTool[] = [
       let accountCurrency = ctx.currency
       const wantedAccount = String(a.conta ?? a.config?.accountId ?? baseConfig.accountId ?? '').trim()
       if (wantedAccount) {
-        const accRow: any = (await db.execute({
+        const accRow = typedRows<DbRow>(await db.execute({
           sql: `SELECT currency FROM ad_accounts WHERE dashboard_id = ? AND account_id = ? AND platform = 'meta'`,
           args: [ctx.dashboardId, wantedAccount],
-        })).rows[0]
+        }))[0]
         if (accRow?.currency) accountCurrency = String(accRow.currency)
       }
 

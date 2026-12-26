@@ -1,4 +1,5 @@
 import { db, initDb, newId } from '../db'
+import { typedRows, type DbRow } from '../db/query'
 import { normalizeLaunch, previewDuplicateNames, type LaunchConfig } from './launch'
 import { LaunchError } from './launch-meta'
 
@@ -8,10 +9,10 @@ export async function duplicateLaunchDrafts(
   opts?: { count?: number; names?: string[]; nameBase?: string; keepStartAt?: boolean },
 ): Promise<{ created: { id: string; name: string; config: LaunchConfig }[] }> {
   await initDb()
-  const row: any = (await db.execute({
+  const row = typedRows<DbRow>(await db.execute({
     sql: `SELECT id, name, config FROM launches WHERE id = ? AND dashboard_id = ? AND status != 'template'`,
     args: [sourceId, dashboardId],
-  })).rows[0]
+  }))[0]
   if (!row) throw new LaunchError('Rascunho não encontrado.')
 
   const rawNames = Array.isArray(opts?.names) && opts.names.length > 0 ? opts.names : undefined

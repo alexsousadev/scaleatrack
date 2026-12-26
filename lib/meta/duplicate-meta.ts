@@ -1,4 +1,5 @@
 import { budgetRoom } from '../rules/budget-cap'
+import { typedRows, type DbRow } from '../db/query'
 import { db, initDb } from '../db'
 import { GRAPH, MetaApiError, metaRequest } from './client'
 import { LaunchError, launchAccount } from '../launch/launch-meta'
@@ -8,10 +9,10 @@ export type DuplicateInput = { dashboardId: string; id: string; budgetCents?: nu
 /** Copia campanha ou conjunto na Meta (com tudo dentro) e, se pedido, troca o orcamento diario da copia. */
 export async function duplicateAdObject({ dashboardId, id, budgetCents, mode }: DuplicateInput) {
   await initDb()
-  const row: any = (await db.execute({
+  const row = typedRows<DbRow>(await db.execute({
     sql: `SELECT o.level, o.account_id, o.daily_budget_cents FROM ad_objects o WHERE o.dashboard_id = ? AND o.object_id = ? AND o.platform = 'meta' AND o.level IN ('campaign', 'adset')`,
     args: [dashboardId, id],
-  })).rows[0]
+  }))[0]
   if (!row) throw new LaunchError('Campanha ou conjunto não encontrado nesta operação.')
   if (mode === 'tomorrow') {
     const planned = budgetCents && budgetCents > 0 ? Math.round(budgetCents) : Number(row.daily_budget_cents || 0)

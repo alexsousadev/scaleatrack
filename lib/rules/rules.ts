@@ -1,6 +1,6 @@
 import { db, initDb, newId } from '../db'
 import { errMessage } from '../errors'
-import { typedRows } from '../db/query'
+import { typedRows, type DbRow } from '../db/query'
 import type { RuleRow, StopLossRow } from '../db/types'
 import { converter } from '../fx'
 import { isOutsideActiveWindow, localHourNow } from './hourly-schedule'
@@ -192,12 +192,12 @@ export async function runRule(rule: Rule, opts: { manual?: boolean } = {}): Prom
     if (acted + failed >= MAX_ITEMS) break
     if (!rule.live) { await log(v, 'simulated', why(v)); acted++; continue }
     // Desligaram ou voltaram a regra para simulacao enquanto ela rodava: para na hora.
-    const still: any = (await db.execute({ sql: `SELECT enabled, live FROM rules WHERE id = ?`, args: [rule.id] })).rows[0]
+    const still = typedRows<DbRow>(await db.execute({ sql: `SELECT enabled, live FROM rules WHERE id = ?`, args: [rule.id] }))[0]
     if (Number(still?.enabled) !== 1 || Number(still?.live) !== 1) break
     try {
       let detail = why(v)
       if (changesAmount(c.action)) {
-        const account: any = (await db.execute({ sql: `SELECT currency FROM ad_accounts WHERE dashboard_id = ? AND account_id = ?`, args: [dashboardId, v.accountId] })).rows[0]
+        const account = typedRows<DbRow>(await db.execute({ sql: `SELECT currency FROM ad_accounts WHERE dashboard_id = ? AND account_id = ?`, args: [dashboardId, v.accountId] }))[0]
         const money = String(account?.currency || currency), day = periodDays('today', tz)[1]
         const rate = (await converter(money, currency, day, day))(1e6, day) / 1e6
         const r = await changeAmount(dashboardId, v.id, c.action.startsWith('bid') ? 'bid' : 'budget', (now) => nextAmount(now, c.percent, c.action.endsWith('_up'), c.limitCents / rate), false, 'clamp')
@@ -230,10 +230,10 @@ export async function runRule(rule: Rule, opts: { manual?: boolean } = {}): Prom
 /** Executa uma regra ligada na hora, sem consumir o limite diario automatico. */
 export async function runRuleNow(dashboardId: string, ruleId: string): Promise<{ ok: true; acted: number; failed: number; skipped: number; summary: string; live: boolean } | { error: string }> {
   await initDb()
-  const row: any = (await db.execute({
+  const row = typedRows<RuleRow>(await db.execute({
     sql: `SELECT * FROM rules WHERE id = ? AND dashboard_id = ? LIMIT 1`,
     args: [ruleId, dashboardId],
-  })).rows[0]
+  }))[0]
   if (!row) return { error: 'Esta regra não existe mais.' }
   const rule = parse(row)
   if (!rule.enabled) return { error: 'Ligue a regra antes de executar.' }
@@ -245,10 +245,10 @@ export async function runRuleNow(dashboardId: string, ruleId: string): Promise<{
 /** Quando uma regra diaria de pausa entra no ar fora da janela ativa (par ligar/pausar), ja pausa agora. */
 export async function maybeApplySchedulePauseNow(dashboardId: string, ruleId: string, now = Date.now()) {
   await initDb()
-  const row: any = (await db.execute({
+  const row = typedRows<RuleRow>(await db.execute({
     sql: `SELECT * FROM rules WHERE id = ? AND dashboard_id = ? LIMIT 1`,
     args: [ruleId, dashboardId],
-  })).rows[0]
+  }))[0]
   if (!row) return null
   const rule = parse(row)
   if (!rule.enabled || !rule.live || rule.config.when !== 'daily' || rule.config.action !== 'pause') return null
@@ -294,8 +294,8 @@ export async function resumePausedToday(now = Date.now()): Promise<number> {
     const dash = String(row.dashboard_id), obj = String(row.object_id)
     if (!resumeDue(String(row.created_at), Number(row.tz_offset ?? -3), now)) continue
     const release = () => db.execute({ sql: `UPDATE rule_runs SET released = 1 WHERE id = ?`, args: [row.id] })
-    const last: any = (await db.execute({ sql: `SELECT id FROM rule_runs WHERE dashboard_id = ? AND object_id = ? AND result = 'done' AND action IN ('pause', 'pause_today', 'activate') ORDER BY id DESC LIMIT 1`, args: [dash, obj] })).rows[0]
-    const cur: any = (await db.execute({ sql: `SELECT status, effective_status FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta'`, args: [dash, obj] })).rows[0]
+    const last = typedRows<DbRow>(await db.execute({ sql: `SELECT id FROM rule_runs WHERE dashboard_id = ? AND object_id = ? AND result = 'done' AND action IN ('pause', 'pause_today', 'activate') ORDER BY id DESC LIMIT 1`, args: [dash, obj] }))[0]
+    const cur = typedRows<DbRow>(await db.execute({ sql: `SELECT status, effective_status FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta'`, args: [dash, obj] }))[0]
     if (Number(last?.id) !== Number(row.id) || !cur || cur.status !== 'PAUSED' || ['ARCHIVED', 'DELETED'].includes(String(cur.effective_status))) { await release(); continue }
     try {
       await setAdStatus(dash, obj, true)

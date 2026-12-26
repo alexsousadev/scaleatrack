@@ -1,4 +1,5 @@
 import { db, initDb, newId } from '../db'
+import { typedRows, type DbRow } from '../db/query'
 import { CTAS, PRESETS, emptyLaunch, launchFromAdset, withPreset, type LaunchConfig } from './launch'
 import { LaunchError, launchAccount, moveImage, moveVideo } from './launch-meta'
 import { GRAPH, graph } from '../meta/meta'
@@ -18,10 +19,10 @@ export async function draftFromAd(dashboardId: string, adId: string): Promise<st
 
 export async function buildDraft(dashboardId: string, adId: string, dest?: Destination): Promise<{ id: string; warning?: string }> {
   await initDb()
-  const row: any = (await db.execute({
+  const row = typedRows<DbRow>(await db.execute({
     sql: `SELECT account_id, campaign_id FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta' AND level = 'ad'`,
     args: [dashboardId, adId],
-  })).rows[0]
+  }))[0]
   if (!row) throw new LaunchError('Anúncio não encontrado nesta operação.')
   const account = await launchAccount(dashboardId, String(row.account_id))
   const ad = await graph<any>(`${GRAPH}/${encodeURIComponent(adId)}?fields=${FIELDS}&access_token=${encodeURIComponent(account.token)}`)
@@ -57,11 +58,11 @@ export async function buildDraft(dashboardId: string, adId: string, dest?: Desti
     ads: [{ id: newId(), name: adName, kind: videoId ? 'video' : 'image', ...(mediaVideo ? { videoId: mediaVideo } : {}), ...(mediaHash ? { hash: mediaHash } : {}) }],
   }
 
-  const offer: any = (await db.execute({
+  const offer = typedRows<DbRow>(await db.execute({
     sql: `SELECT l.offer_id FROM offer_links l JOIN offers o ON o.id = l.offer_id AND o.dashboard_id = l.dashboard_id
           WHERE l.dashboard_id = ? AND l.object_id IN (?, ?) ORDER BY l.level = 'campaign' DESC LIMIT 1`,
     args: [dashboardId, String(row.campaign_id || ''), account.id],
-  })).rows[0]
+  }))[0]
   if (offer) c.offerId = String(offer.offer_id)
 
   // Espanhol ou mundo todo: usa o formato de pre-escala pronto. O resto mantem o publico e so dobra o orcamento.

@@ -1,4 +1,5 @@
 import { lookup } from 'node:dns/promises'
+import { typedRows, type DbRow } from './db/query'
 import { errMessage } from './errors'
 import { isIP } from 'node:net'
 import { db, initDb, newId } from './db'
@@ -131,7 +132,7 @@ export async function saveHook(dashboardId: string, input: any) {
 
 export async function testHook(dashboardId: string, id: string) {
   await initDb()
-  const h: any = (await db.execute({ sql: `SELECT kind, url, chat_id FROM outbound_hooks WHERE dashboard_id = ? AND id = ?`, args: [dashboardId, id] })).rows[0]
+  const h = typedRows<DbRow>(await db.execute({ sql: `SELECT kind, url, chat_id FROM outbound_hooks WHERE dashboard_id = ? AND id = ?`, args: [dashboardId, id] }))[0]
   if (!h) throw new Error('Destino não encontrado.')
   await sendHook({ kind: String(h.kind), url: unseal(String(h.url)), chat_id: h.chat_id ? String(h.chat_id) : null }, 'teste', { title: 'Teste do painel', body: 'Este destino está funcionando.' }, 'Teste do painel\nEste destino está funcionando.')
 }

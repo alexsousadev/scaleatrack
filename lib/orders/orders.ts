@@ -111,7 +111,7 @@ export async function findVisit(dashboardId: string, order: NormalizedOrder): Pr
  * Altera o proprio pedido: o aviso e o evento da Meta usam os mesmos numeros do painel.
  */
 export async function convertOrder(dashboardId: string, order: NormalizedOrder, fallback?: string | null) {
-  const row: any = (await db.execute({ sql: `SELECT currency, tz_offset FROM dashboards WHERE id = ?`, args: [dashboardId] })).rows[0]
+  const row = typedRows<DbRow>(await db.execute({ sql: `SELECT currency, tz_offset FROM dashboards WHERE id = ?`, args: [dashboardId] }))[0]
   const to = String(row?.currency || 'BRL')
   const from = order.currency || fallback || 'BRL'
   order.currency = to

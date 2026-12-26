@@ -1,4 +1,5 @@
 import { normalize } from './adapters'
+import { typedRows, type DbRow } from '../db/query'
 import { db, initDb } from '../db'
 import { integrationPlatform } from './integration-platform'
 import { createManualOrder } from './manual-order'
@@ -7,7 +8,7 @@ import { ingestOrder } from './orders'
 /** Refaz a leitura e a atribuicao do pedido a partir do webhook original guardado em orders.raw. */
 export async function reprocessOrder(dashboardId: string, id: string): Promise<{ ok: true; trafficSource: string } | { error: string }> {
   await initDb()
-  const o: any = (await db.execute({ sql: `SELECT platform, integration_id, integration_name, raw FROM orders WHERE id = ? AND dashboard_id = ?`, args: [id, dashboardId] })).rows[0]
+  const o = typedRows<DbRow>(await db.execute({ sql: `SELECT platform, integration_id, integration_name, raw FROM orders WHERE id = ? AND dashboard_id = ?`, args: [id, dashboardId] }))[0]
   if (!o) return { error: 'Pedido não encontrado.' }
   let payload: any
   try { payload = JSON.parse(String(o.raw ?? '')) } catch { return { error: 'O webhook original não está guardado inteiro, não dá para reprocessar.' } }

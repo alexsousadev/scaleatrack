@@ -1,4 +1,5 @@
 import { createSuggestion } from '../ai-suggestions'
+import { typedRows, type DbRow } from '../db/query'
 import { db, initDb } from '../db'
 import { normalizeLaunch } from '../launch/launch'
 import type { McpTool } from './mcp'
@@ -8,7 +9,7 @@ import type { McpTool } from './mcp'
 async function target(dashboardId: string, id: unknown, levels: string[]) {
   await initDb()
   const key = String(id ?? '').trim()
-  const r: any = (await db.execute({ sql: `SELECT object_id, name, level, status, effective_status, budget_cents FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta' AND level IN (${levels.map(() => '?').join(',')})`, args: [dashboardId, key, ...levels] })).rows[0]
+  const r = typedRows<{ object_id: string; name: string; level: string; status: string | null; effective_status: string | null; budget_cents: number | null }>(await db.execute({ sql: `SELECT object_id, name, level, status, effective_status, budget_cents FROM ad_objects WHERE dashboard_id = ? AND object_id = ? AND platform = 'meta' AND level IN (${levels.map(() => '?').join(',')})`, args: [dashboardId, key, ...levels] }))[0]
   if (!r) throw new Error('Item não encontrado. Use campanhas para ver os ids.')
   return r
 }

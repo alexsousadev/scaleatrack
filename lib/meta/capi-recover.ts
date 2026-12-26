@@ -1,5 +1,6 @@
 import { db, initDb, newId } from '../db'
-import { typedRows } from '../db/query'
+import { typedRows, type DbRow } from '../db/query'
+import type { OrderRow } from '../db/types'
 import { capiInsert, flushCapiQueue, hashEmail, hashPhone, type CapiEvent } from './capi'
 import { offerOfSale, pixelAllowed, pixelsFor } from '../offers/offer-config'
 import { offerResolver } from '../offers/offers'
@@ -49,10 +50,10 @@ async function resolveVisit(dashboardId: string, opts: {
 }
 
 async function upsertCapiEvent(dashboardId: string, pixelId: string, event: CapiEvent): Promise<'queued' | 'already_sent'> {
-  const existing: any = (await db.execute({
+  const existing = typedRows<{ id: string; status: string }>(await db.execute({
     sql: `SELECT id, status FROM capi_queue WHERE pixel_id = ? AND event_name = ? AND event_id = ? LIMIT 1`,
     args: [pixelId, event.eventName, event.eventId],
-  })).rows[0]
+  }))[0]
   if (existing?.status === 'sent') return 'already_sent'
   if (existing) {
     await db.execute({
@@ -95,10 +96,10 @@ async function readQueueResult(tracked: { pixelId: string; eventName: string; ev
   let failed = 0
   const errors: string[] = []
   for (const item of tracked) {
-    const r: any = (await db.execute({
+    const r = typedRows<DbRow>(await db.execute({
       sql: `SELECT status, last_error FROM capi_queue WHERE pixel_id = ? AND event_name = ? AND event_id = ? LIMIT 1`,
       args: [item.pixelId, item.eventName, item.eventId],
-    })).rows[0]
+    }))[0]
     if (r?.status === 'sent') sent++
     else {
       failed++
@@ -126,10 +127,10 @@ export async function recoverOrderCapi(
   events: ('InitiateCheckout' | 'Purchase')[],
 ): Promise<{ ok: boolean; sent?: number; alreadySent?: number; failed?: number; errors?: string[]; error?: string }> {
   await initDb()
-  const o: any = (await db.execute({
+  const o = typedRows<OrderRow>(await db.execute({
     sql: `SELECT * FROM orders WHERE id = ? AND dashboard_id = ? LIMIT 1`,
     args: [orderId, dashboardId],
-  })).rows[0]
+  }))[0]
   if (!o) return { ok: false, error: 'Pedido não encontrado.' }
 
   const rawTime = o.approved_at || o.created_at

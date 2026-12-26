@@ -1,4 +1,5 @@
 import { db, initDb } from '../db'
+import { typedRows, type DbRow } from '../db/query'
 
 const WINDOW_MS = 15 * 60 * 1000
 const MAX_ATTEMPTS = 8
@@ -22,7 +23,7 @@ export function loginRateLimitKey(headers: Headers) {
 
 export async function isLoginRateLimited(key: string, now = Date.now()) {
   await initDb()
-  const r: any = (await db.execute({ sql: `SELECT count, reset_at FROM login_attempts WHERE key = ?`, args: [key] })).rows[0]
+  const r = typedRows<DbRow>(await db.execute({ sql: `SELECT count, reset_at FROM login_attempts WHERE key = ?`, args: [key] }))[0]
   return !!r && Number(r.reset_at) > now && Number(r.count) >= MAX_ATTEMPTS
 }
 
@@ -54,6 +55,6 @@ export async function hitRateLimit(key: string, max: number, windowMs: number, n
       args: [key, now + windowMs],
     },
   ], 'write')
-  const r: any = (await db.execute({ sql: `SELECT count FROM login_attempts WHERE key = ?`, args: [key] })).rows[0]
+  const r = typedRows<DbRow>(await db.execute({ sql: `SELECT count FROM login_attempts WHERE key = ?`, args: [key] }))[0]
   return Number(r?.count || 0) > max
 }

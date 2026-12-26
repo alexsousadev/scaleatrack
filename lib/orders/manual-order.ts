@@ -1,4 +1,5 @@
 import { toCents, type NormalizedOrder } from './adapters/base'
+import { typedRows, type DbRow } from '../db/query'
 import { recoverOrderCapi } from '../meta/capi-recover'
 import { db, initDb } from '../db'
 import { integrationPlatform } from './integration-platform'
@@ -76,7 +77,7 @@ export async function createManualOrder(dashboardId: string, input: ManualOrderI
   if (!productName) throw new Error('Informe o nome do produto.')
 
   const status = input.status === 'waiting_payment' ? 'waiting_payment' : 'paid'
-  const dashRow: any = (await db.execute({ sql: `SELECT tz_offset, currency FROM dashboards WHERE id = ? LIMIT 1`, args: [dashboardId] })).rows[0]
+  const dashRow = typedRows<DbRow>(await db.execute({ sql: `SELECT tz_offset, currency FROM dashboards WHERE id = ? LIMIT 1`, args: [dashboardId] }))[0]
   const tzOffset = Number(dashRow?.tz_offset ?? -3)
   const currency = String(input.currency || dashRow?.currency || 'BRL').trim().toUpperCase() || 'BRL'
 
@@ -144,35 +145,35 @@ export async function createManualOrder(dashboardId: string, input: ManualOrderI
   } else {
     const parsedRef = parseAdRef(mergedUtms as Utms, parsedUrl.clickIds)
     if (!parsedRef.campaignId && !parsedRef.adsetId && !parsedRef.adId && parsedRef.campaignName) {
-      const campHit: any = (await db.execute({
+      const campHit = typedRows<DbRow>(await db.execute({
         sql: `SELECT object_id, name, account_id FROM ad_objects
               WHERE dashboard_id = ? AND level = 'campaign' AND lower(name) = lower(?)
               ORDER BY (effective_status = 'ACTIVE') DESC, updated_at DESC LIMIT 1`,
         args: [dashboardId, parsedRef.campaignName],
-      })).rows[0]
+      }))[0]
       if (campHit) {
         resolvedCampaignId = String(campHit.object_id)
         resolvedAccountId = campHit.account_id ? String(campHit.account_id) : null
         resolvedCampaignName = String(campHit.name)
         if (parsedRef.adsetName) {
-          const adsetHit: any = (await db.execute({
+          const adsetHit = typedRows<DbRow>(await db.execute({
             sql: `SELECT object_id, name FROM ad_objects
                   WHERE dashboard_id = ? AND level = 'adset' AND campaign_id = ? AND lower(name) = lower(?)
                   ORDER BY (effective_status = 'ACTIVE') DESC, updated_at DESC LIMIT 1`,
             args: [dashboardId, resolvedCampaignId, parsedRef.adsetName],
-          })).rows[0]
+          }))[0]
           if (adsetHit) {
             resolvedAdsetId = String(adsetHit.object_id)
             resolvedAdsetName = String(adsetHit.name)
           }
         }
         if (parsedRef.adName) {
-          const adHit: any = (await db.execute({
+          const adHit = typedRows<DbRow>(await db.execute({
             sql: `SELECT object_id, name, adset_id FROM ad_objects
                   WHERE dashboard_id = ? AND level = 'ad' AND campaign_id = ? AND lower(name) = lower(?)
                   ORDER BY (effective_status = 'ACTIVE') DESC, updated_at DESC LIMIT 1`,
             args: [dashboardId, resolvedCampaignId, parsedRef.adName],
-          })).rows[0]
+          }))[0]
           if (adHit) {
             resolvedAdId = String(adHit.object_id)
             resolvedAdName = String(adHit.name)
@@ -242,10 +243,10 @@ export async function createManualOrder(dashboardId: string, input: ManualOrderI
   // Garante o vinculo escolhido manualmente mesmo quando ja existia um pedido sem atribuicao.
   if (hasExplicit) {
     if (!resolvedAccountId && resolvedCampaignId) {
-      const ins: any = (await db.execute({
+      const ins = typedRows<DbRow>(await db.execute({
         sql: `SELECT account_id FROM ad_insights WHERE dashboard_id = ? AND campaign_id = ? LIMIT 1`,
         args: [dashboardId, resolvedCampaignId],
-      })).rows[0]
+      }))[0]
       if (ins?.account_id) resolvedAccountId = String(ins.account_id)
     }
     await db.execute({
@@ -277,15 +278,15 @@ export async function createManualOrder(dashboardId: string, input: ManualOrderI
       ],
     })
   } else {
-    const check: any = (await db.execute({
+    const check = typedRows<DbRow>(await db.execute({
       sql: `SELECT campaign_id, account_id FROM orders WHERE id = ? AND dashboard_id = ? LIMIT 1`,
       args: [result.orderId, dashboardId],
-    })).rows[0]
+    }))[0]
     if (check?.campaign_id && !check?.account_id) {
-      const ins: any = (await db.execute({
+      const ins = typedRows<DbRow>(await db.execute({
         sql: `SELECT account_id FROM ad_insights WHERE dashboard_id = ? AND campaign_id = ? LIMIT 1`,
         args: [dashboardId, String(check.campaign_id)],
-      })).rows[0]
+      }))[0]
       if (ins?.account_id) {
         await db.execute({
           sql: `UPDATE orders SET account_id = ?, updated_at = datetime('now') WHERE id = ? AND dashboard_id = ?`,
@@ -301,10 +302,10 @@ export async function createManualOrder(dashboardId: string, input: ManualOrderI
     capi = await recoverOrderCapi(dashboardId, result.orderId, events)
   }
 
-  const saved: any = (await db.execute({
+  const saved = typedRows<DbRow>(await db.execute({
     sql: `SELECT traffic_source, account_id, campaign_id, adset_id, ad_id FROM orders WHERE id = ? AND dashboard_id = ? LIMIT 1`,
     args: [result.orderId, dashboardId],
-  })).rows[0]
+  }))[0]
   const finalCampaignId = saved?.campaign_id ? String(saved.campaign_id) : null
   const finalAdsetId = saved?.adset_id ? String(saved.adset_id) : null
   const finalAdId = saved?.ad_id ? String(saved.ad_id) : null
