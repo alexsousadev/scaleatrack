@@ -2,6 +2,8 @@ import { seal } from '../auth/secret-box'
 import { landingKey } from '../tracking/attribution'
 import { db, initDb, newId } from '../db'
 import { GRAPH, MetaApiError, metaRequest } from './client'
+import type { Args } from '../db/query'
+import type { MetaActivity, MetaAd, MetaAdSet, MetaBusiness, MetaCampaign, MetaCreative, MetaGraphAdAccount, MetaInsight, MetaPaging, MetaPermission } from './types'
 
 export { GRAPH }
 
@@ -11,23 +13,7 @@ function centsFromMetaBudget(value: unknown) {
   return Number.isFinite(n) ? Math.round(n) : null
 }
 
-type InsightRow = {
-  date_start: string
-  spend?: string
-  impressions?: string
-  clicks?: string
-  inline_link_clicks?: string
-  reach?: string
-  account_id?: string
-  campaign_id?: string
-  campaign_name?: string
-  adset_id?: string
-  adset_name?: string
-  ad_id?: string
-  ad_name?: string
-  actions?: Array<{ action_type: string; value: string }>
-  video_thruplay_watched_actions?: Array<{ action_type: string; value: string }>
-}
+type InsightRow = MetaInsight
 
 /*
  * A Meta repete o mesmo evento com varios nomes (pixel, omni, onsite...).
@@ -63,7 +49,7 @@ export async function graphAll<T>(url: string): Promise<T[]> {
   return out
 }
 
-type Stmt = { sql: string; args: any[] }
+type Stmt = { sql: string; args: Args }
 
 /**
  * Grava em lotes. Com Turso remoto cada db.execute e um round-trip de rede;
@@ -168,7 +154,7 @@ export async function syncMetaInsights(opts: {
 /** Gasto por hora de cada campanha. Complementar: alimenta so o grafico por horario. */
 export async function syncMetaHourly(opts: Parameters<typeof syncMetaInsights>[0]) {
   const { dashboardId, accountId, accessToken, since, until, convert } = opts
-  const rows = await graphAll<any>(
+  const rows = await graphAll<MetaInsight>(
     `${GRAPH}/act_${accountId}/insights?level=campaign&fields=campaign_id,spend&breakdowns=hourly_stats_aggregated_by_advertiser_time_zone` +
     `&time_range=${encodeURIComponent(JSON.stringify({ since, until }))}&time_increment=1&limit=500&access_token=${encodeURIComponent(accessToken)}`,
   )
@@ -183,14 +169,14 @@ export async function syncMetaHourly(opts: Parameters<typeof syncMetaInsights>[0
   }))
 }
 
-function adLink(creative: any): string | null {
+function adLink(creative: MetaCreative | null | undefined): string | null {
   const spec = creative?.object_story_spec
   return creative?.asset_feed_spec?.link_urls?.[0]?.website_url || spec?.link_data?.link || spec?.video_data?.call_to_action?.value?.link
     || spec?.link_data?.child_attachments?.[0]?.link || null
 }
 
 /** Parametros de URL do anuncio: do campo proprio ou embutidos no link. null = a Meta nao informou. */
-function adUrlTags(creative: any): string | null {
+function adUrlTags(creative: MetaCreative | null | undefined): string | null {
   if (!creative) return null
   if (creative.url_tags) return String(creative.url_tags)
   const link = adLink(creative)
@@ -214,11 +200,11 @@ async function syncAdCreatives(dashboardId: string, accountId: string, accessTok
           ) LIMIT ?`,
     args: [dashboardId, accountId, maxBatches * 50],
   })
-  const ids = (pending.rows as any[]).map((r) => String(r.object_id))
+  const ids = pending.rows.map((r) => String(r.object_id))
   for (let i = 0; i < ids.length; i += 50) {
     const batch = ids.slice(i, i + 50)
     const filter = encodeURIComponent(JSON.stringify([{ field: 'ad.id', operator: 'IN', value: batch }]))
-    const page = await graph<{ data: any[] }>(
+    const page = await graph<MetaPaging<{ id: string; creative?: MetaCreative }>>(
       `${GRAPH}/act_${accountId}/ads?filtering=${filter}&fields=id,creative{url_tags,object_story_spec,asset_feed_spec{link_urls}}&limit=50&access_token=${encodeURIComponent(accessToken)}`,
     )
     const found = new Map((page.data || []).map((ad) => [String(ad.id), ad.creative]))
@@ -234,7 +220,7 @@ export async function fetchAdMedia(dashboardId: string, accountId: string, acces
   // Sem pedir os status, a Meta deixa de fora os anuncios arquivados.
   const statuses = ['ACTIVE', 'PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'ARCHIVED', 'PENDING_REVIEW', 'DISAPPROVED', 'PREAPPROVED', 'PENDING_BILLING_INFO', 'IN_PROCESS', 'WITH_ISSUES']
   const filter = encodeURIComponent(JSON.stringify([{ field: 'ad.id', operator: 'IN', value: ids }, { field: 'ad.effective_status', operator: 'IN', value: statuses }]))
-  const page = await graph<{ data: any[] }>(
+  const page = await graph<MetaPaging<{ id: string; creative?: MetaCreative }>>(
     `${GRAPH}/act_${accountId}/ads?filtering=${filter}&fields=id,creative.thumbnail_width(600).thumbnail_height(600){id,object_type,video_id,image_hash,image_url,thumbnail_url,title,body,object_story_spec,asset_feed_spec}&limit=50&access_token=${encodeURIComponent(accessToken)}`,
   )
   const found = new Map((page.data || []).map((ad) => [String(ad.id), ad.creative]))
@@ -267,14 +253,14 @@ export async function fetchAdChanges(accountId: string, accessToken: string, obj
   let url = `${GRAPH}/act_${accountId}/activities?fields=event_type,translated_event_type,event_time,object_id,object_name,extra_data&since=${since}&until=${until}&limit=500&access_token=${encodeURIComponent(accessToken)}`
   const out: { at: string; what: string; object: string; from: string | null; to: string | null }[] = []
   for (let i = 0; url && i < 3; i++) {
-    const page = await graph<{ data: any[]; paging?: { next?: string } }>(url)
+    const page = await graph<MetaPaging<MetaActivity>>(url)
     for (const e of page.data || []) {
       if (!objectIds.has(String(e.object_id)) || !String(e.event_type).startsWith('update_')) continue
-      let extra: any = {}
+      let extra: { old_value?: unknown; new_value?: unknown } = {}
       try { extra = JSON.parse(e.extra_data || '{}') } catch {}
       // Revisao automatica da Meta muda o status sozinha: nao e alteracao de quem anuncia.
       if (/status/.test(e.event_type) && /pend|review|an[aá]lise|process/i.test(`${extra.old_value} ${extra.new_value}`)) continue
-      const plain = (v: any) => (typeof v === 'string' && v.length < 60 ? v : null)
+      const plain = (v: unknown) => (typeof v === 'string' && v.length < 60 ? v : null)
       out.push({ at: new Date(e.event_time).toISOString(), what: e.translated_event_type || e.event_type, object: e.object_name || '', from: plain(extra.old_value), to: plain(extra.new_value) })
     }
     url = page.paging?.next || ''
@@ -292,7 +278,7 @@ export async function syncMetaStatuses(opts: { dashboardId: string; accountId: s
   const startedAt = String((await db.execute(`SELECT datetime('now') AS now`)).rows[0].now)
 
   while (campaignsUrl) {
-    const page = await graph<{ data: any[]; paging?: { next?: string } }>(campaignsUrl)
+    const page = await graph<MetaPaging<MetaCampaign>>(campaignsUrl)
     for (const campaign of page.data || []) {
       const daily = centsFromMetaBudget(campaign.daily_budget)
       const lifetime = centsFromMetaBudget(campaign.lifetime_budget)
@@ -323,7 +309,7 @@ export async function syncMetaStatuses(opts: { dashboardId: string; accountId: s
 
   let adsetsUrl = `${GRAPH}/act_${accountId}/adsets?fields=id,name,status,effective_status,bid_amount,bid_strategy,campaign_id,daily_budget,lifetime_budget,budget_remaining&limit=500&access_token=${encodeURIComponent(accessToken)}`
   while (adsetsUrl) {
-    const page = await graph<{ data: any[]; paging?: { next?: string } }>(adsetsUrl)
+    const page = await graph<MetaPaging<MetaAdSet>>(adsetsUrl)
     for (const adset of page.data || []) {
       const daily = centsFromMetaBudget(adset.daily_budget)
       const lifetime = centsFromMetaBudget(adset.lifetime_budget)
@@ -354,7 +340,7 @@ export async function syncMetaStatuses(opts: { dashboardId: string; accountId: s
   }
 
   while (url) {
-    const page = await graph<{ data: any[]; paging?: { next?: string } }>(url)
+    const page = await graph<MetaPaging<MetaAd>>(url)
     for (const ad of page.data || []) {
       stmts.push({
         sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, adset_id, ad_id, name, status, effective_status, creative_id, updated_at)
@@ -414,7 +400,7 @@ type MetaAdAccountImportDiagnostics = {
  * igual a importacao manual. Quem decide o que entra no lucro e o usuario.
  */
 export async function discoverMetaAccounts(dashboardId: string, accessToken: string) {
-  const remote = await graphAll<any>(
+  const remote = await graphAll<MetaGraphAdAccount>(
     `${GRAPH}/me/adaccounts?fields=account_id,name,currency,account_status&limit=500&access_token=${encodeURIComponent(accessToken)}`,
   )
   await writeBatch(remote.map((a) => ({
@@ -422,7 +408,7 @@ export async function discoverMetaAccounts(dashboardId: string, accessToken: str
           VALUES (?, ?, 'meta', ?, ?, ?, ?, ?, 0)
           ON CONFLICT (dashboard_id, platform, account_id) DO UPDATE SET
             name = excluded.name, account_status = excluded.account_status`,
-    args: [newId(), dashboardId, a.account_id, a.name || a.account_id, a.currency || 'BRL', a.account_status ?? null, seal(accessToken)],
+    args: [newId(), dashboardId, a.account_id ?? null, a.name || a.account_id || null, a.currency || 'BRL', a.account_status ?? null, seal(accessToken)],
   })))
 }
 
@@ -447,7 +433,7 @@ export async function listMetaAdAccountsWithDiagnostics(accessToken: string): Pr
     warnings: [],
   }
 
-  function addAccount(a: any, business: any | null, source: MetaAccountSource) {
+  function addAccount(a: MetaGraphAdAccount, business: MetaBusiness | null, source: MetaAccountSource) {
     const rawId = String(a.account_id || a.id || '').replace(/^act_/, '')
     if (!rawId) return
     const prev = byAccount.get(rawId)
@@ -464,12 +450,12 @@ export async function listMetaAdAccountsWithDiagnostics(accessToken: string): Pr
   }
 
   const fields = 'account_id,name,currency,account_status'
-  const direct = await graphAll<any>(`${GRAPH}/me/adaccounts?fields=${fields}&limit=500&access_token=${token}`)
+  const direct = await graphAll<MetaGraphAdAccount>(`${GRAPH}/me/adaccounts?fields=${fields}&limit=500&access_token=${token}`)
   diagnostics.directCount = direct.length
   direct.forEach((a) => addAccount(a, null, 'direct'))
 
   // Sem business_management a Meta bloqueia /me/businesses -> nenhuma BM aparece.
-  const perms = await graph<{ data: Array<{ permission: string; status: string }> }>(
+  const perms = await graph<MetaPaging<MetaPermission>>(
     `${GRAPH}/me/permissions?access_token=${token}`,
   ).catch(() => ({ data: [] }))
   const granted = new Set(perms.data.filter((p) => p.status === 'granted').map((p) => p.permission))
@@ -487,19 +473,19 @@ export async function listMetaAdAccountsWithDiagnostics(accessToken: string): Pr
   }
 
   // Guarda o motivo da falha em vez de devolver [] calado.
-  const safe = (label: string, url: string) =>
-    graphAll<any>(url).catch((e: Error) => {
+  const safe = <T>(label: string, url: string) =>
+    graphAll<T>(url).catch((e: Error) => {
       diagnostics.warnings.push(`${label}: ${e.message}`)
-      return [] as any[]
+      return [] as T[]
     })
 
-  const businesses = await safe('Listar BMs', `${GRAPH}/me/businesses?fields=id,name&limit=200&access_token=${token}`)
+  const businesses = await safe<MetaBusiness>('Listar BMs', `${GRAPH}/me/businesses?fields=id,name&limit=200&access_token=${token}`)
   for (const business of businesses) {
     const encodedFields = encodeURIComponent(fields)
     const base = `${GRAPH}/${business.id}`
     const label = `BM ${business.name || business.id}`
-    const owned = await safe(`${label} (owned)`, `${base}/owned_ad_accounts?fields=${encodedFields}&limit=500&access_token=${token}`)
-    const client = await safe(`${label} (client)`, `${base}/client_ad_accounts?fields=${encodedFields}&limit=500&access_token=${token}`)
+    const owned = await safe<MetaGraphAdAccount>(`${label} (owned)`, `${base}/owned_ad_accounts?fields=${encodedFields}&limit=500&access_token=${token}`)
+    const client = await safe<MetaGraphAdAccount>(`${label} (client)`, `${base}/client_ad_accounts?fields=${encodedFields}&limit=500&access_token=${token}`)
     diagnostics.ownedCount += owned.length
     diagnostics.clientCount += client.length
     diagnostics.businesses.push({

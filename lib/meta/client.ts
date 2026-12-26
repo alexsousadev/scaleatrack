@@ -52,7 +52,7 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
  * Chamada a Graph API. Devolve o JSON; qualquer falha vira MetaApiError.
  * A mensagem nunca inclui a URL, que carrega o token.
  */
-export async function metaRequest<T = any>(url: string | URL, init: MetaRequestInit = {}): Promise<T> {
+export async function metaRequest<T>(url: string | URL, init: MetaRequestInit = {}): Promise<T> {
   const method = init.method || 'GET'
   const attempts = init.attempts ?? 3
   const sleep = init.sleep || wait
