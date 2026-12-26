@@ -33,14 +33,14 @@ export async function deleteApiToken(id: string) {
 /* ---------- webhooks ---------- */
 
 export type WebhookListRow = { id: string; name: string; platform: string; currency: string; enabled: number; created_at: string }
-export type WebhookEventRow = { platform: string; event: string; result: string; total: number; last_at: string }
+export type WebhookEventRow = { platform: string; event: string; result: string; total: number; last_at: string; sample: string | null }
 
 export function listWebhooks(dashboardId: string) {
   return queryRows<WebhookListRow>(`SELECT id, name, platform, currency, enabled, created_at FROM webhooks WHERE dashboard_id = ? ORDER BY created_at DESC`, [dashboardId])
 }
 
 export function webhookEventSummary(dashboardId: string) {
-  return queryRows<WebhookEventRow>(`SELECT platform, event, result, SUM(total) AS total, MAX(last_at) AS last_at FROM webhook_log WHERE dashboard_id = ? GROUP BY platform, event, result ORDER BY last_at DESC`, [dashboardId])
+  return queryRows<WebhookEventRow>(`SELECT platform, event, result, SUM(total) AS total, MAX(last_at) AS last_at, MAX(sample) AS sample FROM webhook_log WHERE dashboard_id = ? GROUP BY platform, event, result ORDER BY last_at DESC`, [dashboardId])
 }
 
 export async function insertWebhook(id: string, dashboardId: Args[number], name: string, platform: string, secret: Args[number]) {

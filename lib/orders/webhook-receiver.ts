@@ -14,6 +14,7 @@ import { offerResolver } from '@/lib/offers/offers'
 import { notifyOrder } from '@/lib/notifications/notifications'
 import { tickRules } from '@/lib/rules/rules'
 import { sameText } from '@/lib/auth/auth-token'
+import { payloadSample, unknownEvent } from '@/lib/orders/webhook-sample'
 
 type WebhookPayload = {
   payload: any
@@ -45,13 +46,13 @@ async function readWebhookPayload(req: NextRequest): Promise<WebhookPayload> {
 type ApiTokenHook = { id: string; dashboard_id: string; enabled: number; name: string; platform: string; currency: string | null }
 
 /** Conta os avisos por evento. Guarda so o nome do evento, nunca os dados do cliente. */
-async function logWebhook(hookId: string, dashboardId: string, platform: string, payload: unknown, result: string) {
+async function logWebhook(hookId: string, dashboardId: string, platform: string, payload: unknown, result: string, unknown?: string | null) {
   const p = (payload ?? {}) as { event?: unknown; type?: unknown; status?: unknown }
-  const event = String(p.event ?? p.type ?? p.status ?? 'sem nome').slice(0, 60)
+  const event = unknown ?? String(p.event ?? p.type ?? p.status ?? 'sem nome').slice(0, 60)
   await db.execute({
-    sql: `INSERT INTO webhook_log (hook_id, dashboard_id, platform, event, result, total, last_at) VALUES (?,?,?,?,?,1,datetime('now'))
-          ON CONFLICT (hook_id, event) DO UPDATE SET result = excluded.result, total = total + 1, last_at = excluded.last_at`,
-    args: [hookId, dashboardId, platform, event, result],
+    sql: `INSERT INTO webhook_log (hook_id, dashboard_id, platform, event, result, total, last_at, sample) VALUES (?,?,?,?,?,1,datetime('now'),?)
+          ON CONFLICT (hook_id, event) DO UPDATE SET result = excluded.result, total = total + 1, last_at = excluded.last_at, sample = COALESCE(excluded.sample, webhook_log.sample)`,
+    args: [hookId, dashboardId, platform, event, result, unknown ? payloadSample(payload) : null],
   }).catch((e) => console.warn('Registro do webhook:', errMessage(e)))
 }
 
@@ -100,7 +101,7 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
 
   const adapter = h.adapter || integrationPlatform(h.platform, h.name)
   const hookId = h.apiTokenId ? `token:${h.id}` : `webhook:${h.id}`
-  const log = (result: string) => logWebhook(hookId, h.dashboard_id, adapter, payload, result)
+  const log = (result: string, unknown?: string | null) => logWebhook(hookId, h.dashboard_id, adapter, payload, result, unknown)
 
   if (h.secret) {
     const secret = String(h.secret)
@@ -124,7 +125,7 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
     await log('error')
     throw e
   }
-  await log(order?.status ?? 'ignored')
+  await log(order?.status ?? 'ignored', order ? null : unknownEvent(payload))
   if (!order) return NextResponse.json({ ok: true, ignored: true })
 
   const saleType = req.nextUrl.searchParams.get('saleType')

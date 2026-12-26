@@ -1,4 +1,4 @@
-export type HookEvent = { platform: string; event: string; result: string; total: number; last_at: string }
+export type HookEvent = { platform: string; event: string; result: string; total: number; last_at: string; sample?: string | null }
 
 export const RESULT: Record<string, string> = { paid: 'venda paga', waiting_payment: 'pendente', refunded: 'reembolso', chargedback: 'chargeback', refused: 'recusada ou expirada', ignored: 'não usado pelo painel', error: 'falhou ao ler', secret_error: 'segredo inválido (401)' }
 

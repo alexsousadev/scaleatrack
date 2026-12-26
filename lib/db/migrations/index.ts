@@ -1,11 +1,13 @@
 import type { Client } from '@libsql/client'
 import { up as initial } from './001-initial'
+import { up as webhookLogSample } from './002-webhook-log-sample'
 
 export type Migration = { version: number; name: string; up: (db: Client) => Promise<void> }
 
 /** Ordem crescente e imutavel: mudanca de esquema nova vira uma migracao nova no fim, nunca edita uma antiga. */
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'initial', up: initial },
+  { version: 2, name: 'webhook-log-sample', up: webhookLogSample },
 ]
 
 export async function runMigrations(db: Client) {

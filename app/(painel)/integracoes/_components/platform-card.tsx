@@ -74,10 +74,27 @@ export function PlatformCard({ platform, connections, events, dashboardId, open,
             </div>
           )}
           {events.length > 0 && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-muted">O que já chegou desta plataforma</summary>
+            <details className="text-sm" open={events.some((e) => e.event.startsWith('unknown:')) || undefined}>
+              <summary className="cursor-pointer text-muted">O que já chegou desta plataforma{events.some((e) => e.event.startsWith('unknown:')) && <span className="ml-2 font-semibold text-warn">· há eventos não reconhecidos</span>}</summary>
               <ul className="mt-2 divide-y divide-line/60">
-                {events.map((e) => <li key={e.event + e.result} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-2"><span className="min-w-0 flex-1 truncate" title={e.event}>{e.event}</span><span className={e.result === 'error' ? 'text-bad' : 'text-muted'}>{RESULT[e.result] ?? e.result}</span><span className="tabular-nums text-muted">{e.total}x · {formatDateTime(e.last_at)}</span></li>)}
+                {events.map((e) => {
+                  const unknown = e.event.startsWith('unknown:')
+                  return (
+                    <li key={e.event + e.result} className="py-2">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                        <span className="min-w-0 flex-1 truncate" title={e.event}>{unknown ? `Status desconhecido: ${e.event.slice(8)}` : e.event}</span>
+                        <span className={e.result === 'error' || unknown ? 'text-warn' : 'text-muted'}>{unknown ? 'não reconhecido' : RESULT[e.result] ?? e.result}</span>
+                        <span className="tabular-nums text-muted">{e.total}x · {formatDateTime(e.last_at)}</span>
+                      </div>
+                      {unknown && (
+                        <div className="mt-1 text-xs text-warn">
+                          <p>O painel não soube ler este status, então a venda não foi registrada nem atualizada. Avise o suporte com o exemplo abaixo.</p>
+                          {e.sample && <details className="mt-1"><summary className="cursor-pointer">Ver exemplo do aviso</summary><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-panel-2 p-2 text-muted">{e.sample}</pre></details>}
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
               </ul>
             </details>
           )}
