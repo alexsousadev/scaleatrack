@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, initDb, newId } from '@/lib/db'
+import { initDb, newId } from '@/lib/db'
+import { deleteWebhook, insertWebhook, listWebhooks, setWebhookCurrency, webhookEventSummary, webhookExists } from '@/lib/repo/integrations'
 import { integrationPlatform } from '@/lib/orders/integration-platform'
 import { integrationUrl } from '@/lib/orders/integration-url'
 import { PLATFORMS, type Platform } from '@/lib/orders/adapters'
@@ -33,12 +34,12 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
   await initDb()
   const [r, events] = await Promise.all([
-    db.execute({ sql: `SELECT id, name, platform, currency, enabled, created_at FROM webhooks WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] }),
-    db.execute({ sql: `SELECT platform, event, result, SUM(total) AS total, MAX(last_at) AS last_at FROM webhook_log WHERE dashboard_id = ? GROUP BY platform, event, result ORDER BY last_at DESC`, args: [dashboardId] }),
+    listWebhooks(dashboardId),
+    webhookEventSummary(dashboardId),
   ])
   return NextResponse.json({
-    events: events.rows,
-    webhooks: (r.rows as any[]).map((w) => ({ ...w, platform: integrationPlatform(w.platform, w.name), integrationUrls: urlsFor(req, integrationPlatform(w.platform, w.name), w.id) })),
+    events,
+    webhooks: r.map((w) => ({ ...w, platform: integrationPlatform(w.platform, w.name), integrationUrls: urlsFor(req, integrationPlatform(w.platform, w.name), w.id) })),
   })
 })
 
@@ -47,10 +48,7 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.
   const normalizedPlatform = normalizePlatform(platform)
   await initDb()
   const id = newId()
-  await db.execute({
-    sql: `INSERT INTO webhooks (id, dashboard_id, name, platform, secret) VALUES (?,?,?,?,?)`,
-    args: [id, dashboardId, name || normalizedPlatform, normalizedPlatform, secret || null],
-  })
+  await insertWebhook(id, dashboardId, name || normalizedPlatform, normalizedPlatform, secret || null)
   return NextResponse.json({ id, name: name || normalizedPlatform, platform: normalizedPlatform, integrationUrls: urlsFor(req, normalizedPlatform, id) })
 })
 
@@ -61,15 +59,14 @@ export const PATCH = route({ auth: 'panel', body: z.looseObject({ id: z.any(), c
   const { id, currency } = body
   if (!CURRENCIES.includes(currency)) return NextResponse.json({ error: 'Moeda inválida.' }, { status: 400 })
   await initDb()
-  await db.execute({ sql: `UPDATE webhooks SET currency = ? WHERE id = ?`, args: [currency, String(id || '')] })
+  await setWebhookCurrency(String(id || ''), currency)
   return NextResponse.json({ ok: true })
 })
 
 export const DELETE = route({ auth: 'panel' }, async ({ req }) => {
   const id = req.nextUrl.searchParams.get('id') || ''
   await initDb()
-  const r = await db.execute({ sql: `SELECT dashboard_id FROM webhooks WHERE id = ?`, args: [id] })
-  if (!r.rows.length) return NextResponse.json({ ok: true })
-  await db.execute({ sql: `DELETE FROM webhooks WHERE id = ?`, args: [id] })
+  if (!(await webhookExists(id))) return NextResponse.json({ ok: true })
+  await deleteWebhook(id)
   return NextResponse.json({ ok: true })
 })

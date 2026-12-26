@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { applyProductCostToOrders, listProductCosts, orderedProductNames, upsertProductCost } from '@/lib/repo/integrations'
 import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
@@ -8,33 +9,17 @@ export const dynamic = 'force-dynamic'
 export const GET = route({ auth: 'panel' }, async ({ req }) => {
   const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
   await initDb()
-  const costs = await db.execute({ sql: `SELECT * FROM product_costs WHERE dashboard_id = ?`, args: [dashboardId] })
-  const products = await db.execute({
-    sql: `SELECT DISTINCT product_name FROM order_items WHERE dashboard_id = ? ORDER BY product_name`,
-    args: [dashboardId],
-  })
-  return NextResponse.json({ costs: costs.rows, products: (products.rows as any[]).map((p) => p.product_name) })
+  const costs = await listProductCosts(dashboardId)
+  const products = await orderedProductNames(dashboardId)
+  return NextResponse.json({ costs, products: products.map((p) => p.product_name) })
 })
 
 export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), productName: z.any(), costCents: z.any(), taxPercent: z.any(), applyToExisting: z.any() }) }, async ({ body }) => {
   const { dashboardId, productName, costCents, taxPercent, applyToExisting } = body
   await initDb()
-  await db.execute({
-    sql: `INSERT INTO product_costs (dashboard_id, product_name, cost_cents, tax_percent) VALUES (?,?,?,?)
-          ON CONFLICT (dashboard_id, product_name) DO UPDATE SET cost_cents = excluded.cost_cents, tax_percent = excluded.tax_percent`,
-    args: [dashboardId, productName, Math.round(costCents || 0), Number(taxPercent || 0)],
-  })
+  const cost = Math.round(costCents || 0), tax = Number(taxPercent || 0)
+  await upsertProductCost(dashboardId, productName, cost, tax)
 
-  // Recalcula pedidos ja gravados, senao o custo so vale daqui pra frente.
-  if (applyToExisting) {
-    await db.execute({
-      sql: `UPDATE orders SET
-              cost_cents = ?,
-              tax_cents = CAST(net_cents * ? / 100 AS INTEGER)
-            WHERE dashboard_id = ?
-              AND id IN (SELECT order_id FROM order_items WHERE dashboard_id = ? AND product_name = ?)`,
-      args: [Math.round(costCents || 0), Number(taxPercent || 0), dashboardId, dashboardId, productName],
-    })
-  }
+  if (applyToExisting) await applyProductCostToOrders(dashboardId, productName, cost, tax)
   return NextResponse.json({ ok: true })
 })
