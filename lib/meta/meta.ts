@@ -1,9 +1,9 @@
 import { seal } from '../auth/secret-box'
 import { landingKey } from '../tracking/attribution'
 import { db, initDb, newId } from '../db'
+import { GRAPH, MetaApiError, metaRequest } from './client'
 
-const VERSION = process.env.META_API_VERSION || 'v21.0'
-export const GRAPH = `https://graph.facebook.com/${VERSION}`
+export { GRAPH }
 
 function centsFromMetaBudget(value: unknown) {
   if (value == null || value === '') return null
@@ -45,26 +45,11 @@ function actionValue(actions: InsightRow['actions'], types: string[]) {
 }
 
 export async function graph<T>(url: string): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    let res: Response
-    try {
-      res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(30000) })
-    } catch (e: any) {
-      // Queda de rede/timeout. A mensagem nao inclui a URL, que carrega o token.
-      if (attempt >= 3) throw new Error(`Meta API sem resposta: ${e?.message || 'falha de rede'}`)
-      await new Promise((resolve) => setTimeout(resolve, attempt * 1000))
-      continue
-    }
-    const json: any = await res.json().catch(() => null)
-    if (res.ok && json && !json.error) return json as T
-
-    // Falhas temporarias da Meta (is_transient, codigos 1 e 2, HTTP 5xx) costumam passar na segunda tentativa.
-    const error = json?.error
-    const transient = error?.is_transient || [1, 2].includes(error?.code) || res.status >= 500
-    if (!transient || attempt >= 3) {
-      throw new Error(`Meta API: ${error?.message || `HTTP ${res.status}`}`)
-    }
-    await new Promise((resolve) => setTimeout(resolve, attempt * 1000))
+  try {
+    return await metaRequest<T>(url)
+  } catch (e) {
+    if (!(e instanceof MetaApiError)) throw e
+    throw e.withMessage(e.network ? `Meta API sem resposta: ${e.message}` : `Meta API: ${e.message}`)
   }
 }
 

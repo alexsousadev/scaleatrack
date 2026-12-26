@@ -6,6 +6,7 @@ import {
   type SavedLaunchPage,
 } from './launch'
 import { GRAPH, graph, graphAll } from '../meta/meta'
+import { MetaApiError, VIDEO_GRAPH, metaRequest } from '../meta/client'
 import { budgetRoom } from '../rules/budget-cap'
 
 type Result = { ids: Record<string, string>; warnings: string[]; active?: boolean; error?: string }
@@ -29,24 +30,26 @@ async function post<T = any>(path: string, token: string, body: Record<string, u
     for (const [k, v] of Object.entries(body)) if (v !== undefined) payload.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v))
   }
   payload.set('access_token', token)
-  let res: Response
   try {
-    res = await fetch(`${base}/${path}`, { method: 'POST', body: payload, cache: 'no-store', signal: AbortSignal.timeout(30000) })
-  } catch {
-    throw new LaunchError('A Meta não respondeu a tempo.', 'O último item pode ter sido criado mesmo assim. Confira no Gerenciador de Anúncios antes de continuar, para não duplicar.')
+    return await metaRequest<T>(`${base}/${path}`, { method: 'POST', body: payload })
+  } catch (err) {
+    if (!(err instanceof MetaApiError) || err.network) {
+      throw new LaunchError('A Meta não respondeu a tempo.', 'O último item pode ter sido criado mesmo assim. Confira no Gerenciador de Anúncios antes de continuar, para não duplicar.')
+    }
+    throw metaFailure(err)
   }
-  const json: any = await res.json().catch(() => null)
-  if (res.ok && json && !json.error) return json as T
-  const e = json?.error
-  if (e?.error_subcode === DEV_MODE) {
-    throw new LaunchError(
+}
+
+function metaFailure(e: MetaApiError) {
+  if (e.subcode === DEV_MODE) {
+    return new LaunchError(
       'O aplicativo da Meta ligado a este painel está em modo de desenvolvimento, e a Meta não deixa criar anúncios assim.',
       'Em developers.facebook.com, abra o aplicativo, preencha a URL da política de privacidade em Configurações > Básico e mude o modo do aplicativo para Ativo. Depois clique em publicar de novo.',
     )
   }
-  if (e?.code === 190) throw new LaunchError('O token da Meta venceu ou foi trocado.', 'Conecte a conta de novo em Integrações.')
-  if ([10, 200, 294].includes(e?.code)) throw new LaunchError(`A Meta negou a permissão: ${e.error_user_msg || e.message}`, 'O token precisa de ads_management e de acesso à conta, à página e ao pixel.')
-  throw new LaunchError([e?.error_user_title, e?.error_user_msg].filter(Boolean).join(': ') || `Meta: ${e?.message || `HTTP ${res.status}`}`)
+  if (e.code === 190) return new LaunchError('O token da Meta venceu ou foi trocado.', 'Conecte a conta de novo em Integrações.')
+  if ([10, 200, 294].includes(e.code as number)) return new LaunchError(`A Meta negou a permissão: ${e.userMessage || e.message}`, 'O token precisa de ads_management e de acesso à conta, à página e ao pixel.')
+  return new LaunchError([e.userTitle, e.userMessage].filter(Boolean).join(': ') || `Meta: ${e.message}`)
 }
 
 export async function launchAccount(dashboardId: string, accountId: string) {
@@ -262,8 +265,6 @@ export async function uploadImage(accountId: string, token: string, bytes: Buffe
   if (!hash) throw new LaunchError('A Meta não confirmou o envio da imagem.')
   return { hash }
 }
-
-const VIDEO_GRAPH = GRAPH.replace('graph.facebook.com', 'graph-video.facebook.com')
 
 export const videoStart = (accountId: string, token: string, size: number) =>
   post(`act_${accountId}/advideos`, token, { upload_phase: 'start', file_size: size }, VIDEO_GRAPH)

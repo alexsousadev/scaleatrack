@@ -1,5 +1,6 @@
 import { unseal } from '../auth/secret-box'
 import { db, initDb } from '../db'
+import { GRAPH, metaRequest } from './client'
 import { discoverMetaAccounts, syncMetaHourly, syncMetaInsights, syncMetaStatuses } from './meta'
 import { syncMetaCountry } from './meta-country'
 import { converter } from '../fx'
@@ -59,10 +60,9 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
       // Sincroniza saldo disponível da conta e informações de cobrança
       let balanceError: string | undefined
       try {
-        const accInfo = await fetch(
-          `https://graph.facebook.com/${process.env.META_API_VERSION || 'v21.0'}/act_${a.account_id}?fields=amount_spent,spend_cap,balance,is_prepay_account,funding_source_details&access_token=${encodeURIComponent(token)}`, { cache: 'no-store', signal: AbortSignal.timeout(30000) }
-        ).then((res) => res.json())
-        if (accInfo.error) throw new Error(accInfo.error.message || 'Falha ao atualizar saldo na Meta')
+        const accInfo = await metaRequest<any>(
+          `${GRAPH}/act_${a.account_id}?fields=amount_spent,spend_cap,balance,is_prepay_account,funding_source_details&access_token=${encodeURIComponent(token)}`,
+        )
         if (accInfo && !accInfo.error) {
           const isPrepay = Boolean(accInfo.is_prepay_account)
           let balanceCents = 0

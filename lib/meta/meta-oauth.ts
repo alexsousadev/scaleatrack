@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'crypto'
 import type { NextRequest } from 'next/server'
 import { db, initDb, newId } from '../db'
 import { GRAPH, listMetaAdAccountsWithDiagnostics } from './meta'
+import { MetaApiError, metaRequest } from './client'
 import { seal } from '../auth/secret-box'
 import { parseBase } from '../orders/integration-url'
 
@@ -49,10 +50,12 @@ export function metaAuthUrl(redirectUri: string, state: string) {
 }
 
 async function graphGet(url: URL) {
-  const res = await fetch(url, { cache: 'no-store' })
-  const j: any = await res.json().catch(() => ({}))
-  if (!res.ok || j.error) throw new Error(`Meta API: ${j.error?.message || res.statusText}`)
-  return j
+  try {
+    return await metaRequest<any>(url)
+  } catch (e) {
+    if (e instanceof MetaApiError && !e.network) throw e.withMessage(`Meta API: ${e.message}`)
+    throw e
+  }
 }
 
 export async function exchangeCode(code: string, redirectUri: string): Promise<string> {

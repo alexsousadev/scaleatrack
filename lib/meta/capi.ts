@@ -1,8 +1,8 @@
 import { unseal } from '../auth/secret-box'
 import { createHash } from 'crypto'
 import { db, initDb, newId } from '../db'
+import { GRAPH, MetaApiError, metaRequest } from './client'
 
-const VERSION = process.env.META_API_VERSION || 'v21.0'
 
 const sha256 = (v: string) => createHash('sha256').update(v.trim().toLowerCase()).digest('hex')
 /** "João" e "joao" precisam dar o mesmo hash: a Meta casa nomes sem acento e sem espaco. */
@@ -223,20 +223,19 @@ async function sendEvent(row: any, pixels: Pixels): Promise<string | null> {
   let error: string | null = null
   for (const t of ready) {
     try {
-      const res = await fetch(`https://graph.facebook.com/${VERSION}/${t.platform_pixel_id}/events`, {
+      await metaRequest(`${GRAPH}/${t.platform_pixel_id}/events`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(15000),
+        timeoutMs: 15000,
+        attempts: 1,
         body: JSON.stringify({
           data: [data],
           access_token: t.capi_token,
           ...(t.test_code ? { test_event_code: t.test_code } : {}),
         }),
+        headers: { 'Content-Type': 'application/json' },
       })
-      const json: any = await res.json().catch(() => null)
-      if (!res.ok || json?.error) error = json?.error?.error_user_msg || json?.error?.message || `HTTP ${res.status}`
     } catch (e: any) {
-      error = e?.message || 'falha de rede'
+      error = (e instanceof MetaApiError && e.userMessage) || e?.message || 'falha de rede'
     }
   }
   return error

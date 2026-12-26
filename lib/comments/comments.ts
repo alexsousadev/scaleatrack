@@ -10,6 +10,7 @@ import {
   type CommentStatus,
 } from './comments-config'
 import { GRAPH, graph, graphAll } from '../meta/meta'
+import { MetaApiError, metaRequest } from '../meta/client'
 import { unseal } from '../auth/secret-box'
 
 export { REQUIRED_COMMENT_PERMS, type CommentDiagnostic, type CommentPageError, type CommentStatus }
@@ -116,10 +117,12 @@ function isFatalCommentError(message: string): boolean {
 
 async function metaPost(path: string, token: string, body: Record<string, string>) {
   const payload = new URLSearchParams({ ...body, access_token: token })
-  const res = await fetch(`${GRAPH}/${path}`, { method: 'POST', body: payload, cache: 'no-store', signal: AbortSignal.timeout(20000) })
-  const json: any = await res.json().catch(() => null)
-  if (!res.ok || !json || json.error) throw new Error(`Meta API: ${json?.error?.message || `HTTP ${res.status}`}`)
-  return json
+  try {
+    return await metaRequest(`${GRAPH}/${path}`, { method: 'POST', body: payload, timeoutMs: 20000 })
+  } catch (e) {
+    if (e instanceof MetaApiError && !e.network) throw e.withMessage(`Meta API: ${e.message}`)
+    throw e
+  }
 }
 
 function registerPages(target: Map<string, string>, list: any[]) {
