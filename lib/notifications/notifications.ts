@@ -103,7 +103,8 @@ export async function notifyOrder(dashboardId: string, platform: string, order: 
   const type = KINDS[order.status]
   if (!type) return
   // As plataformas reenviam vendas antigas: so avisa do que aconteceu nas ultimas 24h.
-  const happened = order.status === 'paid' ? order.approvedAt || order.createdAt : type.kind === 'refund' ? order.refundedAt : order.createdAt
+  // Venda paga vale pela data da aprovacao (ou agora, se o aviso nao trouxe): pagamento tardio de um Pix antigo e novidade.
+  const happened = order.status === 'paid' ? order.approvedAt : type.kind === 'refund' ? order.refundedAt : order.createdAt
   if (happened && Date.now() - new Date(happened).getTime() > 864e5) return
 
   const settings = await getSettings()

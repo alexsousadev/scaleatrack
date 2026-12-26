@@ -20,5 +20,5 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
     return NextResponse.json({ cursor: await latestNotificationId(), items: [] })
   }
   const rows = await notificationsAfter(Number(cursor) || 0)
-  return NextResponse.json({ cursor: rows.length ? Number(rows[rows.length - 1].id) : Number(cursor) || 0, items: rows.filter((n) => !n.silent) })
+  return NextResponse.json({ cursor: rows.length ? Number(rows[rows.length - 1].id) : Number(cursor) || 0, items: rows.map((n) => ({ ...n, silent: !!n.silent })) })
 })

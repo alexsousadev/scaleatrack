@@ -8,7 +8,7 @@ import Icon from '../ui/icons'
 import { isPrivate } from './private-mode'
 import { usePanel } from '../ui/ui'
 
-type Notice = { id: number; dashboard_id: string; kind: string; title: string; body: string }
+type Notice = { id: number; dashboard_id: string; kind: string; title: string; body: string; silent?: boolean }
 
 export function NoticeCard({ notice, onClose }: { notice: Pick<Notice, 'kind' | 'title' | 'body'>; onClose?: () => void }) {
   const bad = notice.kind === 'refund'
@@ -26,7 +26,7 @@ export function NoticeCard({ notice, onClose }: { notice: Pick<Notice, 'kind' | 
   )
 }
 
-/** Consulta os avisos de todas as operacoes a cada 45s (so a aba lider, visivel) enquanto o painel estiver aberto. */
+/** Consulta os avisos de todas as operacoes a cada 30s (so a aba lider, visivel) enquanto o painel estiver aberto. */
 export default function SaleNotifier() {
   const { setDashboardId } = usePanel()
   const [notices, setNotices] = useState<Notice[]>([])
@@ -45,9 +45,12 @@ export default function SaleNotifier() {
     const loadSettings = () => fetch('/api/notifications/settings').then((r) => r.json()).then((j) => { if (j.settings) settings.current = j.settings }).catch(() => {})
 
     // Mostra os avisos (da consulta desta aba ou repassados pela aba lider).
-    const show = (raw: Notice[]) => {
+    const show = (all: Notice[]) => {
+      // Aviso silencioso (horario de silencio, push desligado) nao aparece nem toca, mas atualiza as telas.
+      if (all.some((n) => n.kind === 'sale' || n.kind === 'refund')) window.dispatchEvent(new Event('scaletrack:sale'))
+      if (all.some((n) => n.kind === 'rule')) window.dispatchEvent(new Event('scaletrack:meta-sync'))
       // Produto novo ainda nao esta na lista de nomes: com o olho ligado, o aviso mostra so o valor.
-      const items = raw.map((n) => (isPrivate() && n.kind !== 'summary' ? { ...n, body: '' } : n))
+      const items = all.filter((n) => !n.silent).map((n) => (isPrivate() && n.kind !== 'summary' ? { ...n, body: '' } : n))
       if (!items.length) return
       setNotices((list) => [...list, ...items].slice(-4))
       const timer = window.setTimeout(() => {
@@ -55,9 +58,6 @@ export default function SaleNotifier() {
         setNotices((list) => list.filter((n) => !items.some((i) => i.id === n.id)))
       }, 12000)
       timers.add(timer)
-      // Venda e estorno mudam so resumo e pedidos; regra executada pode ter mexido nas campanhas.
-      if (items.some((n) => n.kind === 'sale' || n.kind === 'refund')) window.dispatchEvent(new Event('scaletrack:sale'))
-      if (items.some((n) => n.kind === 'rule')) window.dispatchEvent(new Event('scaletrack:meta-sync'))
       if (items.some((n) => n.kind === 'sale')) soundOnce(items[items.length - 1].id, settings.current)
     }
 
@@ -107,7 +107,7 @@ export default function SaleNotifier() {
 
     loadSettings()
     claim()
-    const poll = window.setInterval(() => { void check() }, 45000)
+    const poll = window.setInterval(() => { void check() }, 30000)
     const onChange = () => { loadSettings() }
     channel?.addEventListener('message', onMessage)
     document.addEventListener('visibilitychange', onVisibility)
