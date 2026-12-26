@@ -3,7 +3,7 @@ import { db, newId } from '@/lib/db'
 import { MetaApiError } from '@/lib/meta/client'
 import { graph, graphAll, syncMetaInsights } from '@/lib/meta/meta'
 import { syncEnabledMetaAccounts } from '@/lib/meta/meta-sync'
-import { freshDashboard, rejection, stubFetch } from './helpers'
+import { batchReply, freshDashboard, rejection, stubFetch } from './helpers'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -104,9 +104,9 @@ describe('syncEnabledMetaAccounts', () => {
   it('sincroniza saldo e gasto e marca insights_synced_at', async () => {
     const d = await freshDashboard()
     await account(d)
-    stubFetch((url) => {
+    stubFetch((url, init) => {
       if (url.includes('/insights')) return Response.json({ data: [insight()] })
-      if (url.includes('amount_spent')) return Response.json({ is_prepay_account: false, balance: '4500', amount_spent: '100', spend_cap: '0' })
+      if (init?.method === 'POST') return Response.json(batchReply(init, (u) => u.includes('amount_spent') ? { is_prepay_account: false, balance: '4500', amount_spent: '100', spend_cap: '0' } : { data: [] }))
       return Response.json({ data: [] })
     })
     const r = await syncEnabledMetaAccounts(3, d)
@@ -121,9 +121,9 @@ describe('syncEnabledMetaAccounts', () => {
   it('erro da Meta no gasto vira erro do resultado e nao marca como sincronizado', async () => {
     const d = await freshDashboard()
     await account(d)
-    stubFetch((url) => url.includes('/insights')
+    stubFetch((url, init) => url.includes('/insights')
       ? Response.json({ error: { message: 'Unsupported get request', code: 100 } }, { status: 400 })
-      : url.includes('amount_spent') ? Response.json({ balance: '0' }) : Response.json({ data: [] }))
+      : Response.json(batchReply(init, (u) => u.includes('amount_spent') ? { balance: '0' } : { data: [] })))
     const r = await syncEnabledMetaAccounts(3, d)
     expect(r.ok).toBe(false)
     expect(r.results[0].error).toContain('gasto: Meta API: Unsupported get request')

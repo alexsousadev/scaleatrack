@@ -10,6 +10,6 @@ export const maxDuration = 300
 /** Atualiza o gasto antes, senao o lucro do resumo sai maior que o real. */
 export const GET = route({ auth: 'cron' }, async () => {
   if (!(await getSettings()).summaryHours.length) return NextResponse.json({ summaries: 0 })
-  await syncEnabledMetaAccounts(1).catch((e) => console.warn('Resumo, sync:', e?.message))
+  await syncEnabledMetaAccounts(1, undefined, undefined, { mode: 'light' }).catch((e) => console.warn('Resumo, sync:', e?.message))
   return NextResponse.json(await sendDueSummaries())
 })

@@ -19,7 +19,7 @@ export const ruleOffers = (offerId: string) => offerId.split(',').filter(Boolean
 export type Rule = { id: string; dashboardId: string; offerId: string; name: string; config: RuleConfig; enabled: boolean; live: boolean; lastRunAt: string | null; lastResult: string | null; startedAt: string }
 export type Verdict = { id: string; name: string; accountId: string; offer: string | null; values: Values; outcome: 'act' | 'skip'; detail: string }
 
-const FRESH_MIN = 10
+const FRESH_MIN = Number(process.env.RULES_FRESH_MINUTES) > 0 ? Math.floor(Number(process.env.RULES_FRESH_MINUTES)) : 15
 const MAX_ITEMS = 40
 
 type RuleObjectRow = { object_id: string; name: string; status: string | null; effective_status: string | null; account_id: string; campaign_id: string | null; budget_cents: number | null; bid_amount_cents: number | null }
@@ -164,7 +164,7 @@ async function freshAccounts(dashboardId: string): Promise<{ ready: Set<string>;
   const stale = (await read()).filter((a) => Number(a.fresh) !== 1)
   const broken = new Set<string>()
   await Promise.all(stale.map(async (a) => {
-    const r = await syncEnabledMetaAccounts(1, dashboardId, String(a.account_id)).catch(() => null)
+    const r = await syncEnabledMetaAccounts(1, dashboardId, String(a.account_id), { mode: 'light' }).catch(() => null)
     if (!r || r.results.some((x: any) => x.error)) broken.add(String(a.account_id))
   }))
   const now = await read()

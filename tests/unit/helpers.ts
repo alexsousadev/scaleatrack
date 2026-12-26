@@ -45,3 +45,9 @@ export function stubFetch(handler: (url: string, init?: RequestInit) => Response
 }
 
 export const rejection = (p: Promise<unknown>) => p.then(() => { throw new Error('esperava rejeicao') }, (e: unknown) => e as MetaApiError)
+
+/** Responde um POST /?batch= montando cada sub-resposta com o corpo que o handler der para a relative_url. */
+export function batchReply(init: RequestInit | undefined, body: (relativeUrl: string) => unknown) {
+  const reqs: { relative_url: string }[] = JSON.parse(new URLSearchParams(String(init?.body)).get('batch') || '[]')
+  return reqs.map((r) => ({ code: 200, body: JSON.stringify(body(r.relative_url)) }))
+}

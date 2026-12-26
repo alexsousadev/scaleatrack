@@ -4,10 +4,12 @@ import { unseal } from '../auth/secret-box'
 import { errMessage } from '../errors'
 import { typedRows } from '../db/query'
 import type { AdAccountRow } from '../db/types'
-import type { MetaAccountBilling } from './types'
 import { db, initDb } from '../db'
-import { GRAPH, metaRequest } from './client'
-import { discoverMetaAccounts, syncMetaHourly, syncMetaInsights, syncMetaStatuses } from './meta'
+import { metaUnderPressure, takeRegainAt } from './client'
+import { MetaApiError } from './client'
+import { discoverMetaAccounts, fetchAccountBatch, syncMetaHourly, syncMetaInsights, syncMetaStatuses } from './meta'
+import type { AccountBatch } from './meta'
+import { singleFlight } from './sync-guard'
 import { syncMetaCountry } from './meta-country'
 import { converter } from '../fx'
 import { repairCurrency } from '../orders/orders'
@@ -21,8 +23,18 @@ type SyncAccount = AdAccountRow & {
 const INSIGHTS_VERSION = 1
 
 const DISCOVER_EVERY_MS = 864e5
+const PRESSURE_PAUSE_MS = 3000
+const num = (v: string | undefined, def: number) => (Number(v) > 0 ? Number(v) : def)
 
-export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: string, accountId?: string, opts: { discover?: boolean } = {}) {
+/**
+ * light: so os insights (regras e resumo diario). standard: saldo, status ativos/pausados e insights.
+ * heavy: tudo, inclusive arquivados, criativos, gasto por hora e por pais. standard vira heavy a cada META_FULL_SYNC_HOURS.
+ */
+export type SyncMode = 'light' | 'standard' | 'heavy'
+const RANK: Record<SyncMode, number> = { light: 0, standard: 1, heavy: 2 }
+
+export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: string, accountId?: string, opts: { discover?: boolean; mode?: SyncMode } = {}) {
+  const requested: SyncMode = opts.mode ?? 'standard'
   await initDb()
   const days = Math.min(Math.max(Number(daysInput) || 3, 1), 90)
 
@@ -54,9 +66,28 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
     args: [dashboardId, accountId].filter(Boolean) as string[],
   })
 
-  type SyncResult = { account: string; name?: string | null; error?: string; balanceError?: string; statuses?: number; insightRows?: number; objects?: number }
+  type SyncResult = { account: string; name?: string | null; error?: string; balanceError?: string; statuses?: number; insightRows?: number; objects?: number; mode?: SyncMode; skipped?: string }
   const results: SyncResult[] = []
-  const syncAccount = async (a: SyncAccount) => {
+  const fullEveryMs = num(process.env.META_FULL_SYNC_HOURS, 6) * 3600_000
+  const syncAccount = async (a: SyncAccount): Promise<SyncResult> => {
+    const blockedUntil = Number(await getSetting(`meta_regain:${a.account_id}`)) || 0
+    if (blockedUntil > Date.now()) {
+      const until = new Date(blockedUntil).toISOString()
+      console.warn(`Meta: conta ${a.account_id} em limite de uso, sync adiado ate ${until}`)
+      return { account: a.account_id, name: a.name, error: `Limite de uso da Meta: tente de novo apos ${until}`, skipped: 'rate-limit' }
+    }
+    let mode = requested
+    if (mode === 'standard' && Date.now() - (Number(await getSetting(`meta_full_sync:${a.id}`)) || 0) >= fullEveryMs) mode = 'heavy'
+    let throttled = false
+    const guarded = await singleFlight(`${a.dashboard_id}:${a.account_id}`, RANK[mode], () => runAccount(a, mode, () => { throttled = true }))
+    const regain = takeRegainAt(String(a.account_id)) ?? (throttled ? Date.now() + 5 * 60_000 : undefined)
+    if (regain) {
+      await setSetting(`meta_regain:${a.account_id}`, String(regain))
+      console.warn(`Meta: conta ${a.account_id} limitada ate ${new Date(regain).toISOString()}`)
+    }
+    return guarded ?? { account: a.account_id, name: a.name, mode, error: 'Sync da conta ja em andamento em outro processo', skipped: 'busy' }
+  }
+  const runAccount = async (a: SyncAccount, mode: SyncMode, onThrottle: () => void): Promise<SyncResult> => {
     const tz = Number(a.tz_offset ?? -3)
     const now = new Date(Date.now() + tz * 3600 * 1000)
     const until = now.toISOString().slice(0, 10)
@@ -75,69 +106,84 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
     try {
       const token = unseal(a.access_token) || process.env.META_ACCESS_TOKEN
       if (!token) throw new Error('sem token')
-      // Sincroniza saldo disponível da conta e informações de cobrança
+      const target = { dashboardId: String(a.dashboard_id), accountId: String(a.account_id), accessToken: token }
+      const errors: string[] = []
+      const full = mode === 'heavy'
+      let batch: AccountBatch | null = null
       let balanceError: string | undefined
-      try {
-        const accInfo = await metaRequest<MetaAccountBilling>(
-          `${GRAPH}/act_${a.account_id}?fields=amount_spent,spend_cap,balance,is_prepay_account,funding_source_details&access_token=${encodeURIComponent(token)}`,
-        )
-        if (accInfo) {
-          const isPrepay = Boolean(accInfo.is_prepay_account)
-          let balanceCents = 0
-          const fs = accInfo.funding_source_details
-          const display = fs?.display_string ? fs.display_string.replace(/\u00A0/g, ' ') : null
-          const spendCap = Number(accInfo.spend_cap) || 0
-          const amountSpent = Number(accInfo.amount_spent) || 0
+      if (mode !== 'light') {
+        batch = await fetchAccountBatch(target.accountId, token, full).catch((e) => {
+          errors.push(`status: ${e?.message || 'falha'}`)
+          balanceError = errMessage(e) || 'Falha ao atualizar saldo'
+          if (e instanceof MetaApiError && e.code != null && [4, 17, 32, 613].includes(e.code)) onThrottle()
+          return null
+        })
+      }
+      // Saldo disponível da conta e informações de cobrança, vindos do mesmo batch dos status.
+      if (batch) {
+        try {
+          if (batch.billing.error) throw batch.billing.error
+          const accInfo = batch.billing.data
+          if (accInfo) {
+            const isPrepay = Boolean(accInfo.is_prepay_account)
+            let balanceCents = 0
+            const fs = accInfo.funding_source_details
+            const display = fs?.display_string ? fs.display_string.replace(/\u00A0/g, ' ') : null
+            const spendCap = Number(accInfo.spend_cap) || 0
+            const amountSpent = Number(accInfo.amount_spent) || 0
 
-          if (isPrepay) {
-            // Em conta pré-paga, saldo disponível vem em display_string ou spend_cap - amount_spent
-            if (display) {
-              // R$ 1.234,56 / US$1,234.56 / €12,50: o ultimo separador com 2 casas e o decimal.
-              const m = display.match(/(?:R\$|US\$|\$|€|£|[A-Z]{3})\s*([\d.,]+)/i)
-              if (m) {
-                const raw = m[1]
-                const cut = Math.max(raw.lastIndexOf('.'), raw.lastIndexOf(','))
-                const decimal = cut >= 0 && raw.length - cut - 1 <= 2
-                const numStr = decimal ? `${raw.slice(0, cut).replace(/[.,]/g, '')}.${raw.slice(cut + 1)}` : raw.replace(/[.,]/g, '')
-                const val = parseFloat(numStr)
-                if (!isNaN(val)) balanceCents = Math.round(val * 100)
+            if (isPrepay) {
+              // Em conta pré-paga, saldo disponível vem em display_string ou spend_cap - amount_spent
+              if (display) {
+                // R$ 1.234,56 / US$1,234.56 / €12,50: o ultimo separador com 2 casas e o decimal.
+                const m = display.match(/(?:R\$|US\$|\$|€|£|[A-Z]{3})\s*([\d.,]+)/i)
+                if (m) {
+                  const raw = m[1]
+                  const cut = Math.max(raw.lastIndexOf('.'), raw.lastIndexOf(','))
+                  const decimal = cut >= 0 && raw.length - cut - 1 <= 2
+                  const numStr = decimal ? `${raw.slice(0, cut).replace(/[.,]/g, '')}.${raw.slice(cut + 1)}` : raw.replace(/[.,]/g, '')
+                  const val = parseFloat(numStr)
+                  if (!isNaN(val)) balanceCents = Math.round(val * 100)
+                }
               }
+              if (balanceCents === 0 && spendCap > 0 && spendCap > amountSpent) {
+                balanceCents = spendCap - amountSpent
+              }
+            } else {
+              // Em conta pós-paga, accInfo.balance representa o valor já gasto a ser debitado na fatura atual
+              balanceCents = Number(accInfo.balance) || 0
             }
-            if (balanceCents === 0 && spendCap > 0 && spendCap > amountSpent) {
-              balanceCents = spendCap - amountSpent
-            }
-          } else {
-            // Em conta pós-paga, accInfo.balance representa o valor já gasto a ser debitado na fatura atual
-            balanceCents = Number(accInfo.balance) || 0
-          }
 
-          await db.execute({
-            sql: `UPDATE ad_accounts 
-                  SET balance_cents = ?, funding_source_label = ?, is_prepay = ?, spend_cap_cents = ?, amount_spent_cents = ? 
-                  WHERE id = ?`,
-            args: [balanceCents, display, isPrepay ? 1 : 0, spendCap, amountSpent, a.id],
-          })
+            await db.execute({
+              sql: `UPDATE ad_accounts 
+                    SET balance_cents = ?, funding_source_label = ?, is_prepay = ?, spend_cap_cents = ?, amount_spent_cents = ? 
+                    WHERE id = ?`,
+              args: [balanceCents, display, isPrepay ? 1 : 0, spendCap, amountSpent, a.id],
+            })
+          }
+        } catch (e) {
+          balanceError = errMessage(e) || 'Falha ao atualizar saldo'
         }
-      } catch (e) {
-        balanceError = errMessage(e) || 'Falha ao atualizar saldo'
       }
 
       // Status primeiro: e rapido e e o que marca as campanhas como ativas na tela.
       // Uma etapa com erro nao impede a outra de atualizar.
-      const target = { dashboardId: String(a.dashboard_id), accountId: String(a.account_id), accessToken: token }
-      const errors: string[] = []
-      const statuses = await syncMetaStatuses(target).catch((e) => {
-        errors.push(`status: ${e?.message || 'falha'}`)
-        return 0
-      })
+      const statuses = batch
+        ? await syncMetaStatuses({ ...target, full, batch }).catch((e) => {
+            errors.push(`status: ${e?.message || 'falha'}`)
+            return 0
+          })
+        : undefined
       const insights = async () => {
         const toCurrency = await converter(from, currency, since, until)
         const tax = 1 + (Number(a.tax_percent) || 0) / 100
         const convert = (cents: number, date: string) => Math.round(toCurrency(cents, date) * tax)
         const done = await syncMetaInsights({ ...target, since, until, convert })
-        const recent = new Date(now.getTime() - 2 * 864e5).toISOString().slice(0, 10)
-        await syncMetaHourly({ ...target, since: recent, until, convert }).catch((e) => console.warn('Gasto por hora:', e?.message))
-        await syncMetaCountry({ ...target, since, until, convert }).catch((e) => console.warn('Gasto por pais:', e?.message))
+        if (full) {
+          const recent = new Date(now.getTime() - 2 * 864e5).toISOString().slice(0, 10)
+          await syncMetaHourly({ ...target, since: recent, until, convert }).catch((e) => console.warn('Gasto por hora:', e?.message))
+          await syncMetaCountry({ ...target, since, until, convert }).catch((e) => console.warn('Gasto por pais:', e?.message))
+        }
         return done
       }
       const r = await insights().catch((e) => {
@@ -148,14 +194,25 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
         await db.execute({ sql: `UPDATE ad_accounts SET insights_synced_at = datetime('now'), spend_currency = ?, insights_version = ? WHERE id = ? AND COALESCE(spend_currency_set, '') = ? AND tax_percent = ?`, args: [currency, INSIGHTS_VERSION, a.id, a.spend_currency_set || '', Number(a.tax_percent) || 0] })
       }
 
-      results.push({ account: a.account_id, name: a.name, ...r, statuses, balanceError, error: errors.join(' | ') || undefined })
+      if (full && !errors.length) await setSetting(`meta_full_sync:${a.id}`, String(Date.now()))
+      return { account: a.account_id, name: a.name, ...r, statuses, balanceError, mode, error: errors.join(' | ') || undefined }
     } catch (e) {
-      results.push({ account: a.account_id, name: a.name, error: errMessage(e) || 'falha' })
+      return { account: a.account_id, name: a.name, mode, error: errMessage(e) || 'falha' }
     }
   }
-  // Tres contas por vez: mais rapido sem estourar o limite de consultas da Meta.
+  // Ate 3 contas por vez; com a Meta acima de 80% de uso fica uma so, com pausa entre elas.
   const queue = [...typedRows<SyncAccount>(accounts)]
-  await Promise.all(Array.from({ length: 3 }, async () => { for (let a; (a = queue.shift()); ) await syncAccount(a) }))
+  const workers = num(process.env.META_SYNC_CONCURRENCY, 3)
+  await Promise.all(Array.from({ length: workers }, async (_, i) => {
+    for (let a; queue.length; ) {
+      if (metaUnderPressure()) {
+        if (i > 0) return
+        await new Promise((r) => setTimeout(r, PRESSURE_PAUSE_MS))
+      }
+      if (!(a = queue.shift())) return
+      results.push(await syncAccount(a))
+    }
+  }))
 
   return {
     ok: !warnings.length && !results.some((r) => r.error || r.balanceError),

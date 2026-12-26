@@ -1,9 +1,10 @@
 import { seal } from '../auth/secret-box'
 import { landingKey } from '../tracking/attribution'
 import { db, initDb, newId } from '../db'
-import { GRAPH, MetaApiError, metaRequest } from './client'
+import { GRAPH, MetaApiError, metaBatch, metaRequest } from './client'
+import type { MetaBatchResult } from './client'
 import type { Args } from '../db/query'
-import type { MetaActivity, MetaAd, MetaAdSet, MetaBusiness, MetaCampaign, MetaCreative, MetaGraphAdAccount, MetaInsight, MetaPaging, MetaPermission } from './types'
+import type { MetaAccountBilling, MetaActivity, MetaAd, MetaAdSet, MetaBusiness, MetaCampaign, MetaCreative, MetaGraphAdAccount, MetaInsight, MetaPaging, MetaPermission } from './types'
 
 export { GRAPH }
 
@@ -268,18 +269,57 @@ export async function fetchAdChanges(accountId: string, accessToken: string, obj
   return out
 }
 
-/** Status, hierarquia e orcamento atuais - a API de insights nao devolve isso. */
-export async function syncMetaStatuses(opts: { dashboardId: string; accountId: string; accessToken: string }) {
+const CAMPAIGN_FIELDS = 'id,name,status,effective_status,created_time,bid_strategy,daily_budget,lifetime_budget,budget_remaining'
+const ADSET_FIELDS = 'id,name,status,effective_status,bid_amount,bid_strategy,campaign_id,daily_budget,lifetime_budget,budget_remaining'
+const AD_FIELDS = 'id,name,status,effective_status,adset_id,campaign_id,creative'
+const BILLING_FIELDS = 'amount_spent,spend_cap,balance,is_prepay_account,funding_source_details'
+/** Tudo menos ARCHIVED/DELETED: o sync frequente nao precisa do cemiterio da conta. */
+const LIVE_STATUSES = ['ACTIVE', 'PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'PENDING_REVIEW', 'DISAPPROVED', 'PREAPPROVED', 'PENDING_BILLING_INFO', 'IN_PROCESS', 'WITH_ISSUES']
+
+export type AccountBatch = {
+  billing: MetaBatchResult<MetaAccountBilling>
+  campaigns: MetaBatchResult<MetaPaging<MetaCampaign>>
+  adsets: MetaBatchResult<MetaPaging<MetaAdSet>>
+  ads: MetaBatchResult<MetaPaging<MetaAd>>
+}
+
+/** Saldo, campanhas, conjuntos e anuncios da conta em uma chamada. full = inclui arquivados e excluidos. */
+export async function fetchAccountBatch(accountId: string, accessToken: string, full: boolean): Promise<AccountBatch> {
+  const live = (level: string) => full ? '' : `&filtering=${encodeURIComponent(JSON.stringify([{ field: `${level}.effective_status`, operator: 'IN', value: LIVE_STATUSES }]))}`
+  const [billing, campaigns, adsets, ads] = await metaBatch<any>(accessToken, [
+    { relative_url: `act_${accountId}?fields=${BILLING_FIELDS}` },
+    { relative_url: `act_${accountId}/campaigns?fields=${CAMPAIGN_FIELDS}&limit=500${live('campaign')}` },
+    { relative_url: `act_${accountId}/adsets?fields=${ADSET_FIELDS}&limit=500${live('adset')}` },
+    { relative_url: `act_${accountId}/ads?fields=${AD_FIELDS}&limit=500${live('ad')}` },
+  ]).catch((e) => { throw e instanceof MetaApiError ? e.withMessage(e.network ? `Meta API sem resposta: ${e.message}` : `Meta API: ${e.message}`) : e })
+  return { billing, campaigns, adsets, ads }
+}
+
+/** Itens da primeira pagina do batch e das seguintes (paging.next vai pela Graph normal). */
+async function* batchItems<T>(first: MetaBatchResult<MetaPaging<T>>): AsyncGenerator<T[]> {
+  if (first.error) throw first.error.withMessage(`Meta API: ${first.error.message}`)
+  let page: MetaPaging<T> = first.data
+  for (;;) {
+    yield page.data || []
+    if (!page.paging?.next) return
+    page = await graph<MetaPaging<T>>(page.paging.next)
+  }
+}
+
+/**
+ * Status, hierarquia e orcamento atuais - a API de insights nao devolve isso.
+ * full: le tudo (inclusive arquivados), marca como ARCHIVED o que sumiu e busca UTMs dos criativos.
+ */
+export async function syncMetaStatuses(opts: { dashboardId: string; accountId: string; accessToken: string; full?: boolean; batch?: AccountBatch }) {
   const { dashboardId, accountId, accessToken } = opts
-  let campaignsUrl = `${GRAPH}/act_${accountId}/campaigns?fields=id,name,status,effective_status,created_time,bid_strategy,daily_budget,lifetime_budget,budget_remaining&limit=500&access_token=${encodeURIComponent(accessToken)}`
-  let url = `${GRAPH}/act_${accountId}/ads?fields=id,name,status,effective_status,adset_id,campaign_id,creative&limit=500&access_token=${encodeURIComponent(accessToken)}`
+  const full = opts.full ?? true
+  const batch = opts.batch ?? await fetchAccountBatch(accountId, accessToken, full)
   let count = 0
   const stmts: Stmt[] = []
   const startedAt = String((await db.execute(`SELECT datetime('now') AS now`)).rows[0].now)
 
-  while (campaignsUrl) {
-    const page = await graph<MetaPaging<MetaCampaign>>(campaignsUrl)
-    for (const campaign of page.data || []) {
+  for await (const items of batchItems(batch.campaigns)) {
+    for (const campaign of items) {
       const daily = centsFromMetaBudget(campaign.daily_budget)
       const lifetime = centsFromMetaBudget(campaign.lifetime_budget)
       stmts.push({
@@ -304,13 +344,10 @@ export async function syncMetaStatuses(opts: { dashboardId: string; accountId: s
       count++
     }
     await writeBatch(stmts)
-    campaignsUrl = page.paging?.next || ''
   }
 
-  let adsetsUrl = `${GRAPH}/act_${accountId}/adsets?fields=id,name,status,effective_status,bid_amount,bid_strategy,campaign_id,daily_budget,lifetime_budget,budget_remaining&limit=500&access_token=${encodeURIComponent(accessToken)}`
-  while (adsetsUrl) {
-    const page = await graph<MetaPaging<MetaAdSet>>(adsetsUrl)
-    for (const adset of page.data || []) {
+  for await (const items of batchItems(batch.adsets)) {
+    for (const adset of items) {
       const daily = centsFromMetaBudget(adset.daily_budget)
       const lifetime = centsFromMetaBudget(adset.lifetime_budget)
       stmts.push({
@@ -336,12 +373,10 @@ export async function syncMetaStatuses(opts: { dashboardId: string; accountId: s
       count++
     }
     await writeBatch(stmts)
-    adsetsUrl = page.paging?.next || ''
   }
 
-  while (url) {
-    const page = await graph<MetaPaging<MetaAd>>(url)
-    for (const ad of page.data || []) {
+  for await (const items of batchItems(batch.ads)) {
+    for (const ad of items) {
       stmts.push({
         sql: `INSERT INTO ad_objects (dashboard_id, platform, level, object_id, account_id, campaign_id, adset_id, ad_id, name, status, effective_status, creative_id, updated_at)
               VALUES (?, 'meta', 'ad', ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
@@ -355,22 +390,22 @@ export async function syncMetaStatuses(opts: { dashboardId: string; accountId: s
       count++
     }
     await writeBatch(stmts)
-    url = page.paging?.next || ''
   }
-  await writeBatch(stmts)
 
-  // A Meta nao lista objetos excluidos/arquivados. Sem isto eles ficariam ACTIVE pra sempre no painel.
-  // So chega aqui se todas as paginas foram lidas: qualquer erro acima interrompe antes.
-  await db.execute({
-    sql: `UPDATE ad_objects SET status = 'ARCHIVED', effective_status = 'ARCHIVED', updated_at = datetime('now')
-          WHERE dashboard_id = ? AND platform = 'meta' AND account_id = ?
-            AND level IN ('campaign', 'adset', 'ad') AND updated_at < ?
-            AND COALESCE(effective_status, '') NOT IN ('ARCHIVED', 'DELETED')`,
-    args: [dashboardId, accountId, startedAt],
-  })
+  if (full) {
+    // A Meta nao lista objetos excluidos/arquivados. Sem isto eles ficariam ACTIVE pra sempre no painel.
+    // So chega aqui se todas as paginas foram lidas: qualquer erro acima interrompe antes.
+    await db.execute({
+      sql: `UPDATE ad_objects SET status = 'ARCHIVED', effective_status = 'ARCHIVED', updated_at = datetime('now')
+            WHERE dashboard_id = ? AND platform = 'meta' AND account_id = ?
+              AND level IN ('campaign', 'adset', 'ad') AND updated_at < ?
+              AND COALESCE(effective_status, '') NOT IN ('ARCHIVED', 'DELETED')`,
+      args: [dashboardId, accountId, startedAt],
+    })
 
-  // Complementar: sem isto o status e o gasto continuam corretos, entao nao derruba o sync.
-  await syncAdCreatives(dashboardId, accountId, accessToken).catch((e) => console.warn('Criativos da Meta:', e?.message))
+    // Complementar: sem isto o status e o gasto continuam corretos, entao nao derruba o sync.
+    await syncAdCreatives(dashboardId, accountId, accessToken).catch((e) => console.warn('Criativos da Meta:', e?.message))
+  }
   return count
 }
 
