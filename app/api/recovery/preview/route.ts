@@ -7,7 +7,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /** Previa com dados de exemplo, usando o texto ainda nao salvo que a tela mandar. */
-export const POST = route({ auth: 'panel', body: z.looseObject({ lang: z.any(), step: z.any(), templates: z.any(), variant: z.any(), variants: z.any() }).optional() }, async ({ body: input }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ lang: z.any().optional(), step: z.any().optional(), templates: z.any().optional(), variant: z.any().optional(), variants: z.any().optional() }).optional() }, async ({ body: input }) => {
   const body: any = input ?? {}
   const saved = await getRecovery()
   const s = cleanRecovery({ ...saved, templates: body.templates ?? saved.templates, variants: body.variants ?? saved.variants }, saved)

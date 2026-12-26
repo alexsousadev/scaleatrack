@@ -6,7 +6,7 @@ import { route, z } from '@/lib/http/route'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z.looseObject({ dashboardId: z.any(), id: z.any(), count: z.any(), nameBase: z.any(), keepStartAt: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional(), count: z.any().optional(), nameBase: z.any().optional(), keepStartAt: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, id, count, nameBase, keepStartAt } = body
   const { created } = await duplicateLaunchDrafts(String(dashboardId || ''), String(id || ''), {
     count: count !== undefined ? Number(count) : undefined,

@@ -28,7 +28,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ campaigns: rows })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ adId: z.any(), adsetId: z.any(), campaignId: z.any(), dashboardId: z.any(), orderId: z.any(), undo: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ adId: z.any().optional(), adsetId: z.any().optional(), campaignId: z.any().optional(), dashboardId: z.any().optional(), orderId: z.any().optional(), undo: z.any().optional() }) }, async ({ body }) => {
   const b = body
   await initDb()
   const id = String(b.orderId || ''), dashboardId = String(b.dashboardId || '')

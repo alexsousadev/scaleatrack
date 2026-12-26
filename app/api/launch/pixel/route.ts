@@ -6,7 +6,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z.looseObject({ dashboardId: z.any(), accountId: z.any(), name: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z.looseObject({ dashboardId: z.any().optional(), accountId: z.any().optional(), name: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, accountId, name } = body
   return NextResponse.json(await createPixel(String(dashboardId || ''), String(accountId || ''), String(name || '')))
 })

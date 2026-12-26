@@ -15,7 +15,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
 })
 
 /** Salva as configuracoes ou, com `run`, confere os comentarios agora. */
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), run: z.any(), settings: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), run: z.any().optional(), settings: z.any().optional() }) }, async ({ body }) => {
   const b = body
   const dashboardId = String(b?.dashboardId || '')
   if (!dashboardId) return NextResponse.json({ error: 'dashboardId ausente' }, { status: 400 })

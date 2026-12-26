@@ -11,7 +11,7 @@ export const maxDuration = 60
 const MAX_BATCH = 50
 
 /** Liga ou desliga na Meta uma campanha, um conjunto ou um anuncio. Com `ids`, faz em lote e devolve o resultado de cada um. */
-export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z.looseObject({ dashboardId: z.any(), id: z.any(), ids: z.any(), on: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional(), ids: z.any().optional(), on: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, id, ids, on } = body
   if (typeof on !== 'boolean') return NextResponse.json({ error: 'Status inválido.' }, { status: 400 })
   const release = (item: string) => releaseRuleRuns(String(dashboardId), item)

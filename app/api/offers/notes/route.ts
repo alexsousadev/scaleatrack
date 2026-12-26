@@ -12,13 +12,13 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ notes, text: notesPromptSection(notes) })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), offerId: z.any(), date: z.any(), text: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), offerId: z.any().optional(), date: z.any().optional(), text: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, offerId, date, text } = body
   const r = await addOfferNote(String(dashboardId || ''), String(offerId || ''), String(date || ''), String(text || ''))
   return NextResponse.json(r, { status: 'error' in r ? 400 : 200 })
 })
 
-export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, id } = body
   await deleteOfferNote(String(dashboardId || ''), String(id || ''))
   return NextResponse.json({ ok: true })

@@ -7,7 +7,7 @@ import { route, z } from '@/lib/http/route'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any() }).optional() }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional() }).optional() }, async ({ body }) => {
   const dashboardId = String(body?.dashboardId || '')
   if (!dashboardId || !(await dashboardExists(dashboardId))) return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
   const requeued = await requeueFailed(dashboardId)

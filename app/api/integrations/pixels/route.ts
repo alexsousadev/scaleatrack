@@ -22,7 +22,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ pixels: out, trackingDomain: domain })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ allowedDomain: z.any(), atcDetectionType: z.any(), atcDetectionValue: z.any(), browserPixel: z.any(), dashboardId: z.any(), icDetectionType: z.any(), icDetectionValue: z.any(), leadDetectionValue: z.any(), name: z.any(), sendAddToCart: z.any(), sendInitiateCheckout: z.any(), sendIpRule: z.any(), sendLead: z.any(), sendPageView: z.any(), sendPurchaseType: z.any(), sendValueType: z.any(), targets: z.any(), type: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ allowedDomain: z.any().optional(), atcDetectionType: z.any().optional(), atcDetectionValue: z.any().optional(), browserPixel: z.any().optional(), dashboardId: z.any().optional(), icDetectionType: z.any().optional(), icDetectionValue: z.any().optional(), leadDetectionValue: z.any().optional(), name: z.any().optional(), sendAddToCart: z.any().optional(), sendInitiateCheckout: z.any().optional(), sendIpRule: z.any().optional(), sendLead: z.any().optional(), sendPageView: z.any().optional(), sendPurchaseType: z.any().optional(), sendValueType: z.any().optional(), targets: z.any().optional(), type: z.any().optional() }) }, async ({ body }) => {
   const b = body
   await initDb()
   if ((await countStandalonePixels(b.dashboardId)) >= 5) {
@@ -39,7 +39,7 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ allowedDomain: 
   return NextResponse.json({ id })
 })
 
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ allowedDomain: z.any(), atcDetectionType: z.any(), atcDetectionValue: z.any(), browserPixel: z.any(), enabled: z.any(), icDetectionType: z.any(), icDetectionValue: z.any(), id: z.any(), leadDetectionValue: z.any(), name: z.any(), sendAddToCart: z.any(), sendInitiateCheckout: z.any(), sendIpRule: z.any(), sendLead: z.any(), sendPageView: z.any(), sendPurchaseType: z.any(), sendValueType: z.any(), targets: z.any() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ allowedDomain: z.any().optional(), atcDetectionType: z.any().optional(), atcDetectionValue: z.any().optional(), browserPixel: z.any().optional(), enabled: z.any().optional(), icDetectionType: z.any().optional(), icDetectionValue: z.any().optional(), id: z.any().optional(), leadDetectionValue: z.any().optional(), name: z.any().optional(), sendAddToCart: z.any().optional(), sendInitiateCheckout: z.any().optional(), sendIpRule: z.any().optional(), sendLead: z.any().optional(), sendPageView: z.any().optional(), sendPurchaseType: z.any().optional(), sendValueType: z.any().optional(), targets: z.any().optional() }) }, async ({ body }) => {
   const b = body
   await initDb()
   if (typeof b.enabled === 'boolean' && Object.keys(b).length <= 2) {

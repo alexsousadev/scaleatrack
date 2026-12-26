@@ -66,7 +66,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), name: z.any(), products: z.any(), pageUrl: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), name: z.any().optional(), products: z.any().optional(), pageUrl: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, name, products, pageUrl } = body
   const clean = String(name || '').trim().slice(0, 120)
   const page = String(pageUrl || '').trim()
@@ -80,7 +80,7 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.
 })
 
 /** Atualiza so o que veio: cada etapa salva a propria parte. */
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ addProduct: z.any(), addProducts: z.any(), checkoutLinks: z.any(), checkoutPlatform: z.any(), dashboardId: z.any(), done: z.any(), id: z.any(), mergeIds: z.any(), name: z.any(), pageUrl: z.any(), pixel: z.any(), products: z.any(), removeProduct: z.any(), splitId: z.any(), stage: z.any(), status: z.any(), step: z.any() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ addProduct: z.any().optional(), addProducts: z.any().optional(), checkoutLinks: z.any().optional(), checkoutPlatform: z.any().optional(), dashboardId: z.any().optional(), done: z.any().optional(), id: z.any().optional(), mergeIds: z.any().optional(), name: z.any().optional(), pageUrl: z.any().optional(), pixel: z.any().optional(), products: z.any().optional(), removeProduct: z.any().optional(), splitId: z.any().optional(), stage: z.any().optional(), status: z.any().optional(), step: z.any().optional() }) }, async ({ body }) => {
   const b = body
   await initDb()
   const offer = await findOffer(String(b.dashboardId || ''), String(b.id || ''))

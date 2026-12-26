@@ -19,7 +19,7 @@ export const POST = route({ auth: 'panel', body: z.looseObject({}) }, async ({ r
   return NextResponse.json({ ...made, url: `${parseBase(process.env.APP_URL)?.origin || req.nextUrl.origin}/compartilhado/${made.token}` })
 })
 
-export const DELETE = route({ auth: 'panel', body: z.looseObject({ id: z.any() }) }, async ({ req, body }) => {
+export const DELETE = route({ auth: 'panel', body: z.looseObject({ id: z.any().optional() }) }, async ({ req, body }) => {
   const { dashboardId } = await readContext(req)
   return (await revokeShare(dashboardId, String(body?.id ?? ''))) ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'Link não encontrado.' }, { status: 404 })
 })

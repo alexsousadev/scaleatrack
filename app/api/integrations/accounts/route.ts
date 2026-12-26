@@ -16,7 +16,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
 })
 
 /** Conecta um token e importa as contas de anuncio dele. */
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), accessToken: z.any(), profileName: z.any(), copyFrom: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), accessToken: z.any().optional(), profileName: z.any().optional(), copyFrom: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, accessToken, profileName, copyFrom } = body
   // Operacao nova aproveita a conexao de outra, sem colar o token de novo. Entra tudo desligado.
   if (copyFrom) {
@@ -31,7 +31,7 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.
 })
 
 /** Liga/desliga a conta, define moeda e imposto do gasto ou define o limite de faturamento (threshold). */
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ id: z.any(), enabled: z.any(), billingThresholdCents: z.any(), spendCurrency: z.any(), taxPercent: z.any() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ id: z.any().optional(), enabled: z.any().optional(), billingThresholdCents: z.any().optional(), spendCurrency: z.any().optional(), taxPercent: z.any().optional() }) }, async ({ body }) => {
   const { id, enabled, billingThresholdCents, spendCurrency, taxPercent } = body
   await initDb()
   if (!(await adAccountExists(id))) return NextResponse.json({ error: 'conta nao encontrada' }, { status: 404 })

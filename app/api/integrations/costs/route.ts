@@ -14,7 +14,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ costs, products: products.map((p) => p.product_name) })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), productName: z.any(), costCents: z.any(), taxPercent: z.any(), applyToExisting: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), productName: z.any().optional(), costCents: z.any().optional(), taxPercent: z.any().optional(), applyToExisting: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, productName, costCents, taxPercent, applyToExisting } = body
   await initDb()
   const cost = Math.round(costCents || 0), tax = Number(taxPercent || 0)

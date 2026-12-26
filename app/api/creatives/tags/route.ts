@@ -10,7 +10,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ tags: await listTags(dashboardId) })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), key: z.any(), on: z.any(), tag: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), key: z.any().optional(), on: z.any().optional(), tag: z.any().optional() }) }, async ({ body }) => {
   const b = body
   const key = String(b?.key || '').slice(0, 200)
   const tag = cleanTag(b?.tag)

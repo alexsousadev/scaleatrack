@@ -21,14 +21,14 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, ...rule } = body
   const r = await saveRule(String(dashboardId || ''), rule)
   return NextResponse.json(r, { status: 'error' in r ? 400 : 200 })
 })
 
 /** Liga, desliga e troca entre simular e agir de verdade. */
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any(), enabled: z.any(), live: z.any() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional(), enabled: z.any().optional(), live: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, id, enabled, live } = body
   if (typeof enabled !== 'boolean' && typeof live !== 'boolean') return NextResponse.json({ error: 'Nada para mudar.' }, { status: 400 })
   await initDb()
@@ -41,7 +41,7 @@ export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z
   return NextResponse.json({ ok: true, ...(immediate ? { immediate } : {}) })
 })
 
-export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, id } = body
   await initDb()
   await deleteRule(String(dashboardId), String(id))

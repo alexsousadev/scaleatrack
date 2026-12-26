@@ -12,7 +12,7 @@ export const GET = route({ auth: 'panel', onError: launchErrorResponse }, async 
 
 const onSaveError = (e: any) => e?.name === 'LaunchError' ? NextResponse.json({ error: e.message }, { status: 400 }) : launchErrorResponse(e)
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any(), name: z.any() }), onError: onSaveError }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional(), name: z.any().optional() }), onError: onSaveError }, async ({ body }) => {
   const dashboardId = String(body.dashboardId || '').trim()
   if (!dashboardId) return NextResponse.json({ error: 'Operação ausente.' }, { status: 400 })
   const result = await saveLaunchPage(dashboardId, {

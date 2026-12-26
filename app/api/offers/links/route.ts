@@ -39,7 +39,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), offerId: z.any(), objectId: z.any(), objectIds: z.any(), level: z.any(), on: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), offerId: z.any().optional(), objectId: z.any().optional(), objectIds: z.any().optional(), level: z.any().optional(), on: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, offerId, objectId, objectIds, level, on } = body
   const ids = [...new Set((Array.isArray(objectIds) ? objectIds : [objectId]).filter(Boolean).map(String))].slice(0, 500)
   await initDb()

@@ -44,7 +44,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ year, items })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional() }) }, async ({ body }) => {
   const c = clean(body)
   await initDb()
   await dashboardExists(String(body?.dashboardId ?? ''))
@@ -53,14 +53,14 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.
   return NextResponse.json({ id })
 })
 
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional() }) }, async ({ body }) => {
   const c = clean(body)
   await initDb()
   if (!(await updateCalendarEvent(String(body?.id ?? ''), String(body?.dashboardId ?? ''), c))) return fail('Data não encontrada.', 404)
   return NextResponse.json({ ok: true })
 })
 
-export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional() }) }, async ({ body }) => {
   await initDb()
   await deleteCalendarEvent(String(body?.id ?? ''), String(body?.dashboardId ?? ''))
   return NextResponse.json({ ok: true })

@@ -43,7 +43,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), name: z.any(), platform: z.any(), secret: z.any() }) }, async ({ req, body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), name: z.any().optional(), platform: z.any().optional(), secret: z.any().optional() }) }, async ({ req, body }) => {
   const { dashboardId, name, platform, secret } = body
   const normalizedPlatform = normalizePlatform(platform)
   await initDb()
@@ -55,7 +55,7 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.
 const CURRENCIES = ['BRL', 'USD', 'EUR']
 
 /** Moeda da conexao, para plataformas que nao informam no webhook. Vale para as proximas vendas. */
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ id: z.any(), currency: z.any() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ id: z.any().optional(), currency: z.any().optional() }) }, async ({ body }) => {
   const { id, currency } = body
   if (!CURRENCIES.includes(currency)) return NextResponse.json({ error: 'Moeda inválida.' }, { status: 400 })
   await initDb()

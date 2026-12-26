@@ -13,7 +13,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return { goal: await getGoal(dashboardId) }
 })
 
-export const PUT = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any() }) }, async ({ body }) => {
+export const PUT = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional() }) }, async ({ body }) => {
   await initDb()
   if (!(await dashboardRowExists(String(body.dashboardId ?? '')))) return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
   return { goal: await saveGoal(body.dashboardId, body) }

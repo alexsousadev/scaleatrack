@@ -16,7 +16,7 @@ export const GET = route({ auth: 'panel' }, async () => {
   return NextResponse.json({ dashboards: rows })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ name: z.any(), color: z.any(), currency: z.any(), tzOffset: z.any(), viewType: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ name: z.any().optional(), color: z.any().optional(), currency: z.any().optional(), tzOffset: z.any().optional(), viewType: z.any().optional() }) }, async ({ body }) => {
   const { name, color, currency, tzOffset, viewType } = body
   const clean = String(name || '').trim().slice(0, 60)
   if (!clean) return bad('Dê um nome para a operação.')
@@ -26,7 +26,7 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ name: z.any(), 
   return NextResponse.json({ id })
 })
 
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ id: z.any(), name: z.any(), color: z.any(), isDefault: z.any() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ id: z.any().optional(), name: z.any().optional(), color: z.any().optional(), isDefault: z.any().optional() }) }, async ({ body }) => {
   const { id, name, color, isDefault } = body
   await initDb()
   if (name !== undefined) {

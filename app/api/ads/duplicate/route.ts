@@ -7,7 +7,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-const Body = z.looseObject({ mode: z.any(), budgetCents: z.any(), dashboardId: z.any(), id: z.any() })
+const Body = z.looseObject({ mode: z.any().optional(), budgetCents: z.any().optional(), dashboardId: z.any().optional(), id: z.any().optional() })
 
 export const POST = route({ auth: 'panel', body: Body, onError: launchErrorResponse }, async ({ body: b }) => {
   const mode = b.mode === 'tomorrow' ? 'tomorrow' : 'paused'

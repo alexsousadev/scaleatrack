@@ -7,7 +7,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ city: z.any(), country: z.any(), currency: z.any(), dashboardId: z.any(), email: z.any(), eventName: z.any(), eventTimeIso: z.any(), events: z.any(), manual: z.any(), name: z.any(), orderId: z.any(), phone: z.any(), pixelId: z.any(), productName: z.any(), sourceUrl: z.any(), state: z.any(), value: z.any(), valueCents: z.any(), zip: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ city: z.any().optional(), country: z.any().optional(), currency: z.any().optional(), dashboardId: z.any().optional(), email: z.any().optional(), eventName: z.any().optional(), eventTimeIso: z.any().optional(), events: z.any().optional(), manual: z.any().optional(), name: z.any().optional(), orderId: z.any().optional(), phone: z.any().optional(), pixelId: z.any().optional(), productName: z.any().optional(), sourceUrl: z.any().optional(), state: z.any().optional(), value: z.any().optional(), valueCents: z.any().optional(), zip: z.any().optional() }) }, async ({ body }) => {
   const dashboardId = String(body?.dashboardId || '').trim()
   if (!dashboardId || !(await dashboardExists(dashboardId))) {
     return NextResponse.json({ ok: false, error: 'Operação não encontrada.' }, { status: 404 })

@@ -22,7 +22,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ refs: (await listOfferRefs(dashboardId, offerId)).map(shape) })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), offerId: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), offerId: z.any().optional() }) }, async ({ body }) => {
   const b = body
   const clean = cleanRef(b)
   if (typeof clean === 'string') return bad(clean)
@@ -35,7 +35,7 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.
   return NextResponse.json({ id })
 })
 
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional() }) }, async ({ body }) => {
   const b = body
   const clean = cleanRef(b)
   if (typeof clean === 'string') return bad(clean)
@@ -44,7 +44,7 @@ export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z
   return changed ? NextResponse.json({ ok: true }) : bad('Referência não encontrada.', 404)
 })
 
-export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional() }) }, async ({ body }) => {
   const b = body
   await initDb()
   await deleteOfferRef(String(b?.id ?? ''), String(b?.dashboardId ?? ''))

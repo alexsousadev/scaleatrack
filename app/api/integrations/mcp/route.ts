@@ -22,7 +22,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
 })
 
 /** Atualiza permissoes de subida de campanhas via MCP. */
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ allowActivate: z.any(), dashboardId: z.any(), enabled: z.any() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ allowActivate: z.any().optional(), dashboardId: z.any().optional(), enabled: z.any().optional() }) }, async ({ body }) => {
   const dashboardId = String(body?.dashboardId || '').trim()
   if (!dashboardId) return NextResponse.json({ error: 'Operação obrigatória.' }, { status: 400 })
   await initDb()

@@ -23,7 +23,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ name: r.name, host: new URL(r.redirect).host })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ query: z.any(), dashboardId: z.any(), allow: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ query: z.any().optional(), dashboardId: z.any().optional(), allow: z.any().optional() }) }, async ({ body }) => {
   const { query, dashboardId, allow } = body
   const q: Record<string, string> = Object.fromEntries(new URLSearchParams(String(query || '')))
   const r = await check(q)

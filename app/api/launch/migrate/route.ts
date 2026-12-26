@@ -15,7 +15,7 @@ export const GET = route({ auth: 'panel', onError: launchErrorResponse }, async 
 })
 
 /** Cria os rascunhos na conta reserva. */
-export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z.looseObject({ accountId: z.any(), campaignIds: z.any(), dashboardId: z.any(), instagramId: z.any(), pageId: z.any(), pixelId: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z.looseObject({ accountId: z.any().optional(), campaignIds: z.any().optional(), dashboardId: z.any().optional(), instagramId: z.any().optional(), pageId: z.any().optional(), pixelId: z.any().optional() }) }, async ({ body }) => {
   const b = body
   if (!b?.dashboardId || !Array.isArray(b.campaignIds)) return NextResponse.json({ error: 'Informe a operação e as campanhas.' }, { status: 400 })
   const results = await migrateWinners({

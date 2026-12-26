@@ -30,7 +30,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ raw })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, id } = body
   const r = await reprocessOrder(String(dashboardId || ''), String(id || ''))
   return NextResponse.json(r, { status: 'error' in r ? 400 : 200 })

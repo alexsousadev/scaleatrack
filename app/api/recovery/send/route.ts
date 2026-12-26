@@ -15,7 +15,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
 
 const onSendError = (e: unknown) => e instanceof Error ? NextResponse.json({ error: e.message }, { status: 400 }) : errorResponse(e)
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ orderId: z.any(), step: z.any(), again: z.any() }).optional(), onError: onSendError }, async ({ req, body: input }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ orderId: z.any().optional(), step: z.any().optional(), again: z.any().optional() }).optional(), onError: onSendError }, async ({ req, body: input }) => {
   const body: any = input ?? {}
   return NextResponse.json(await sendManual(String(body.orderId || ''), req.nextUrl.origin, Number(body.step), body.again === true))
 })

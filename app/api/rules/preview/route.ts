@@ -7,7 +7,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /** O que a regra faria com os dados de agora. Nao grava e nao fala com a Meta. */
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), offerId: z.any(), config: z.any(), id: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), offerId: z.any().optional(), config: z.any().optional(), id: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, offerId, config, id } = body
   const clean = cleanRule(config)
   if (typeof clean === 'string') return NextResponse.json({ error: clean }, { status: 400 })

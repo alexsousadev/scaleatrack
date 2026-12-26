@@ -11,7 +11,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ hooks: await listHooks(req.nextUrl.searchParams.get('dashboardId') || '') })
 })
 
-const Body = z.looseObject({ dashboardId: z.any(), action: z.any(), id: z.any(), active: z.any() })
+const Body = z.looseObject({ dashboardId: z.any().optional(), action: z.any().optional(), id: z.any().optional(), active: z.any().optional() })
 
 export const POST = route(
   { auth: 'panel', body: Body, onError: (e: any) => NextResponse.json({ error: e?.message || 'Erro inesperado.' }, { status: 400 }) },

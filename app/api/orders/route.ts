@@ -45,7 +45,7 @@ const onOrderError = (e: unknown) => {
   return /Informe |valor maior|não pertence à campanha/.test(msg) ? NextResponse.json({ error: msg }, { status: 400 }) : errorResponse(e)
 }
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any() }), onError: onOrderError }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional() }), onError: onOrderError }, async ({ body }) => {
   const dashboardId = String(body.dashboardId || '').trim()
   if (!dashboardId || !(await dashboardExists(dashboardId))) {
     return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })

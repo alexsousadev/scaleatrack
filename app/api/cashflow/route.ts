@@ -45,7 +45,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export const PUT = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), days: z.any(), method: z.any(), platform: z.any() }) }, async ({ body }) => {
+export const PUT = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), days: z.any().optional(), method: z.any().optional(), platform: z.any().optional() }) }, async ({ body }) => {
   const b = body
   await initDb()
   const platform = String(b.platform || '').trim().toLowerCase().slice(0, 40)
@@ -56,7 +56,7 @@ export const PUT = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.a
   return NextResponse.json({ ok: true })
 })
 
-export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), method: z.any(), platform: z.any() }) }, async ({ body }) => {
+export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), method: z.any().optional(), platform: z.any().optional() }) }, async ({ body }) => {
   const b = body
   await initDb()
   await deletePayoutTerm(String(b.dashboardId), String(b.platform), String(b.method || '*'))

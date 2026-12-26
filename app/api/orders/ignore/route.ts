@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
  * Venda de teste: status 'ignored' tira de faturamento, lucro, ROAS e regras (todas contam status explicito).
  * O status real fica em ignored_status, para desfazer. Order bumps vao junto.
  */
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), orderId: z.any(), ignore: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), orderId: z.any().optional(), ignore: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, orderId, ignore } = body
   await initDb()
   if (!(await setOrderIgnored(String(dashboardId || ''), String(orderId || ''), !!ignore))) return NextResponse.json({ error: 'Venda não encontrada.' }, { status: 404 })

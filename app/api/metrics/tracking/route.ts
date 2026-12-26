@@ -17,7 +17,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ ...data, trackingDomain: domain, urlTemplate: urlParamsTemplate('meta') })
 })
 
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), trackingDomain: z.any() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), trackingDomain: z.any().optional() }) }, async ({ body }) => {
   const dashboardId = String(body?.dashboardId || '').trim()
   if (!dashboardId || !(await dashboardExists(dashboardId))) {
     return NextResponse.json({ error: 'Operação inválida.' }, { status: 400 })

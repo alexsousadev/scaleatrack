@@ -31,7 +31,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), feePercent: z.any(), id: z.any(), taxPercent: z.any(), unitCostCents: z.any() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), feePercent: z.any().optional(), id: z.any().optional(), taxPercent: z.any().optional(), unitCostCents: z.any().optional() }) }, async ({ body }) => {
   await initDb()
   const b = body
   const offer = await findOffer(String(b.dashboardId || ''), String(b.id || ''))

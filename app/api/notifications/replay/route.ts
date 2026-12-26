@@ -8,7 +8,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /** Reenvia para este aparelho os avisos de venda de hoje (no fuso de cada operacao). */
-export const POST = route({ auth: 'panel', body: z.looseObject({ endpoint: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ endpoint: z.any().optional() }) }, async ({ body }) => {
   const { endpoint } = body
   if (!endpoint) return NextResponse.json({ error: 'Ative o push neste aparelho primeiro.' }, { status: 400 })
   await initDb()

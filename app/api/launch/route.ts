@@ -45,7 +45,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
 })
 
 /** Cria ou atualiza rascunho/modelo. O que ja comecou a ser enviado nao muda mais. */
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any(), template: z.any(), name: z.any(), config: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional(), template: z.any().optional(), name: z.any().optional(), config: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, id, template, name, config } = body
   await initDb()
   if (!(await dashboardRowExists(String(dashboardId || '')))) return bad('Operação não encontrada.', 404)

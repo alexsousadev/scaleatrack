@@ -41,7 +41,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ expenses, total: expenses.reduce((s, e) => s + e.inPeriod, 0) })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional() }) }, async ({ body }) => {
   const c = clean(body)
   await initDb()
   if (!(await dashboardRowExists(String(body?.dashboardId ?? '')))) return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
@@ -50,7 +50,7 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.
   return NextResponse.json({ id })
 })
 
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional() }) }, async ({ body }) => {
   const c = clean(body)
   await initDb()
   await owned(String(body?.dashboardId ?? ''), String(body?.id ?? ''))
@@ -58,7 +58,7 @@ export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z
   return NextResponse.json({ ok: true })
 })
 
-export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional() }) }, async ({ body }) => {
   await initDb()
   await owned(String(body?.dashboardId ?? ''), String(body?.id ?? ''))
   await deleteExpense(body.id, body.dashboardId)

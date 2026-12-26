@@ -6,7 +6,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
-const Body = z.looseObject({ dashboardId: z.any(), days: z.any(), accountId: z.any() }).optional()
+const Body = z.looseObject({ dashboardId: z.any().optional(), days: z.any().optional(), accountId: z.any().optional() }).optional()
 
 export const POST = route(
   { auth: 'panel', body: Body, onError: () => NextResponse.json({ error: 'Não foi possível sincronizar as contas. Tente novamente.' }, { status: 500 }) },

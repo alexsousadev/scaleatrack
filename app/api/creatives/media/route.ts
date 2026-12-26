@@ -13,7 +13,7 @@ export const maxDuration = 60
  * Renova na Meta, se venceu ou o criativo mudou, a imagem e o texto de ate 50 anuncios da operacao.
  * Com `level` campaign ou adset, `ads` traz esses ids e cada um responde pelo primeiro anuncio dele, o mesmo que a previa abre.
  */
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), ads: z.any(), level: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), ads: z.any().optional(), level: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, ads, level } = body
   const asked = Array.isArray(ads) ? ads.map(String).slice(0, 50) : []
   await initDb()

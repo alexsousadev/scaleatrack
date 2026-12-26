@@ -12,7 +12,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
 })
 
 /** Aprova (executa na Meta pelas funcoes do painel) ou rejeita uma sugestao. */
-export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z.looseObject({ dashboardId: z.any(), id: z.any(), decision: z.any() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z.looseObject({ dashboardId: z.any().optional(), id: z.any().optional(), decision: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, id, decision } = body
   if (decision !== 'approve' && decision !== 'reject') return NextResponse.json({ error: 'Decisão inválida.' }, { status: 400 })
   return NextResponse.json(await decideSuggestion(String(dashboardId || ''), String(id || ''), decision === 'approve'))

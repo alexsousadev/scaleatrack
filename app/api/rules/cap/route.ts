@@ -20,7 +20,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export const PUT = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), cap: z.any() }) }, async ({ body }) => {
+export const PUT = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), cap: z.any().optional() }) }, async ({ body }) => {
   const { dashboardId, cap } = body
   return NextResponse.json({ cap: await saveBudgetCap(String(dashboardId || ''), cap) })
 })
