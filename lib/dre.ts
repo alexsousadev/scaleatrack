@@ -40,9 +40,9 @@ export async function getDre(dashboardId: string, month: string, tzOffset: numbe
     db.execute({ sql: `SELECT SUM(spend_cents) AS spend FROM ad_insights WHERE dashboard_id = ? AND date BETWEEN ? AND ?`, args: [dashboardId, range.fromLocal, range.toLocal] }),
     expensesTotal(dashboardId, range.fromLocal, range.toLocal),
   ])
-  const r: any = o.rows[0] ?? {}
+  const r: DbRow = o.rows[0] ?? {}
   const gross = n(r.gross), gatewayFees = n(r.fees), net = n(r.net), tax = n(r.tax), productCost = n(r.cost)
-  const ads = n((spend?.rows[0] as any)?.spend)
+  const ads = n(spend?.rows[0]?.spend)
   return {
     month, gross, gatewayFees, otherDeductions: gross - gatewayFees - net, net,
     refunds: n(r.refunds), ads, tax, productCost, expenses, sales: n(r.sales),

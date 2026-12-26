@@ -1,6 +1,7 @@
 import { db } from '../db'
 import type { Range } from '../metrics'
 import { offerIds, offerOfProduct, type Offer } from './offer-config'
+import type { DbRow } from '../db/query'
 
 const n = (v: unknown) => Number(v || 0)
 
@@ -57,7 +58,7 @@ export async function bumpStats(dashboardId: string, offer: Offer, range: Range)
       args: [...a, ...a],
     }),
   ])
-  const t: any = totals.rows[0] ?? {}
+  const t: DbRow = totals.rows[0] ?? {}
   const mainOrders = n(t.orders)
   const rows = bumps.rows.map((b) => ({ name: String(b.bump), orders: n(b.orders), takeRate: mainOrders ? n(b.orders) / mainOrders : 0, revenue: Math.round(n(b.revenue)), profit: Math.round(n(b.profit)) }))
   const bumpRevenue = rows.reduce((s, b) => s + b.revenue, 0)

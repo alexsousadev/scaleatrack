@@ -1,4 +1,5 @@
 import { db, initDb } from './db'
+import type { DbRow } from './db/query'
 
 const n = (v: unknown) => Number(v || 0)
 const ago = (min: number, now: number) => new Date(now - min * 60000).toISOString()
@@ -23,7 +24,7 @@ export async function liveNow(dashboardId: string, now = Date.now()) {
       args: [dashboardId, t5, t15],
     }),
   ])
-  const a: any = v.rows[0] ?? {}, b: any = c.rows[0] ?? {}, d: any = o.rows[0] ?? {}
+  const a: DbRow = v.rows[0] ?? {}, b: DbRow = c.rows[0] ?? {}, d: DbRow = o.rows[0] ?? {}
   return {
     visitors5: n(a.v5), visitors15: n(a.v15),
     checkouts5: n(b.c5), checkouts15: n(b.c15),

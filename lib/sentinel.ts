@@ -131,11 +131,11 @@ async function trackingAlerts(d: Dash, today: string): Promise<Alert[]> {
     }),
   ])
   const out: Alert[] = []
-  const s = spend.rows[0] as any
+  const s: DbRow | undefined = spend.rows[0]
   if (n(s?.spend) >= MIN_SPEND_CENTS && n(s?.clicks) >= MIN_CLICKS && n((visits.rows[0] as DbRow).c) === 0 && n((before.rows[0] as DbRow).c) > 0) {
     out.push({ flag: 'alertTracking', key: `track:${d.id}`, title: 'Rastreamento parado', body: `${d.name}: há gasto e cliques hoje, mas nenhuma visita chegou ao painel. Confira o script na página.`, url: '/rastreamento' })
   }
-  const c = capi.rows[0] as any
+  const c: DbRow | undefined = capi.rows[0]
   if (n(c?.total) >= 10 && n(c?.failed) / n(c.total) > 0.3) {
     out.push({ flag: 'alertTracking', key: `capi:${d.id}`, title: 'Eventos da Meta falhando', body: `${d.name}: ${Math.round((n(c.failed) / n(c.total)) * 100)}% dos eventos da última hora falharam ao enviar.`, url: '/rastreamento' })
   }
@@ -155,7 +155,7 @@ async function fatigueAlerts(d: Dash): Promise<Alert[]> {
 async function cloneAlerts(d: Dash): Promise<Alert[]> {
   const since = new Date(Date.now() - 6 * 3600 * 1000).toISOString()
   const r = await db.execute({ sql: `SELECT domain, SUM(hits) AS hits FROM clone_hits WHERE dashboard_id = ? AND last_at >= ? GROUP BY domain ORDER BY hits DESC LIMIT 5`, args: [d.id, since] }).catch(() => null)
-  const rows = (r?.rows ?? []) as any[]
+  const rows = (r?.rows ?? []) as DbRow[]
   if (!rows.length) return []
   const names = rows.slice(0, 3).map((x) => x.domain).join(', ')
   return [{

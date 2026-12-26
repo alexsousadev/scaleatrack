@@ -28,13 +28,13 @@ export async function saveSettings(input: unknown) {
 /** Par de chaves do push, gerado uma vez por instalacao. Trocar invalida todos os aparelhos. */
 async function vapidKeys(): Promise<{ publicKey: string; privateKey: string }> {
   await initDb()
-  const read = async () => (await db.execute(`SELECT value FROM settings WHERE key = 'vapid'`)).rows[0] as any
+  const read = async () => (await db.execute(`SELECT value FROM settings WHERE key = 'vapid'`)).rows[0] as DbRow | undefined
   let row = await read()
   if (!row) {
     await db.execute({ sql: `INSERT INTO settings (key, value) VALUES ('vapid', ?) ON CONFLICT (key) DO NOTHING`, args: [seal(JSON.stringify(generateVAPIDKeys()))] })
     row = await read()
   }
-  return JSON.parse(unseal(row.value))
+  return JSON.parse(unseal(row?.value))
 }
 
 export const pushPublicKey = async () => (await vapidKeys()).publicKey
@@ -84,7 +84,7 @@ export const formatMoney = (cents: number, currency: string) =>
 /** Nome da operacao so aparece quando ha mais de uma. */
 async function operation(dashboardId: string) {
   const r = await db.execute({ sql: `SELECT name, tz_offset, currency, (SELECT COUNT(*) FROM dashboards) AS total FROM dashboards WHERE id = ?`, args: [dashboardId] })
-  const row: any = r.rows[0]
+  const row: DbRow | undefined = r.rows[0]
   if (!row) return null
   return { label: Number(row.total) > 1 ? String(row.name) : '', hour: new Date(Date.now() + Number(row.tz_offset ?? -3) * 36e5).getUTCHours(), tz: Number(row.tz_offset ?? -3), currency: String(row.currency || 'BRL') }
 }
