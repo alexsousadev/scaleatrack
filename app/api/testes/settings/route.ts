@@ -1,8 +1,7 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { getCriteria, saveCriteria } from '@/lib/creatives/creative-test-criteria'
-import { errorResponse, readContext } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { readContext } from '@/lib/request'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -13,12 +12,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json(await getCriteria(dashboardId))
 })
 
-export async function PUT(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId } = await readContext(req)
-    return NextResponse.json(await saveCriteria(dashboardId, await req.json().catch(() => null)))
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const PUT = route({ auth: 'panel', body: z.looseObject({}) }, async ({ req, body }) => {
+  const { dashboardId } = await readContext(req)
+  return NextResponse.json(await saveCriteria(dashboardId, body))
+})

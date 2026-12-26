@@ -1,8 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { panelGuard } from '@/lib/auth/panel-auth'
+import { NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { listHooks, saveHook, testHook } from '@/lib/outbound'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -11,12 +10,13 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ hooks: await listHooks(req.nextUrl.searchParams.get('dashboardId') || '') })
 })
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  const b = await req.json().catch(() => null)
-  const dashboardId = String(b?.dashboardId || '')
-  if (!dashboardId) return NextResponse.json({ error: 'Operação inválida.' }, { status: 400 })
-  try {
+const Body = z.looseObject({ dashboardId: z.any(), action: z.any(), id: z.any(), active: z.any() })
+
+export const POST = route(
+  { auth: 'panel', body: Body, onError: (e: any) => NextResponse.json({ error: e?.message || 'Erro inesperado.' }, { status: 400 }) },
+  async ({ body: b }) => {
+    const dashboardId = String(b.dashboardId || '')
+    if (!dashboardId) return NextResponse.json({ error: 'Operação inválida.' }, { status: 400 })
     await initDb()
     if (b.action === 'test') { await testHook(dashboardId, String(b.id || '')); return NextResponse.json({ ok: true }) }
     if (b.action === 'toggle') {
@@ -25,7 +25,5 @@ export async function POST(req: NextRequest) {
       await db.execute({ sql: `DELETE FROM outbound_hooks WHERE dashboard_id = ? AND id = ?`, args: [dashboardId, String(b.id || '')] })
     } else await saveHook(dashboardId, b)
     return NextResponse.json({ hooks: await listHooks(dashboardId) })
-  } catch (e: any) {
-    return NextResponse.json({ error: e?.message || 'Erro inesperado.' }, { status: 400 })
-  }
-}
+  },
+)

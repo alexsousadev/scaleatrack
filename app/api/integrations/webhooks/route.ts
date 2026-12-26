@@ -1,11 +1,9 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { integrationPlatform } from '@/lib/orders/integration-platform'
 import { integrationUrl } from '@/lib/orders/integration-url'
-import { errorResponse } from '@/lib/request'
 import { PLATFORMS, type Platform } from '@/lib/orders/adapters'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -44,38 +42,28 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId, name, platform, secret } = await req.json()
-    const normalizedPlatform = normalizePlatform(platform)
-    await initDb()
-    const id = newId()
-    await db.execute({
-      sql: `INSERT INTO webhooks (id, dashboard_id, name, platform, secret) VALUES (?,?,?,?,?)`,
-      args: [id, dashboardId, name || normalizedPlatform, normalizedPlatform, secret || null],
-    })
-    return NextResponse.json({ id, name: name || normalizedPlatform, platform: normalizedPlatform, integrationUrls: urlsFor(req, normalizedPlatform, id) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), name: z.any(), platform: z.any(), secret: z.any() }) }, async ({ req, body }) => {
+  const { dashboardId, name, platform, secret } = body
+  const normalizedPlatform = normalizePlatform(platform)
+  await initDb()
+  const id = newId()
+  await db.execute({
+    sql: `INSERT INTO webhooks (id, dashboard_id, name, platform, secret) VALUES (?,?,?,?,?)`,
+    args: [id, dashboardId, name || normalizedPlatform, normalizedPlatform, secret || null],
+  })
+  return NextResponse.json({ id, name: name || normalizedPlatform, platform: normalizedPlatform, integrationUrls: urlsFor(req, normalizedPlatform, id) })
+})
 
 const CURRENCIES = ['BRL', 'USD', 'EUR']
 
 /** Moeda da conexao, para plataformas que nao informam no webhook. Vale para as proximas vendas. */
-export async function PATCH(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { id, currency } = await req.json()
-    if (!CURRENCIES.includes(currency)) return NextResponse.json({ error: 'Moeda inválida.' }, { status: 400 })
-    await initDb()
-    await db.execute({ sql: `UPDATE webhooks SET currency = ? WHERE id = ?`, args: [currency, String(id || '')] })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ id: z.any(), currency: z.any() }) }, async ({ body }) => {
+  const { id, currency } = body
+  if (!CURRENCIES.includes(currency)) return NextResponse.json({ error: 'Moeda inválida.' }, { status: 400 })
+  await initDb()
+  await db.execute({ sql: `UPDATE webhooks SET currency = ? WHERE id = ?`, args: [currency, String(id || '')] })
+  return NextResponse.json({ ok: true })
+})
 
 export const DELETE = route({ auth: 'panel' }, async ({ req }) => {
   const id = req.nextUrl.searchParams.get('id') || ''

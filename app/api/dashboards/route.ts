@@ -1,63 +1,46 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { db, ensureDefaultDashboard, forgetDashboardExists, initDb, newId } from '@/lib/db'
-import { errorResponse, forgetDashboardContext } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { forgetDashboardContext, bad } from '@/lib/request'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const bad = (error: string, status = 400) => NextResponse.json({ error }, { status })
 const isColor = (v: unknown) => /^#[0-9a-f]{6}$/i.test(String(v))
 
-export async function GET() {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    await initDb()
-    const list = () => db.execute(`SELECT * FROM dashboards ORDER BY is_default DESC, created_at`)
-    let r = await list()
-    if (!r.rows.length) { await ensureDefaultDashboard(); r = await list() }
-    return NextResponse.json({ dashboards: r.rows })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async () => {
+  await initDb()
+  const list = () => db.execute(`SELECT * FROM dashboards ORDER BY is_default DESC, created_at`)
+  let r = await list()
+  if (!r.rows.length) { await ensureDefaultDashboard(); r = await list() }
+  return NextResponse.json({ dashboards: r.rows })
+})
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { name, color, currency, tzOffset, viewType } = await req.json()
-    const clean = String(name || '').trim().slice(0, 60)
+export const POST = route({ auth: 'panel', body: z.looseObject({ name: z.any(), color: z.any(), currency: z.any(), tzOffset: z.any(), viewType: z.any() }) }, async ({ body }) => {
+  const { name, color, currency, tzOffset, viewType } = body
+  const clean = String(name || '').trim().slice(0, 60)
+  if (!clean) return bad('Dê um nome para a operação.')
+  await initDb()
+  const id = newId()
+  await db.execute({
+    sql: `INSERT INTO dashboards (id, name, color, currency, tz_offset, view_type) VALUES (?,?,?,?,?,?)`,
+    args: [id, clean, isColor(color) ? color : null, currency || 'BRL', tzOffset ?? -3, viewType || 'Normal'],
+  })
+  return NextResponse.json({ id })
+})
+
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ id: z.any(), name: z.any(), color: z.any(), isDefault: z.any() }) }, async ({ body }) => {
+  const { id, name, color, isDefault } = body
+  await initDb()
+  if (name !== undefined) {
+    const clean = String(name).trim().slice(0, 60)
     if (!clean) return bad('Dê um nome para a operação.')
-    await initDb()
-    const id = newId()
-    await db.execute({
-      sql: `INSERT INTO dashboards (id, name, color, currency, tz_offset, view_type) VALUES (?,?,?,?,?,?)`,
-      args: [id, clean, isColor(color) ? color : null, currency || 'BRL', tzOffset ?? -3, viewType || 'Normal'],
-    })
-    return NextResponse.json({ id })
-  } catch (e) {
-    return errorResponse(e)
+    await db.execute({ sql: `UPDATE dashboards SET name = ? WHERE id = ?`, args: [clean, id] })
   }
-}
-
-export async function PATCH(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { id, name, color, isDefault } = await req.json()
-    await initDb()
-    if (name !== undefined) {
-      const clean = String(name).trim().slice(0, 60)
-      if (!clean) return bad('Dê um nome para a operação.')
-      await db.execute({ sql: `UPDATE dashboards SET name = ? WHERE id = ?`, args: [clean, id] })
-    }
-    if (isColor(color)) await db.execute({ sql: `UPDATE dashboards SET color = ? WHERE id = ?`, args: [color, id] })
-    if (isDefault) await db.execute({ sql: `UPDATE dashboards SET is_default = (id = ?)`, args: [id] })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+  if (isColor(color)) await db.execute({ sql: `UPDATE dashboards SET color = ? WHERE id = ?`, args: [color, id] })
+  if (isDefault) await db.execute({ sql: `UPDATE dashboards SET is_default = (id = ?)`, args: [id] })
+  return NextResponse.json({ ok: true })
+})
 
 /** So exclui operacao sem vendas: apagar historico de faturamento nao tem volta. */
 export const DELETE = route({ auth: 'panel' }, async ({ req }) => {

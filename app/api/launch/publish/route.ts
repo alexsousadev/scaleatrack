@@ -1,17 +1,12 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { launchErrorResponse, publishLaunch } from '@/lib/launch/launch-meta'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId, id, activate, checkOnly } = await req.json()
-    return NextResponse.json(await publishLaunch(String(dashboardId || ''), String(id || ''), activate === true, checkOnly === true))
-  } catch (e) {
-    return launchErrorResponse(e)
-  }
-}
+export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z.looseObject({ dashboardId: z.any(), id: z.any(), activate: z.any(), checkOnly: z.any() }) }, async ({ body }) => {
+  const { dashboardId, id, activate, checkOnly } = body
+  return NextResponse.json(await publishLaunch(String(dashboardId || ''), String(id || ''), activate === true, checkOnly === true))
+})

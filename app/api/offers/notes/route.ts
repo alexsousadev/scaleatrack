@@ -1,8 +1,6 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { addOfferNote, deleteOfferNote, getOfferNotes, notesPromptSection } from '@/lib/offers/offer-notes'
-import { errorResponse } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -14,24 +12,14 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ notes, text: notesPromptSection(notes) })
 })
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId, offerId, date, text } = await req.json()
-    const r = await addOfferNote(String(dashboardId || ''), String(offerId || ''), String(date || ''), String(text || ''))
-    return NextResponse.json(r, { status: 'error' in r ? 400 : 200 })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), offerId: z.any(), date: z.any(), text: z.any() }) }, async ({ body }) => {
+  const { dashboardId, offerId, date, text } = body
+  const r = await addOfferNote(String(dashboardId || ''), String(offerId || ''), String(date || ''), String(text || ''))
+  return NextResponse.json(r, { status: 'error' in r ? 400 : 200 })
+})
 
-export async function DELETE(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId, id } = await req.json()
-    await deleteOfferNote(String(dashboardId || ''), String(id || ''))
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+  const { dashboardId, id } = body
+  await deleteOfferNote(String(dashboardId || ''), String(id || ''))
+  return NextResponse.json({ ok: true })
+})

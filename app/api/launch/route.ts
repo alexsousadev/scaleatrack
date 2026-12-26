@@ -1,16 +1,14 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { normalizeLaunch } from '@/lib/launch/launch'
 import { listOffers } from '@/lib/offers/offer-config'
-import { errorResponse } from '@/lib/request'
 import { urlParamsTemplate } from '@/lib/tracking/utm'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
+
+import { bad } from '@/lib/request'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-const bad = (error: string, status = 400) => NextResponse.json({ error }, { status })
 
 /** Contas, ofertas, rascunhos e modelos. */
 export const GET = route({ auth: 'panel' }, async ({ req }) => {
@@ -57,32 +55,27 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
 })
 
 /** Cria ou atualiza rascunho/modelo. O que ja comecou a ser enviado nao muda mais. */
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId, id, template, name, config } = await req.json()
-    await initDb()
-    const exists = await db.execute({ sql: `SELECT 1 FROM dashboards WHERE id = ?`, args: [String(dashboardId || '')] })
-    if (!exists.rows.length) return bad('Operação não encontrada.', 404)
-    const c = normalizeLaunch(config)
-    // Modelo guarda a estrutura; arquivos e nome sao de cada campanha.
-    const fallbackMessage = c.message.trim() ? c.message : (c.ads.find((a) => a.message?.trim())?.message ?? '')
-    const fallbackHeadline = c.headline.trim() ? c.headline : (c.ads.find((a) => a.headline?.trim())?.headline ?? '')
-    const data = JSON.stringify(template ? { ...c, name: '', startAt: '', ads: [], message: fallbackMessage, headline: fallbackHeadline } : c)
-    const label = String((template ? name : c.name) || '').trim().slice(0, 120) || (template ? '' : 'Sem nome')
-    if (!label) return bad('Dê um nome para o modelo.')
-    if (id) {
-      const r = await db.execute({ sql: `UPDATE launches SET name = ?, config = ?, updated_at = datetime('now') WHERE id = ? AND dashboard_id = ? AND status = ?`, args: [label, data, id, dashboardId, template ? 'template' : 'draft'] })
-      if (!r.rowsAffected) return bad('Esta campanha já começou a ser enviada e não pode mais ser editada. Duplique para mudar.', 409)
-      return NextResponse.json({ id })
-    }
-    const created = newId()
-    await db.execute({ sql: `INSERT INTO launches (id, dashboard_id, name, status, config) VALUES (?,?,?,?,?)`, args: [created, dashboardId, label, template ? 'template' : 'draft', data] })
-    return NextResponse.json({ id: created })
-  } catch (e) {
-    return errorResponse(e)
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any(), template: z.any(), name: z.any(), config: z.any() }) }, async ({ body }) => {
+  const { dashboardId, id, template, name, config } = body
+  await initDb()
+  const exists = await db.execute({ sql: `SELECT 1 FROM dashboards WHERE id = ?`, args: [String(dashboardId || '')] })
+  if (!exists.rows.length) return bad('Operação não encontrada.', 404)
+  const c = normalizeLaunch(config)
+  // Modelo guarda a estrutura; arquivos e nome sao de cada campanha.
+  const fallbackMessage = c.message.trim() ? c.message : (c.ads.find((a) => a.message?.trim())?.message ?? '')
+  const fallbackHeadline = c.headline.trim() ? c.headline : (c.ads.find((a) => a.headline?.trim())?.headline ?? '')
+  const data = JSON.stringify(template ? { ...c, name: '', startAt: '', ads: [], message: fallbackMessage, headline: fallbackHeadline } : c)
+  const label = String((template ? name : c.name) || '').trim().slice(0, 120) || (template ? '' : 'Sem nome')
+  if (!label) return bad('Dê um nome para o modelo.')
+  if (id) {
+    const r = await db.execute({ sql: `UPDATE launches SET name = ?, config = ?, updated_at = datetime('now') WHERE id = ? AND dashboard_id = ? AND status = ?`, args: [label, data, id, dashboardId, template ? 'template' : 'draft'] })
+    if (!r.rowsAffected) return bad('Esta campanha já começou a ser enviada e não pode mais ser editada. Duplique para mudar.', 409)
+    return NextResponse.json({ id })
   }
-}
+  const created = newId()
+  await db.execute({ sql: `INSERT INTO launches (id, dashboard_id, name, status, config) VALUES (?,?,?,?,?)`, args: [created, dashboardId, label, template ? 'template' : 'draft', data] })
+  return NextResponse.json({ id: created })
+})
 
 /** Tira da lista do painel. Nao apaga nada na Meta. */
 export const DELETE = route({ auth: 'panel' }, async ({ req }) => {

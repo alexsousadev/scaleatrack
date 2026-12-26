@@ -1,10 +1,8 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { getMcpLaunchPolicy, saveMcpLaunchPolicy } from '@/lib/mcp/mcp-launch'
 import { resourceUrl } from '@/lib/mcp/mcp-oauth'
-import { errorResponse } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -22,21 +20,15 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
 })
 
 /** Atualiza permissoes de subida de campanhas via MCP. */
-export async function PATCH(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const body = await req.json()
-    const dashboardId = String(body?.dashboardId || '').trim()
-    if (!dashboardId) return NextResponse.json({ error: 'Operação obrigatória.' }, { status: 400 })
-    await initDb()
-    const exists = await db.execute({ sql: `SELECT 1 FROM dashboards WHERE id = ?`, args: [dashboardId] })
-    if (!exists.rows.length) return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
-    const launchPolicy = await saveMcpLaunchPolicy(dashboardId, { enabled: body?.enabled, allowActivate: body?.allowActivate })
-    return NextResponse.json({ launchPolicy })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ allowActivate: z.any(), dashboardId: z.any(), enabled: z.any() }) }, async ({ body }) => {
+  const dashboardId = String(body?.dashboardId || '').trim()
+  if (!dashboardId) return NextResponse.json({ error: 'Operação obrigatória.' }, { status: 400 })
+  await initDb()
+  const exists = await db.execute({ sql: `SELECT 1 FROM dashboards WHERE id = ?`, args: [dashboardId] })
+  if (!exists.rows.length) return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
+  const launchPolicy = await saveMcpLaunchPolicy(dashboardId, { enabled: body?.enabled, allowActivate: body?.allowActivate })
+  return NextResponse.json({ launchPolicy })
+})
 
 /** Desconecta uma IA: o token para de valer na hora. */
 export const DELETE = route({ auth: 'panel' }, async ({ req }) => {

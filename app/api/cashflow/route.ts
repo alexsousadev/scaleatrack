@@ -1,8 +1,7 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
-import { errorResponse, readContext } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { readContext } from '@/lib/request'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -49,34 +48,24 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export async function PUT(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const b = await req.json()
-    await initDb()
-    const platform = String(b.platform || '').trim().toLowerCase().slice(0, 40)
-    const method = String(b.method || '*').trim().toLowerCase().slice(0, 40) || '*'
-    const days = Math.round(Number(b.days))
-    if (!b.dashboardId || !platform || !Number.isFinite(days) || days < 0 || days > 365) return NextResponse.json({ error: 'Valor inválido.' }, { status: 400 })
-    await db.execute({
-      sql: `INSERT INTO payout_terms (dashboard_id, platform, payment_method, days) VALUES (?,?,?,?)
-            ON CONFLICT (dashboard_id, platform, payment_method) DO UPDATE SET days = excluded.days`,
-      args: [String(b.dashboardId), platform, method, days],
-    })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const PUT = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), days: z.any(), method: z.any(), platform: z.any() }) }, async ({ body }) => {
+  const b = body
+  await initDb()
+  const platform = String(b.platform || '').trim().toLowerCase().slice(0, 40)
+  const method = String(b.method || '*').trim().toLowerCase().slice(0, 40) || '*'
+  const days = Math.round(Number(b.days))
+  if (!b.dashboardId || !platform || !Number.isFinite(days) || days < 0 || days > 365) return NextResponse.json({ error: 'Valor inválido.' }, { status: 400 })
+  await db.execute({
+    sql: `INSERT INTO payout_terms (dashboard_id, platform, payment_method, days) VALUES (?,?,?,?)
+          ON CONFLICT (dashboard_id, platform, payment_method) DO UPDATE SET days = excluded.days`,
+    args: [String(b.dashboardId), platform, method, days],
+  })
+  return NextResponse.json({ ok: true })
+})
 
-export async function DELETE(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const b = await req.json()
-    await initDb()
-    await db.execute({ sql: `DELETE FROM payout_terms WHERE dashboard_id = ? AND platform = ? AND payment_method = ?`, args: [String(b.dashboardId), String(b.platform), String(b.method || '*')] })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), method: z.any(), platform: z.any() }) }, async ({ body }) => {
+  const b = body
+  await initDb()
+  await db.execute({ sql: `DELETE FROM payout_terms WHERE dashboard_id = ? AND platform = ? AND payment_method = ?`, args: [String(b.dashboardId), String(b.platform), String(b.method || '*')] })
+  return NextResponse.json({ ok: true })
+})

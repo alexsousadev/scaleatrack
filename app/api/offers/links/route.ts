@@ -1,10 +1,8 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { findOffer, listOffers, offerIds } from '@/lib/offers/offer-config'
 import { offerResolver } from '@/lib/offers/offers'
-import { errorResponse } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -43,20 +41,15 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId, offerId, objectId, objectIds, level, on } = await req.json()
-    const ids = [...new Set((Array.isArray(objectIds) ? objectIds : [objectId]).filter(Boolean).map(String))].slice(0, 500)
-    await initDb()
-    if (!ids.length || !['account', 'campaign'].includes(level)) return NextResponse.json({ error: 'Vínculo inválido.' }, { status: 400 })
-    const offer = await findOffer(String(dashboardId || ''), String(offerId || ''))
-    if (!offer) return NextResponse.json({ error: 'Oferta não encontrada.' }, { status: 404 })
-    await db.batch(ids.map((id) => on
-      ? { sql: `INSERT INTO offer_links (dashboard_id, object_id, level, offer_id) VALUES (?,?,?,?) ON CONFLICT (dashboard_id, object_id) DO UPDATE SET offer_id = excluded.offer_id, level = excluded.level`, args: [dashboardId, id, level, offer.id] }
-      : { sql: `DELETE FROM offer_links WHERE dashboard_id = ? AND object_id = ? AND offer_id IN (SELECT value FROM json_each(?))`, args: [dashboardId, id, JSON.stringify(offerIds(offer))] }), 'write')
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), offerId: z.any(), objectId: z.any(), objectIds: z.any(), level: z.any(), on: z.any() }) }, async ({ body }) => {
+  const { dashboardId, offerId, objectId, objectIds, level, on } = body
+  const ids = [...new Set((Array.isArray(objectIds) ? objectIds : [objectId]).filter(Boolean).map(String))].slice(0, 500)
+  await initDb()
+  if (!ids.length || !['account', 'campaign'].includes(level)) return NextResponse.json({ error: 'Vínculo inválido.' }, { status: 400 })
+  const offer = await findOffer(String(dashboardId || ''), String(offerId || ''))
+  if (!offer) return NextResponse.json({ error: 'Oferta não encontrada.' }, { status: 404 })
+  await db.batch(ids.map((id) => on
+    ? { sql: `INSERT INTO offer_links (dashboard_id, object_id, level, offer_id) VALUES (?,?,?,?) ON CONFLICT (dashboard_id, object_id) DO UPDATE SET offer_id = excluded.offer_id, level = excluded.level`, args: [dashboardId, id, level, offer.id] }
+    : { sql: `DELETE FROM offer_links WHERE dashboard_id = ? AND object_id = ? AND offer_id IN (SELECT value FROM json_each(?))`, args: [dashboardId, id, JSON.stringify(offerIds(offer))] }), 'write')
+  return NextResponse.json({ ok: true })
+})

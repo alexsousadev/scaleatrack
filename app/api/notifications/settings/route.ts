@@ -1,25 +1,10 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
 import { getSettings, pushPublicKey, saveSettings } from '@/lib/notifications/notifications'
-import { errorResponse } from '@/lib/request'
+
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    return NextResponse.json({ settings: await getSettings(), publicKey: await pushPublicKey() })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async () => ({ settings: await getSettings(), publicKey: await pushPublicKey() }))
 
-export async function PUT(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    return NextResponse.json({ settings: await saveSettings(await req.json()) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const PUT = route({ auth: 'panel', body: z.looseObject({}) }, async ({ body }) => ({ settings: await saveSettings(body) }))

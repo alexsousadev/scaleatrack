@@ -1,11 +1,9 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
 import { db, initDb } from '@/lib/db'
 import { calendarFor } from '@/lib/offers/opportunity-calendar'
 import { isDay } from '@/lib/expenses'
-import { errorResponse } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -52,49 +50,31 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ year, items })
 })
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const body = await req.json().catch(() => null)
-    const c = clean(body)
-    await initDb()
-    await dashboardExists(String(body?.dashboardId ?? ''))
-    const id = randomUUID()
-    await db.execute({
-      sql: `INSERT INTO calendar_events (id, dashboard_id, title, date, end_date, lead_days, note) VALUES (?,?,?,?,?,?,?)`,
-      args: [id, body.dashboardId, c.title, c.date, c.endDate, c.lead, c.note],
-    })
-    return NextResponse.json({ id })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any() }) }, async ({ body }) => {
+  const c = clean(body)
+  await initDb()
+  await dashboardExists(String(body?.dashboardId ?? ''))
+  const id = randomUUID()
+  await db.execute({
+    sql: `INSERT INTO calendar_events (id, dashboard_id, title, date, end_date, lead_days, note) VALUES (?,?,?,?,?,?,?)`,
+    args: [id, body.dashboardId, c.title, c.date, c.endDate, c.lead, c.note],
+  })
+  return NextResponse.json({ id })
+})
 
-export async function PATCH(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const body = await req.json().catch(() => null)
-    const c = clean(body)
-    await initDb()
-    const r = await db.execute({
-      sql: `UPDATE calendar_events SET title = ?, date = ?, end_date = ?, lead_days = ?, note = ? WHERE id = ? AND dashboard_id = ?`,
-      args: [c.title, c.date, c.endDate, c.lead, c.note, String(body?.id ?? ''), String(body?.dashboardId ?? '')],
-    })
-    if (!r.rowsAffected) return fail('Data não encontrada.', 404)
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+  const c = clean(body)
+  await initDb()
+  const r = await db.execute({
+    sql: `UPDATE calendar_events SET title = ?, date = ?, end_date = ?, lead_days = ?, note = ? WHERE id = ? AND dashboard_id = ?`,
+    args: [c.title, c.date, c.endDate, c.lead, c.note, String(body?.id ?? ''), String(body?.dashboardId ?? '')],
+  })
+  if (!r.rowsAffected) return fail('Data não encontrada.', 404)
+  return NextResponse.json({ ok: true })
+})
 
-export async function DELETE(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const body = await req.json().catch(() => null)
-    await initDb()
-    await db.execute({ sql: `DELETE FROM calendar_events WHERE id = ? AND dashboard_id = ?`, args: [String(body?.id ?? ''), String(body?.dashboardId ?? '')] })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+  await initDb()
+  await db.execute({ sql: `DELETE FROM calendar_events WHERE id = ? AND dashboard_id = ?`, args: [String(body?.id ?? ''), String(body?.dashboardId ?? '')] })
+  return NextResponse.json({ ok: true })
+})

@@ -1,9 +1,7 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { reprocessOrder } from '@/lib/orders/order-reprocess'
-import { errorResponse } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -32,13 +30,8 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ raw })
 })
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId, id } = await req.json()
-    const r = await reprocessOrder(String(dashboardId || ''), String(id || ''))
-    return NextResponse.json(r, { status: 'error' in r ? 400 : 200 })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+  const { dashboardId, id } = body
+  const r = await reprocessOrder(String(dashboardId || ''), String(id || ''))
+  return NextResponse.json(r, { status: 'error' in r ? 400 : 200 })
+})

@@ -1,8 +1,7 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { manualPlan, sendManual } from '@/lib/recovery/recovery'
 import { errorResponse } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -14,13 +13,9 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json(plan)
 })
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const body = await req.json().catch(() => ({}))
-    return NextResponse.json(await sendManual(String(body.orderId || ''), req.nextUrl.origin, Number(body.step), body.again === true))
-  } catch (e: any) {
-    if (e instanceof Error) return NextResponse.json({ error: e.message }, { status: 400 })
-    return errorResponse(e)
-  }
-}
+const onSendError = (e: unknown) => e instanceof Error ? NextResponse.json({ error: e.message }, { status: 400 }) : errorResponse(e)
+
+export const POST = route({ auth: 'panel', body: z.looseObject({ orderId: z.any(), step: z.any(), again: z.any() }).optional(), onError: onSendError }, async ({ req, body: input }) => {
+  const body: any = input ?? {}
+  return NextResponse.json(await sendManual(String(body.orderId || ''), req.nextUrl.origin, Number(body.step), body.again === true))
+})

@@ -1,10 +1,9 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { findOffer } from '@/lib/offers/offer-config'
 import { offerScope } from '@/lib/offers/offers'
-import { errorResponse, readContext } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { readContext } from '@/lib/request'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -39,20 +38,15 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export async function PATCH(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    await initDb()
-    const b = await req.json()
-    const offer = await findOffer(String(b.dashboardId || ''), String(b.id || ''))
-    if (!offer) return NextResponse.json({ error: 'Oferta não encontrada.' }, { status: 404 })
-    const pct = (v: unknown) => (v === null || v === '' || v === undefined ? null : Math.min(100, Math.max(0, Number(v))))
-    const fee = pct(b.feePercent), tax = pct(b.taxPercent)
-    const cost = b.unitCostCents === null || b.unitCostCents === '' || b.unitCostCents === undefined ? null : Math.max(0, Math.round(Number(b.unitCostCents)))
-    if ([fee, tax, cost].some((v) => v !== null && !Number.isFinite(v))) return NextResponse.json({ error: 'Valor inválido.' }, { status: 400 })
-    await db.execute({ sql: `UPDATE offers SET fee_percent = ?, tax_percent = ?, unit_cost_cents = ? WHERE id = ?`, args: [fee, tax, cost, offer.id] })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), feePercent: z.any(), id: z.any(), taxPercent: z.any(), unitCostCents: z.any() }) }, async ({ body }) => {
+  await initDb()
+  const b = body
+  const offer = await findOffer(String(b.dashboardId || ''), String(b.id || ''))
+  if (!offer) return NextResponse.json({ error: 'Oferta não encontrada.' }, { status: 404 })
+  const pct = (v: unknown) => (v === null || v === '' || v === undefined ? null : Math.min(100, Math.max(0, Number(v))))
+  const fee = pct(b.feePercent), tax = pct(b.taxPercent)
+  const cost = b.unitCostCents === null || b.unitCostCents === '' || b.unitCostCents === undefined ? null : Math.max(0, Math.round(Number(b.unitCostCents)))
+  if ([fee, tax, cost].some((v) => v !== null && !Number.isFinite(v))) return NextResponse.json({ error: 'Valor inválido.' }, { status: 400 })
+  await db.execute({ sql: `UPDATE offers SET fee_percent = ?, tax_percent = ?, unit_cost_cents = ? WHERE id = ?`, args: [fee, tax, cost, offer.id] })
+  return NextResponse.json({ ok: true })
+})

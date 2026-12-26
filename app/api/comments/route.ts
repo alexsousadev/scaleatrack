@@ -1,9 +1,7 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { getCommentSettings, getCommentStatus, listComments, runCommentsFor, saveCommentSettings } from '@/lib/comments/comments'
 import { DEFAULT_QUESTIONS, DEFAULT_WORDS } from '@/lib/comments/comments-config'
-import { errorResponse } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -17,15 +15,10 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
 })
 
 /** Salva as configuracoes ou, com `run`, confere os comentarios agora. */
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const b = await req.json()
-    const dashboardId = String(b?.dashboardId || '')
-    if (!dashboardId) return NextResponse.json({ error: 'dashboardId ausente' }, { status: 400 })
-    if (b.run) return NextResponse.json({ status: await runCommentsFor(dashboardId, true) })
-    return NextResponse.json({ settings: await saveCommentSettings(dashboardId, b.settings) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), run: z.any(), settings: z.any() }) }, async ({ body }) => {
+  const b = body
+  const dashboardId = String(b?.dashboardId || '')
+  if (!dashboardId) return NextResponse.json({ error: 'dashboardId ausente' }, { status: 400 })
+  if (b.run) return NextResponse.json({ status: await runCommentsFor(dashboardId, true) })
+  return NextResponse.json({ settings: await saveCommentSettings(dashboardId, b.settings) })
+})

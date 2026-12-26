@@ -1,10 +1,9 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { dashboardExists, db, initDb } from '@/lib/db'
-import { createManualOrder } from '@/lib/orders/manual-order'
+import { createManualOrder, type ManualOrderInput } from '@/lib/orders/manual-order'
 import { offerResolver } from '@/lib/offers/offers'
 import { errorResponse, readContext } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -149,19 +148,15 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   }), options })
 })
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const body = await req.json().catch(() => null)
-    const dashboardId = String(body?.dashboardId || '').trim()
-    if (!dashboardId || !(await dashboardExists(dashboardId))) {
-      return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
-    }
-    const result = await createManualOrder(dashboardId, body)
-    return NextResponse.json(result)
-  } catch (e: any) {
-    const msg = String(e?.message || '')
-    if (/Informe |valor maior|não pertence à campanha/.test(msg)) return NextResponse.json({ error: msg }, { status: 400 })
-    return errorResponse(e)
-  }
+const onOrderError = (e: any) => {
+  const msg = String(e?.message || '')
+  return /Informe |valor maior|não pertence à campanha/.test(msg) ? NextResponse.json({ error: msg }, { status: 400 }) : errorResponse(e)
 }
+
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any() }), onError: onOrderError }, async ({ body }) => {
+  const dashboardId = String(body.dashboardId || '').trim()
+  if (!dashboardId || !(await dashboardExists(dashboardId))) {
+    return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
+  }
+  return NextResponse.json(await createManualOrder(dashboardId, body as unknown as ManualOrderInput))
+})

@@ -1,8 +1,6 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { emailReady, getRecovery, methodsSeen, recoveryByVariant, recoveryClicks, recoveryStats, saveRecovery } from '@/lib/recovery/recovery'
-import { errorResponse } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -21,11 +19,4 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export async function PUT(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    return NextResponse.json({ settings: await saveRecovery(await req.json()) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const PUT = route({ auth: 'panel', body: z.looseObject({}) }, async ({ body }) => ({ settings: await saveRecovery(body) }))

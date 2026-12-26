@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { handleWebhookHead, handleWebhookPost, validateWebhookEndpoint } from '@/lib/orders/webhook-receiver'
 
 export const runtime = 'nodejs'

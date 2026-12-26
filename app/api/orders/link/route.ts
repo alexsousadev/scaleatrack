@@ -1,10 +1,8 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { offerResolver } from '@/lib/offers/offers'
 import { linkSale, unlinkSale } from '@/lib/orders/sale-link'
-import { errorResponse } from '@/lib/request'
-import { route } from '@/lib/http/route'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -40,15 +38,10 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ campaigns: rows })
 })
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const b = await req.json()
-    await initDb()
-    const id = String(b.orderId || ''), dashboardId = String(b.dashboardId || '')
-    const error = b.undo ? await unlinkSale(dashboardId, id) : await linkSale(dashboardId, id, { campaignId: String(b.campaignId || ''), adsetId: b.adsetId ? String(b.adsetId) : null, adId: b.adId ? String(b.adId) : null })
-    return error ? NextResponse.json({ error }, { status: 400 }) : NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const POST = route({ auth: 'panel', body: z.looseObject({ adId: z.any(), adsetId: z.any(), campaignId: z.any(), dashboardId: z.any(), orderId: z.any(), undo: z.any() }) }, async ({ body }) => {
+  const b = body
+  await initDb()
+  const id = String(b.orderId || ''), dashboardId = String(b.dashboardId || '')
+  const error = b.undo ? await unlinkSale(dashboardId, id) : await linkSale(dashboardId, id, { campaignId: String(b.campaignId || ''), adsetId: b.adsetId ? String(b.adsetId) : null, adId: b.adId ? String(b.adId) : null })
+  return error ? NextResponse.json({ error }, { status: 400 }) : NextResponse.json({ ok: true })
+})
