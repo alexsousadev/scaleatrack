@@ -7,6 +7,7 @@ import { fbclidFromFbc } from '../tracking/attribution'
 import { normalize, type NormalizedOrder } from './adapters'
 import { hashEmail, hashPhone } from '../meta/capi'
 import { converter } from '../fx'
+import { invalidateSummaries } from '../summary-cache'
 
 export type MatchedVisit = {
   visitor_id: string; fbp: string | null; fbc: string | null; ip: string | null; user_agent: string | null
@@ -130,6 +131,7 @@ export async function repairCurrency(dashboardId?: string) {
       fixed++
     } catch (e) { console.error('Moeda do pedido:', errMessage(e)) }
   }
+  if (fixed) invalidateSummaries()
   return fixed
 }
 
@@ -284,6 +286,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
     sql: `SELECT id, status FROM orders WHERE dashboard_id = ? AND platform = ? AND external_id = ?`,
     args: [dashboardId, platform, order.externalId],
   })
+  invalidateSummaries()
   const orderId = String((found.rows[0] as DbRow).id)
   if (integration) {
     await db.execute({

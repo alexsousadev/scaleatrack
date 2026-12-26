@@ -8,6 +8,7 @@ import { cleanUtmValue, parseCheckoutUrl } from './manual-order-parse'
 import { offerResolver } from '../offers/offers'
 import { ingestOrder } from './orders'
 import { parseAdRef, splitNameId, type Utms } from '../tracking/utm'
+import { invalidateSummaries } from '../summary-cache'
 
 export type ManualOrderInput = {
   platform?: string
@@ -296,6 +297,7 @@ export async function createManualOrder(dashboardId: string, input: ManualOrderI
     }
   }
 
+  invalidateSummaries()
   let capi: Awaited<ReturnType<typeof recoverOrderCapi>> | null = null
   if (input.sendToMeta !== false) {
     const events: ('InitiateCheckout' | 'Purchase')[] = status === 'paid' ? ['InitiateCheckout', 'Purchase'] : ['InitiateCheckout']

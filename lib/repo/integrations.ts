@@ -1,5 +1,6 @@
 import { queryOne, queryRows, run } from '../db/query'
 import type { Args } from '../db/query'
+import { invalidateSummaries } from '../summary-cache'
 
 /* ---------- api_tokens ---------- */
 
@@ -108,10 +109,12 @@ export async function setAccountSpendConfig(id: Args[number], currency: string, 
             WHERE id = ? AND (COALESCE(spend_currency_set, currency) <> ? OR tax_percent <> ?)`,
     [currency, tax, id, currency, tax],
   )
+  invalidateSummaries()
 }
 
 export async function setAdAccountEnabled(id: Args[number], enabled: boolean) {
   await run(`UPDATE ad_accounts SET enabled = ? WHERE id = ?`, [enabled ? 1 : 0, id])
+  invalidateSummaries()
 }
 
 export async function setBillingThreshold(id: Args[number], cents: number) {
@@ -136,6 +139,7 @@ export async function upsertProductCost(dashboardId: Args[number], productName: 
           ON CONFLICT (dashboard_id, product_name) DO UPDATE SET cost_cents = excluded.cost_cents, tax_percent = excluded.tax_percent`,
     [dashboardId, productName, costCents, taxPercent],
   )
+  invalidateSummaries()
 }
 
 /** Recalcula pedidos ja gravados, senao o custo so vale daqui pra frente. */
@@ -148,6 +152,7 @@ export async function applyProductCostToOrders(dashboardId: Args[number], produc
               AND id IN (SELECT order_id FROM order_items WHERE dashboard_id = ? AND product_name = ?)`,
     [costCents, taxPercent, dashboardId, dashboardId, productName],
   )
+  invalidateSummaries()
 }
 
 /* ---------- mcp ---------- */

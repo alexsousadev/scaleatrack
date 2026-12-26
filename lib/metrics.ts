@@ -2,6 +2,7 @@ import { adClickMetrics } from './tracking/ad-click-metrics'
 import type { DbRow, Args } from './db/query'
 import { db, initDb } from './db'
 import { expensesTotal } from './expenses'
+import { cachedSummary } from './summary-cache'
 
 export type Range = {
   /** ISO UTC, ja convertido a partir da data local do dashboard. */
@@ -81,7 +82,12 @@ const IS_SALE = `(o.parent_id IS NULL)`
 
 export type Summary = Awaited<ReturnType<typeof getSummary>>
 
-export async function getSummary(dashboardId: string, range: Range, filters: Filters = {}) {
+/** Cache de poucos segundos por periodo e filtros: abas e polling pedem o mesmo resumo em sequencia. */
+export function getSummary(dashboardId: string, range: Range, filters: Filters = {}) {
+  return cachedSummary(`${dashboardId}|${range.fromUtc}|${range.toUtc}|${range.fromLocal}|${range.toLocal}|${JSON.stringify(filters)}`, () => computeSummary(dashboardId, range, filters))
+}
+
+async function computeSummary(dashboardId: string, range: Range, filters: Filters) {
   await initDb()
 
   const args: Args = [dashboardId, range.fromUtc, range.toUtc]

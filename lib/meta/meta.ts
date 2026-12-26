@@ -5,6 +5,7 @@ import { GRAPH, MetaApiError, metaBatch, metaRequest } from './client'
 import type { MetaBatchResult } from './client'
 import type { Args } from '../db/query'
 import type { MetaAccountBilling, MetaActivity, MetaAd, MetaAdSet, MetaBusiness, MetaCampaign, MetaCreative, MetaGraphAdAccount, MetaInsight, MetaPaging, MetaPermission } from './types'
+import { invalidateSummaries } from '../summary-cache'
 
 export { GRAPH }
 
@@ -149,6 +150,7 @@ export async function syncMetaInsights(opts: {
   }
 
   await writeBatch(stmts)
+  invalidateSummaries()
   return { insightRows: rows, objects: seenObjects.size }
 }
 
@@ -391,6 +393,7 @@ export async function syncMetaStatuses(opts: { dashboardId: string; accountId: s
     }
     await writeBatch(stmts)
   }
+  invalidateSummaries()
 
   if (full) {
     // A Meta nao lista objetos excluidos/arquivados. Sem isto eles ficariam ACTIVE pra sempre no painel.

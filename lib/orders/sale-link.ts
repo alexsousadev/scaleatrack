@@ -1,4 +1,5 @@
 import { db } from '../db'
+import { invalidateSummaries } from '../summary-cache'
 
 /** A venda e os order bumps do mesmo pedido andam juntos. */
 const GROUP = `dashboard_id = ? AND (id = ? OR parent_id = ? OR id = (SELECT parent_id FROM orders WHERE id = ?) OR parent_id = (SELECT parent_id FROM orders WHERE id = ?))`
@@ -25,6 +26,7 @@ export async function linkSale(dashboardId: string, orderId: string, to: { campa
           WHERE ${GROUP}`,
     args: [String(campaign.account_id), to.campaignId, adsetId, to.adId, ...group(dashboardId, orderId)],
   })
+  invalidateSummaries()
   return r.rowsAffected ? null : 'Venda não encontrada.'
 }
 
@@ -35,5 +37,6 @@ export async function unlinkSale(dashboardId: string, orderId: string): Promise<
           WHERE manual_link IS NOT NULL AND ${GROUP}`,
     args: group(dashboardId, orderId),
   })
+  invalidateSummaries()
   return r.rowsAffected ? null : 'Esta venda não tem vínculo feito à mão.'
 }

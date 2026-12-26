@@ -1,5 +1,6 @@
 import { queryOne, queryRows, run } from '../db/query'
 import type { Args } from '../db/query'
+import { invalidateSummaries } from '../summary-cache'
 
 export type OrderListFilters = { status?: string | null; origin?: string | null; platform?: string | null; campaign?: string | null; product?: string | null; search?: string; limit: number }
 
@@ -161,5 +162,6 @@ export async function setOrderIgnored(dashboardId: string, orderId: string, igno
   const r = ignore
     ? await run(`UPDATE orders SET ignored_status = status, status = 'ignored', updated_at = datetime('now') WHERE dashboard_id = ? AND (id = ? OR parent_id = ?) AND status <> 'ignored'`, args)
     : await run(`UPDATE orders SET status = COALESCE(ignored_status, 'paid'), ignored_status = NULL, updated_at = datetime('now') WHERE dashboard_id = ? AND (id = ? OR parent_id = ?) AND status = 'ignored'`, args)
+  invalidateSummaries()
   return r.rowsAffected
 }

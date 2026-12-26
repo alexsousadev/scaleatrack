@@ -1,5 +1,6 @@
 import { queryOne, queryRows, run } from '../db/query'
 import type { Args } from '../db/query'
+import { invalidateSummaries } from '../summary-cache'
 
 /* ---------- cashflow ---------- */
 
@@ -53,14 +54,17 @@ export async function expenseOwned(dashboardId: string, id: string) {
 
 export async function insertExpense(id: string, dashboardId: Args[number], c: ExpenseFields) {
   await run(`INSERT INTO expenses (id, dashboard_id, name, amount_cents, kind, category, date, end_date) VALUES (?,?,?,?,?,?,?,?)`, [id, dashboardId, c.name, c.amount, c.kind, c.category, c.date, c.endDate])
+  invalidateSummaries()
 }
 
 export async function updateExpense(id: Args[number], dashboardId: Args[number], c: ExpenseFields) {
   await run(`UPDATE expenses SET name = ?, amount_cents = ?, kind = ?, category = ?, date = ?, end_date = ? WHERE id = ? AND dashboard_id = ?`, [c.name, c.amount, c.kind, c.category, c.date, c.endDate, id, dashboardId])
+  invalidateSummaries()
 }
 
 export async function deleteExpense(id: Args[number], dashboardId: Args[number]) {
   await run(`DELETE FROM expenses WHERE id = ? AND dashboard_id = ?`, [id, dashboardId])
+  invalidateSummaries()
 }
 
 /* ---------- calendar_events ---------- */
