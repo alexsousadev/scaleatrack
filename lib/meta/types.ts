@@ -80,7 +80,7 @@ export interface MetaCreative {
   title?: string
   body?: string
   url_tags?: string
-  object_story_spec?: { link_data?: MetaCreativeLinkData; video_data?: MetaCreativeVideoData; page_id?: string; instagram_actor_id?: string }
+  object_story_spec?: { link_data?: MetaCreativeLinkData; video_data?: MetaCreativeVideoData; page_id?: string; instagram_actor_id?: string; instagram_user_id?: string }
   asset_feed_spec?: {
     link_urls?: { website_url?: string }[]
     videos?: { video_id?: string }[]
@@ -119,4 +119,63 @@ export interface MetaActivity {
   object_id?: string
   object_name?: string
   extra_data?: string
+}
+
+export interface MetaNamed { id: string; name?: string }
+
+export interface MetaBusinessWithPages extends MetaBusiness {
+  owned_pages?: MetaPaging<MetaNamed>
+  client_pages?: MetaPaging<MetaNamed>
+}
+
+export interface MetaAdAccountInfo { min_daily_budget?: string; business?: MetaBusiness }
+
+export interface MetaMe { id?: string; name?: string; metadata?: { type?: string } }
+
+export interface MetaCreativeRef { actor_id?: string; object_story_spec?: { page_id?: string; instagram_user_id?: string } }
+
+export interface MetaTargeting {
+  publisher_platforms?: string[]
+  device_platforms?: string[]
+  age_range?: number[]
+  age_min?: number
+  age_max?: number
+  geo_locations?: { countries?: string[]; country_groups?: string[] }
+  excluded_geo_locations?: { countries?: string[] }
+  locales?: number[]
+  genders?: (0 | 1 | 2)[]
+  targeting_automation?: { advantage_audience?: number | string }
+}
+
+export interface MetaAdsetTree {
+  id: string
+  name?: string
+  daily_budget?: string
+  bid_strategy?: string
+  bid_amount?: string
+  promoted_object?: { pixel_id?: string; custom_event_type?: string }
+  targeting?: MetaTargeting
+  regional_regulated_categories?: string[]
+  regional_regulation_identities?: Record<string, string>
+  ads?: MetaPaging<{ creative?: MetaCreative }>
+}
+
+export interface MetaCampaignTree {
+  id: string
+  name?: string
+  objective?: string
+  daily_budget?: string
+  lifetime_budget?: string
+  bid_strategy?: string
+  adsets?: MetaPaging<MetaAdsetTree>
+}
+
+export interface MetaAdImage { hash: string; name?: string; width?: number; height?: number; created_time?: string }
+
+export interface MetaAdVideo { id: string; title?: string; length?: number; created_time?: string; status?: { video_status?: string } }
+
+export interface MetaVideoInfo {
+  status?: { video_status?: string }
+  picture?: string
+  thumbnails?: MetaPaging<{ uri?: string; is_preferred?: boolean }>
 }

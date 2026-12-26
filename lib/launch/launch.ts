@@ -1,4 +1,5 @@
 /* Regras puras de uma campanha montada no painel: valem na tela, no servidor e nos testes. */
+import type { MetaAdsetTree, MetaCampaignTree } from '../meta/types'
 
 /** Um cartao do carrossel: imagem ou video, com titulo proprio opcional. */
 export type LaunchCard = { id: string; kind: 'image' | 'video'; hash?: string; videoId?: string; thumb?: string; headline?: string }
@@ -305,12 +306,13 @@ export function startTimeOf(local: string, tzOffset: number) {
 }
 
 /** Le a configuracao de um conjunto que ja existe na Meta, para preencher a tela. */
-export function launchFromAdset(campaign: any, adset: any): Partial<LaunchConfig> {
+export function launchFromAdset(campaign: Pick<MetaCampaignTree, 'daily_budget' | 'bid_strategy'>, adset: MetaAdsetTree): Partial<LaunchConfig> {
   const t = adset.targeting || {}
+  const positions = t as Record<string, unknown>
   const ad = adset.ads?.data?.[0]
   const story = ad?.creative?.object_story_spec || {}
   const known = new Set(PLACEMENTS.map(([k]) => k))
-  const placements = (t.publisher_platforms || []).flatMap((p: string) => (t[`${p}_positions`] || []).map((x: string) => `${p}:${x}`)).filter((k: string) => known.has(k))
+  const placements = (t.publisher_platforms || []).flatMap((p: string) => ((positions[`${p}_positions`] as string[] | undefined) || []).map((x: string) => `${p}:${x}`)).filter((k: string) => known.has(k))
   const [ageMin, ageMax] = t.age_range?.length === 2 ? t.age_range : [t.age_min ?? 18, t.age_max ?? 65]
   const budget = Number(campaign.daily_budget || adset.daily_budget || 0)
   const groups: string[] = t.geo_locations?.country_groups || []

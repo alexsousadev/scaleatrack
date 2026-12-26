@@ -1,4 +1,6 @@
 import { unseal } from '../auth/secret-box'
+import type { MetaAdAccountInfo, MetaAdImage, MetaAdVideo, MetaBusinessWithPages, MetaCampaignTree, MetaCreativeRef, MetaMe, MetaNamed, MetaPaging, MetaVideoInfo } from '../meta/types'
+import type { DbRow } from '../db/query'
 import { errMessage } from '../errors'
 import { db, initDb } from '../db'
 import {
@@ -23,7 +25,7 @@ const DEV_MODE = 1885183
  * POST na Meta. Nunca repete sozinho: se a resposta se perder, o item pode ter sido criado
  * e uma segunda tentativa duplicaria.
  */
-async function post<T = any>(path: string, token: string, body: Record<string, unknown> | FormData, base = GRAPH): Promise<T> {
+async function post<T = unknown>(path: string, token: string, body: Record<string, unknown> | FormData, base = GRAPH): Promise<T> {
   let payload: URLSearchParams | FormData
   if (body instanceof FormData) payload = body
   else {
@@ -118,87 +120,86 @@ export async function launchOptions(dashboardId: string, accountId: string) {
   let promoteError = ''
   let accountsError = ''
   const [info, pixels, businesses, promotePages, accountPages, assignedPages, perms, meInfo, creatives, savedPages, campaigns] = await Promise.all([
-    graph<any>(`${GRAPH}/act_${accountId}?fields=min_daily_budget,business{id,name}&${auth}`),
-    safe('Pixels', graphAll<any>(`${GRAPH}/act_${accountId}/adspixels?fields=id,name&limit=100&${auth}`), []),
-    graphAll<any>(`${GRAPH}/me/businesses?fields=id,name,owned_pages.limit(100){${pagesOf}},client_pages.limit(100){${pagesOf}}&limit=50&${auth}`)
-      .catch((e: Error) => { businessWarning = `Páginas: ${e.message}`; return [] as any[] }),
-    graphAll<any>(`${GRAPH}/act_${accountId}/promote_pages?fields=id,name&limit=100&${auth}`)
-      .catch((e: Error) => { promoteError = e.message; return [] as any[] }),
-    graphAll<any>(`${GRAPH}/me/accounts?fields=id,name&limit=100&${auth}`)
-      .catch((e: Error) => { accountsError = e.message; return [] as any[] }),
-    graphAll<any>(`${GRAPH}/me/assigned_pages?fields=id,name&limit=100&${auth}`).catch(() => [] as any[]),
+    graph<MetaAdAccountInfo>(`${GRAPH}/act_${accountId}?fields=min_daily_budget,business{id,name}&${auth}`),
+    safe('Pixels', graphAll<MetaNamed>(`${GRAPH}/act_${accountId}/adspixels?fields=id,name&limit=100&${auth}`), []),
+    graphAll<MetaBusinessWithPages>(`${GRAPH}/me/businesses?fields=id,name,owned_pages.limit(100){${pagesOf}},client_pages.limit(100){${pagesOf}}&limit=50&${auth}`)
+      .catch((e: Error) => { businessWarning = `Páginas: ${e.message}`; return [] as MetaBusinessWithPages[] }),
+    graphAll<MetaNamed>(`${GRAPH}/act_${accountId}/promote_pages?fields=id,name&limit=100&${auth}`)
+      .catch((e: Error) => { promoteError = e.message; return [] as MetaNamed[] }),
+    graphAll<MetaNamed>(`${GRAPH}/me/accounts?fields=id,name&limit=100&${auth}`)
+      .catch((e: Error) => { accountsError = e.message; return [] as MetaNamed[] }),
+    graphAll<MetaNamed>(`${GRAPH}/me/assigned_pages?fields=id,name&limit=100&${auth}`).catch(() => [] as MetaNamed[]),
     graph<{ data?: Array<{ permission: string; status: string }> }>(`${GRAPH}/me/permissions?${auth}`).catch(() => ({ data: [] })),
-    graph<any>(`${GRAPH}/me?fields=id,name&metadata=1&${auth}`).catch(() => null),
-    graph<{ data?: any[] }>(`${GRAPH}/act_${accountId}/adcreatives?fields=actor_id,object_story_spec{page_id,instagram_user_id}&limit=100&${auth}`)
+    graph<MetaMe>(`${GRAPH}/me?fields=id,name&metadata=1&${auth}`).catch(() => null),
+    graph<Partial<MetaPaging<MetaCreativeRef>>>(`${GRAPH}/act_${accountId}/adcreatives?fields=actor_id,object_story_spec{page_id,instagram_user_id}&limit=100&${auth}`)
       .then((r) => r.data || [])
-      .catch(() => [] as any[]),
+      .catch(() => [] as MetaCreativeRef[]),
     getSavedLaunchPages(dashboardId),
-    safe('Campanhas recentes', graph<any>(
+    safe('Campanhas recentes', graph<Partial<MetaPaging<MetaCampaignTree>>>(
       `${GRAPH}/act_${accountId}/campaigns?fields=id,name,daily_budget,bid_strategy,objective,adsets.limit(1){id,name,daily_budget,bid_strategy,bid_amount,promoted_object,targeting,regional_regulated_categories,regional_regulation_identities,ads.limit(1){${CREATIVE}}}&limit=25&${auth}`,
-    ).then((r) => r.data || []), [] as any[]),
+    ).then((r) => r.data || []), [] as MetaCampaignTree[]),
   ])
   if (businessWarning && !promotePages.length && !accountPages.length && !assignedPages.length) warnings.push(businessWarning)
 
   // Se este token nao listar paginas pessoais, tenta ate 3 outros tokens Meta da mesma operacao.
-  let extraAccountPages: any[] = []
+  let extraAccountPages: MetaNamed[] = []
   if (accountPages.length === 0) {
     const otherRows = await db.execute({
       sql: `SELECT DISTINCT access_token FROM ad_accounts WHERE dashboard_id = ? AND platform = 'meta' AND access_token <> ''`,
       args: [dashboardId],
-    }).catch(() => ({ rows: [] as any[] }))
+    }).catch(() => ({ rows: [] as DbRow[] }))
     const otherTokens = [...new Set(
-      (otherRows.rows).map((r) => unseal(r.access_token)).filter((t) => !!t && t !== token),
+      otherRows.rows.map((r) => unseal(r.access_token as string | null)).filter((t) => !!t && t !== token),
     )].slice(0, 3)
     if (otherTokens.length) {
       extraAccountPages = (await Promise.all(
-        otherTokens.map((t) => graphAll<any>(`${GRAPH}/me/accounts?fields=id,name&limit=100&access_token=${encodeURIComponent(t)}`).catch(() => [])),
+        otherTokens.map((t) => graphAll<MetaNamed>(`${GRAPH}/me/accounts?fields=id,name&limit=100&access_token=${encodeURIComponent(t)}`).catch(() => [] as MetaNamed[])),
       )).flat()
     }
   }
   const allAccountPages = [...accountPages, ...extraAccountPages]
 
-  const recent = (campaigns as any[])
-    .filter((c) => c.objective === 'OUTCOME_SALES' && c.adsets?.data?.[0])
-    .map((c) => ({ id: String(c.id), name: String(c.name), config: launchFromAdset(c, c.adsets.data[0]) }))
+  const recent = campaigns
+    .flatMap((c) => (c.objective === 'OUTCOME_SALES' && c.adsets?.data?.[0] ? [{ id: String(c.id), name: String(c.name), config: launchFromAdset(c, c.adsets.data[0]) }] : []))
 
   const creativePages: { id: string; instagramId?: string }[] = []
-  for (const cr of creatives as any[]) {
+  for (const cr of creatives) {
     const pid = String(cr?.object_story_spec?.page_id || cr?.actor_id || '').trim()
     if (!/^\d{5,25}$/.test(pid)) continue
     const ig = String(cr?.object_story_spec?.instagram_user_id || '').trim()
     creativePages.push({ id: pid, ...(ig ? { instagramId: ig } : {}) })
   }
 
-  const extraPageFetches: Promise<any[]>[] = []
+  const extraPageFetches: Promise<MetaNamed[]>[] = []
   const seenBusinesses = new Set<string>()
-  for (const b of businesses as any[]) {
+  for (const b of businesses) {
     if (b?.id) seenBusinesses.add(String(b.id))
-    if (b?.owned_pages?.paging?.next) extraPageFetches.push(graphAll<any>(String(b.owned_pages.paging.next)).catch(() => []))
-    if (b?.client_pages?.paging?.next) extraPageFetches.push(graphAll<any>(String(b.client_pages.paging.next)).catch(() => []))
+    if (b?.owned_pages?.paging?.next) extraPageFetches.push(graphAll<MetaNamed>(String(b.owned_pages.paging.next)).catch(() => [] as MetaNamed[]))
+    if (b?.client_pages?.paging?.next) extraPageFetches.push(graphAll<MetaNamed>(String(b.client_pages.paging.next)).catch(() => [] as MetaNamed[]))
   }
   const accountBizId = info?.business?.id ? String(info.business.id) : ''
   if (accountBizId && !seenBusinesses.has(accountBizId)) {
     extraPageFetches.push(
-      graphAll<any>(`${GRAPH}/${encodeURIComponent(accountBizId)}/owned_pages?fields=${pagesOf}&limit=100&${auth}`).catch(() => []),
-      graphAll<any>(`${GRAPH}/${encodeURIComponent(accountBizId)}/client_pages?fields=${pagesOf}&limit=100&${auth}`).catch(() => []),
+      graphAll<MetaNamed>(`${GRAPH}/${encodeURIComponent(accountBizId)}/owned_pages?fields=${pagesOf}&limit=100&${auth}`).catch(() => [] as MetaNamed[]),
+      graphAll<MetaNamed>(`${GRAPH}/${encodeURIComponent(accountBizId)}/client_pages?fields=${pagesOf}&limit=100&${auth}`).catch(() => [] as MetaNamed[]),
     )
   }
   const extraBusinessPages = extraPageFetches.length ? (await Promise.all(extraPageFetches)).flat() : []
   const businessPages = [
-    ...(businesses as any[]).flatMap((b) => [...(b.owned_pages?.data || []), ...(b.client_pages?.data || [])]),
+    ...businesses.flatMap((b) => [...(b.owned_pages?.data || []), ...(b.client_pages?.data || [])]),
     ...extraBusinessPages,
   ]
   const known = new Set(
     [...savedPages, ...promotePages, ...businessPages, ...allAccountPages, ...assignedPages]
-      .filter((p: any) => p?.id && p?.name)
-      .map((p: any) => String(p.id)),
+      .filter((p) => p?.id && p?.name)
+      .map((p) => String(p.id)),
   )
   const missing = [...new Set([
     ...recent.map((r) => r.config.pageId).filter((id): id is string => !!id),
     ...creativePages.map((p) => p.id),
   ].filter((id) => !known.has(id)))].slice(0, 15)
   const directPages = (await Promise.all(
-    missing.map((id) => graph<any>(`${GRAPH}/${encodeURIComponent(id)}?fields=id,name&${auth}`).catch(() => null)),
+    missing.map((id) => graph<MetaNamed>(`${GRAPH}/${encodeURIComponent(id)}?fields=id,name&${auth}`).catch(() => null)),
   )).filter((p): p is { id: string; name?: string } => Boolean(p?.id && p?.name))
 
   const pages = mergeLaunchPages({
@@ -242,8 +243,8 @@ export async function createPixel(dashboardId: string, accountId: string, rawNam
   const { token } = await launchAccount(dashboardId, accountId)
   const auth = `access_token=${encodeURIComponent(token)}`
   const [info, existing] = await Promise.all([
-    graph<any>(`${GRAPH}/act_${accountId}?fields=business{id,name}&${auth}`),
-    graphAll<any>(`${GRAPH}/act_${accountId}/adspixels?fields=id,name&limit=100&${auth}`),
+    graph<MetaAdAccountInfo>(`${GRAPH}/act_${accountId}?fields=business{id,name}&${auth}`),
+    graphAll<MetaNamed>(`${GRAPH}/act_${accountId}/adspixels?fields=id,name&limit=100&${auth}`),
   ])
   if (existing.some((p) => String(p.name).toLowerCase() === name.toLowerCase())) throw new LaunchError(`Esta conta já tem um pixel chamado "${name}".`, 'Escolha outro nome ou use o que já existe.')
   const business = info.business?.id ? String(info.business.id) : null
@@ -252,7 +253,7 @@ export async function createPixel(dashboardId: string, accountId: string, rawNam
   let warning: string | undefined
   if (business) {
     await post(`${id}/shared_accounts`, token, { business, account_id: accountId }).catch((e: Error) => {
-      warning = `O pixel foi criado na BM ${info.business.name}, mas não foi liberado para esta conta: ${e.message} Libere em Configurações do negócio > Fontes de dados.`
+      warning = `O pixel foi criado na BM ${info.business?.name}, mas não foi liberado para esta conta: ${e.message} Libere em Configurações do negócio > Fontes de dados.`
     })
   }
   return { id, name, warning, eventsManager: `https://business.facebook.com/events_manager2/list/dataset/${id}/settings${business ? `?business_id=${business}` : ''}` }
@@ -304,15 +305,15 @@ export async function listAccountMedia(
 
   const [imagesRes, videosRes] = await Promise.all([
     wantImages
-      ? graph<{ data?: any[] }>(`${GRAPH}/act_${accountId}/adimages?fields=hash,name,width,height,created_time&limit=${cap}&${auth}`)
+      ? graph<Partial<MetaPaging<MetaAdImage>>>(`${GRAPH}/act_${accountId}/adimages?fields=hash,name,width,height,created_time&limit=${cap}&${auth}`)
           .then((r) => r.data || [])
-          .catch((e: Error) => { avisos.push(`Imagens: ${e.message}`); return [] as any[] })
-      : Promise.resolve([] as any[]),
+          .catch((e: Error) => { avisos.push(`Imagens: ${e.message}`); return [] as MetaAdImage[] })
+      : Promise.resolve([] as MetaAdImage[]),
     wantVideos
-      ? graph<{ data?: any[] }>(`${GRAPH}/act_${accountId}/advideos?fields=id,title,length,created_time,status&limit=${cap}&${auth}`)
+      ? graph<Partial<MetaPaging<MetaAdVideo>>>(`${GRAPH}/act_${accountId}/advideos?fields=id,title,length,created_time,status&limit=${cap}&${auth}`)
           .then((r) => r.data || [])
-          .catch((e: Error) => { avisos.push(`Vídeos: ${e.message}`); return [] as any[] })
-      : Promise.resolve([] as any[]),
+          .catch((e: Error) => { avisos.push(`Vídeos: ${e.message}`); return [] as MetaAdVideo[] })
+      : Promise.resolve([] as MetaAdVideo[]),
   ])
 
   return {
@@ -337,10 +338,10 @@ export async function listAccountMedia(
 
 /** Capa do video, ou null enquanto a Meta processa. */
 async function videoCover(videoId: string, token: string) {
-  const v = await graph<any>(`${GRAPH}/${videoId}?fields=status,picture,thumbnails{uri,is_preferred}&access_token=${encodeURIComponent(token)}`)
+  const v = await graph<MetaVideoInfo>(`${GRAPH}/${videoId}?fields=status,picture,thumbnails{uri,is_preferred}&access_token=${encodeURIComponent(token)}`)
   const status = v.status?.video_status
-  if (['error', 'upload_failed', 'expired'].includes(status)) throw new LaunchError('A Meta não conseguiu processar um dos vídeos.', 'Remova o vídeo deste rascunho e suba de novo, de preferência em MP4.')
-  const list: any[] = v.thumbnails?.data || []
+  if (status && ['error', 'upload_failed', 'expired'].includes(status)) throw new LaunchError('A Meta não conseguiu processar um dos vídeos.', 'Remova o vídeo deste rascunho e suba de novo, de preferência em MP4.')
+  const list = v.thumbnails?.data || []
   const cover = list.find((t) => t.is_preferred)?.uri || list[0]?.uri || v.picture
   return status === 'ready' && cover ? String(cover) : null
 }
@@ -354,7 +355,7 @@ const VALIDATE = { execution_options: ['validate_only'] }
  *  (a escrita dele nao e documentada), cria sem ele e avisa para ajustar a mao. */
 const BROAD_GOAL = { ad_set_goal: { type: 0 } }
 const GOAL_WARNING = 'A Meta não aceitou definir "Obter conversões de todos os públicos" automaticamente: confira a estratégia de ciclo de vida do cliente no conjunto.'
-async function postAdset<T = any>(path: string, token: string, body: Record<string, unknown>, warnings: string[]): Promise<T> {
+async function postAdset<T = unknown>(path: string, token: string, body: Record<string, unknown>, warnings: string[]): Promise<T> {
   try {
     return await post<T>(path, token, { ...body, ...BROAD_GOAL })
   } catch (e) {
@@ -375,12 +376,12 @@ async function preflight(c: LaunchConfig, accountId: string, token: string, star
   const act = `act_${accountId}`
   await post(`${act}/campaigns`, token, { ...campaignBody(c, c.name.trim()), ...VALIDATE })
   // Conjunto e anuncio so sao validados dentro de um pai que exista. Usa um da propria conta, sem alterar nada nele.
-  const parents = await graph<any>(`${GRAPH}/${act}/campaigns?fields=id,objective,daily_budget,lifetime_budget,bid_strategy,adsets.limit(1){id}&limit=50&access_token=${encodeURIComponent(token)}`)
-  const sales = (parents.data || []).filter((p: any) => p.objective === 'OUTCOME_SALES')
+  const parents = await graph<Partial<MetaPaging<MetaCampaignTree>>>(`${GRAPH}/${act}/campaigns?fields=id,objective,daily_budget,lifetime_budget,bid_strategy,adsets.limit(1){id}&limit=50&access_token=${encodeURIComponent(token)}`)
+  const sales = (parents.data || []).filter((p) => p.objective === 'OUTCOME_SALES')
   const cbo = c.budgetLevel === 'campaign'
-  const parent = sales.find((p: any) => !!(p.daily_budget || p.lifetime_budget) === cbo && (!cbo || p.bid_strategy === (c.bid === 'cap' ? 'COST_CAP' : 'LOWEST_COST_WITHOUT_CAP')))
+  const parent = sales.find((p) => !!(p.daily_budget || p.lifetime_budget) === cbo && (!cbo || p.bid_strategy === (c.bid === 'cap' ? 'COST_CAP' : 'LOWEST_COST_WITHOUT_CAP')))
   if (parent) await postAdset(`${act}/adsets`, token, { ...adsetBody(c, c.name.trim(), parent.id, startTime), status: 'PAUSED', ...VALIDATE }, warnings)
-  const adset = sales.find((p: any) => p.adsets?.data?.[0])?.adsets.data[0].id
+  const adset = sales.find((p) => p.adsets?.data?.[0])?.adsets?.data[0].id
   if (adset) {
     const check = async (ad: LaunchConfig['ads'][number]) => {
       try {
