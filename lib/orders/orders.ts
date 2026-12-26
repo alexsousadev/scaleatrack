@@ -43,68 +43,44 @@ export async function resolveAdRef(dashboardId: string, utms: Utms, clickIds: No
   return { ...ref, accountId, campaignId, adsetId, adId }
 }
 
-/** Visita que originou a venda: identificador direto primeiro, depois hashes e IP em janelas curtas. */
-export async function findVisit(dashboardId: string, order: NormalizedOrder): Promise<VisitRow | null> {
+const VISIT_COLUMNS = ['visitor_id', 'src', 'sck', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'gclid', 'ttclid', 'fbp', 'fbc', 'ip', 'user_agent', 'landing_url', 'offer_id', 'city', 'state', 'zip', 'country'] as const
+export type FoundVisit = Pick<VisitRow, (typeof VISIT_COLUMNS)[number]>
+
+/**
+ * Visita que originou a venda: identificador direto primeiro, depois hashes e IP em janelas curtas.
+ * Todas as consultas vao em uma viagem so ao banco; vale a primeira da lista de prioridade que achou.
+ */
+export async function findVisit(dashboardId: string, order: NormalizedOrder): Promise<FoundVisit | null> {
   const orderMs = Date.parse(order.createdAt)
   const safeMs = Number.isFinite(orderMs) ? orderMs : Date.now()
   // Folga de 10 min: o relogio do gateway pode estar atrasado em relacao ao nosso.
   const upper = new Date(safeMs + 600000).toISOString()
   const fbclid = order.clickIds?.fbclid || fbclidFromFbc(order.fbc)
-
-  for (const [column, value] of [['visitor_id', order.visitorId], ['fbclid', fbclid], ['fbp', order.fbp]] as const) {
-    if (!value) continue
-    const r = await db.execute({
-      sql: `SELECT * FROM visits WHERE dashboard_id = ? AND ${column} = ? AND created_at <= ?
-            ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
-      args: [dashboardId, value, upper],
-    })
-    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
-  }
-
-  // Fallback por hash SHA-256 de e-mail ou telefone (janela de 30 dias).
   const lower30d = new Date(safeMs - 30 * 864e5).toISOString()
   const emailHash = order.customerEmail ? hashEmail(order.customerEmail) : null
-  if (emailHash) {
-    const r = await db.execute({
-      sql: `SELECT * FROM visits WHERE dashboard_id = ? AND email_hash = ? AND created_at BETWEEN ? AND ?
-            ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
-      args: [dashboardId, emailHash, lower30d, upper],
-    })
-    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
-  }
-
   const phoneHash = order.customerPhone ? hashPhone(order.customerPhone, order.customerCountry, order.currency) : null
-  if (phoneHash) {
-    const r = await db.execute({
-      sql: `SELECT * FROM visits WHERE dashboard_id = ? AND phone_hash = ? AND created_at BETWEEN ? AND ?
-            ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
-      args: [dashboardId, phoneHash, lower30d, upper],
-    })
-    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
-  }
 
+  const best = `ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`
+  const select = `SELECT ${VISIT_COLUMNS.join(', ')} FROM visits WHERE dashboard_id = ?`
+  const queries: { sql: string; args: (string | null)[] }[] = []
+  for (const [column, value] of [['visitor_id', order.visitorId], ['fbclid', fbclid], ['fbp', order.fbp]] as const) {
+    if (value) queries.push({ sql: `${select} AND ${column} = ? AND created_at <= ? ${best}`, args: [dashboardId, value, upper] })
+  }
+  // Fallback por hash SHA-256 de e-mail ou telefone (janela de 30 dias).
+  if (emailHash) queries.push({ sql: `${select} AND email_hash = ? AND created_at BETWEEN ? AND ? ${best}`, args: [dashboardId, emailHash, lower30d, upper] })
+  if (phoneHash) queries.push({ sql: `${select} AND phone_hash = ? AND created_at BETWEEN ? AND ? ${best}`, args: [dashboardId, phoneHash, lower30d, upper] })
   // Fallback curto por aparelho (IP + UA em 60 min) ou so IP (20 min).
   if (order.customerIp && order.userAgent) {
-    const lower60m = new Date(safeMs - 60 * 60e3).toISOString()
-    const r = await db.execute({
-      sql: `SELECT * FROM visits WHERE dashboard_id = ? AND ip = ? AND user_agent = ? AND created_at BETWEEN ? AND ?
-            ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
-      args: [dashboardId, order.customerIp, order.userAgent, lower60m, upper],
-    })
-    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
+    queries.push({ sql: `${select} AND ip = ? AND user_agent = ? AND created_at BETWEEN ? AND ? ${best}`, args: [dashboardId, order.customerIp, order.userAgent, new Date(safeMs - 60 * 60e3).toISOString(), upper] })
   }
-
   if (order.customerIp) {
-    const lower20m = new Date(safeMs - 20 * 60e3).toISOString()
-    const r = await db.execute({
-      sql: `SELECT * FROM visits WHERE dashboard_id = ? AND ip = ? AND created_at BETWEEN ? AND ?
-            ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
-      args: [dashboardId, order.customerIp, lower20m, upper],
-    })
-    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
+    queries.push({ sql: `${select} AND ip = ? AND created_at BETWEEN ? AND ? ${best}`, args: [dashboardId, order.customerIp, new Date(safeMs - 20 * 60e3).toISOString(), upper] })
   }
+  if (!queries.length) return null
 
-  return null
+  const results = await db.batch(queries, 'read')
+  const hit = results.find((r) => r.rows[0])
+  return hit ? typedRows<FoundVisit>(hit)[0] : null
 }
 
 /**
