@@ -39,12 +39,13 @@ export const DEFAULT_TEMPLATES: Templates = {
   },
 }
 
-function cleanTemplates(input: any): Templates {
+function cleanTemplates(input: unknown): Templates {
+  const root = asObject(input)
   const out = {} as Templates
   for (const lang of ['pt', 'es'] as Lang[]) {
     out[lang] = {} as Templates[Lang]
     for (const step of ['1', '2', '3'] as const) {
-      const d = DEFAULT_TEMPLATES[lang][step], t = input?.[lang]?.[step] ?? {}
+      const d = DEFAULT_TEMPLATES[lang][step], t = asObject(asObject(root[lang])[step])
       // Campo vazio volta ao padrao: nunca sai e-mail sem assunto ou sem botao.
       out[lang][step] = { subject: text(t.subject, 200) || d.subject, body: text(t.body, 3000) || d.body, cta: text(t.cta, 60) || d.cta }
     }
@@ -52,11 +53,12 @@ function cleanTemplates(input: any): Templates {
   return out
 }
 
-function cleanVariants(input: any): Variants {
+function cleanVariants(input: unknown): Variants {
+  const root = asObject(input)
   const out = {} as Variants
   for (const lang of ['pt', 'es'] as Lang[]) {
     out[lang] = {} as Variants[Lang]
-    for (const step of ['1', '2', '3'] as const) { const v = input?.[lang]?.[step] ?? {}; out[lang][step] = { subject: text(v.subject, 200), discountLabel: text(v.discountLabel, 40) } }
+    for (const step of ['1', '2', '3'] as const) { const v = asObject(asObject(root[lang])[step]); out[lang][step] = { subject: text(v.subject, 200), discountLabel: text(v.discountLabel, 40) } }
   }
   return out
 }
@@ -82,22 +84,27 @@ export const DEFAULT_RECOVERY: RecoverySettings = {
   delays: [1, 24, 48], discountHours: 24, offers: {}, templates: DEFAULT_TEMPLATES, variants: EMPTY_VARIANTS,
 }
 
+/* Sem imports locais: o teste carrega este arquivo sozinho. */
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const asObject = (v: unknown): Record<string, unknown> => (isObject(v) ? v : {})
+const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+
 const text = (v: unknown, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 const url = (v: unknown) => { const s = text(v, 1000); return /^https?:\/\/\S+$/i.test(s) ? s : '' }
 const email = (v: unknown) => { const s = text(v, 200); return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(s) ? s : '' }
 const hours = (v: unknown, def: number) => { const n = Number(v); return Number.isFinite(n) && n >= 0.25 && n <= 168 ? n : def }
 
-export function cleanRecovery(input: any, previous?: RecoverySettings | null): RecoverySettings {
-  const i = input && typeof input === 'object' ? input : {}
-  const d = Array.isArray(i.delays) ? i.delays : []
+export function cleanRecovery(input: unknown, previous?: RecoverySettings | null): RecoverySettings {
+  const i = asObject(input)
+  const d = asArray(i.delays)
   let delays: [number, number, number] = [hours(d[0], 1), hours(d[1], 24), hours(d[2], 48)]
   if (!(delays[0] < delays[1] && delays[1] < delays[2])) delays = [...DEFAULT_RECOVERY.delays]
   const offers: Record<string, OfferRecovery> = {}
-  for (const [id, o] of Object.entries<any>(i.offers && typeof i.offers === 'object' ? i.offers : {})) {
-    if (!id || !o || typeof o !== 'object') continue
+  for (const [id, o] of Object.entries(asObject(i.offers))) {
+    if (!id || !isObject(o)) continue
     // Sem escolha feita, a oferta fica no manual: nada sai sozinho para produto real sem voce decidir.
-    const mode: RecoveryMode = ['auto', 'manual', 'off'].includes(o.mode) ? o.mode : o.enabled === false ? 'off' : 'manual'
-    offers[id.slice(0, 64)] = { mode, lang: ['pt', 'es'].includes(o.lang) ? o.lang : 'auto', discountUrl: url(o.discountUrl), discountLabel: text(o.discountLabel, 40) }
+    const mode: RecoveryMode = (['auto', 'manual', 'off'] as unknown[]).includes(o.mode) ? (o.mode as RecoveryMode) : o.enabled === false ? 'off' : 'manual'
+    offers[id.slice(0, 64)] = { mode, lang: o.lang === 'pt' || o.lang === 'es' ? o.lang : 'auto', discountUrl: url(o.discountUrl), discountLabel: text(o.discountLabel, 40) }
   }
   const enabled = i.enabled === true
   // A data de inicio so e marcada uma vez e nunca volta: desligar e ligar de novo nao alcanca pedidos antigos.
@@ -135,7 +142,7 @@ const ES_CURRENCIES = ['MXN', 'COP', 'CLP', 'ARS', 'PEN', 'UYU', 'PYG', 'BOB', '
 /** Moedas citadas no pedido da plataforma (ex.: a Hotmart guarda o preco pago em MXN e o da oferta em USD). */
 export function rawCurrencies(raw: unknown): string[] {
   const found: string[] = []
-  const walk = (v: any, key: string, depth: number) => {
+  const walk = (v: unknown, key: string, depth: number) => {
     if (depth > 6 || v == null) return
     if (typeof v === 'string') { if (/currency/i.test(key) && /^[A-Z]{3}$/.test(v.trim())) found.push(v.trim()); return }
     if (typeof v === 'object') for (const [k, c] of Object.entries(v)) walk(c, k, depth + 1)
@@ -184,7 +191,7 @@ export type PaymentInfo = { paymentUrl: string | null; pixUrl: string | null; pi
 export function paymentInfo(raw: unknown): PaymentInfo {
   const out: PaymentInfo = { paymentUrl: null, pixUrl: null, pixCode: null, barcode: null }
   const seen = new Set<unknown>()
-  const walk = (v: any, key: string, depth: number) => {
+  const walk = (v: unknown, key: string, depth: number) => {
     if (depth > 8 || v == null) return
     // Dados do comprador e rastreamento vem de fora: nunca servem de codigo Pix ou link de pagamento.
     if (/^(buyer|customer|client|cliente|comprador|tracking|utm.*|origin|address|endereco)$/i.test(key)) return
