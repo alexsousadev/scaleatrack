@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { dashboardExists } from '@/lib/db'
 import { clientLabel, createCode, getClient } from '@/lib/mcp/mcp-oauth'
 import { errorResponse } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -18,16 +19,11 @@ async function check(q: Record<string, string>) {
   return { client, redirect, name: clientLabel(client.name, redirect) }
 }
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const r = await check(Object.fromEntries(req.nextUrl.searchParams))
-    if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
-    return NextResponse.json({ name: r.name, host: new URL(r.redirect).host })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const r = await check(Object.fromEntries(req.nextUrl.searchParams))
+  if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
+  return NextResponse.json({ name: r.name, host: new URL(r.redirect).host })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }

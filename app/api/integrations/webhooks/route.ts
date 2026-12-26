@@ -5,6 +5,7 @@ import { integrationPlatform } from '@/lib/orders/integration-platform'
 import { integrationUrl } from '@/lib/orders/integration-url'
 import { errorResponse } from '@/lib/request'
 import { PLATFORMS, type Platform } from '@/lib/orders/adapters'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -30,23 +31,18 @@ function urlsFor(req: NextRequest, platform: string, id: string) {
   return urls
 }
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
-    await initDb()
-    const [r, events] = await Promise.all([
-      db.execute({ sql: `SELECT id, name, platform, currency, enabled, created_at FROM webhooks WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] }),
-      db.execute({ sql: `SELECT platform, event, result, SUM(total) AS total, MAX(last_at) AS last_at FROM webhook_log WHERE dashboard_id = ? GROUP BY platform, event, result ORDER BY last_at DESC`, args: [dashboardId] }),
-    ])
-    return NextResponse.json({
-      events: events.rows,
-      webhooks: (r.rows as any[]).map((w) => ({ ...w, platform: integrationPlatform(w.platform, w.name), integrationUrls: urlsFor(req, integrationPlatform(w.platform, w.name), w.id) })),
-    })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
+  await initDb()
+  const [r, events] = await Promise.all([
+    db.execute({ sql: `SELECT id, name, platform, currency, enabled, created_at FROM webhooks WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] }),
+    db.execute({ sql: `SELECT platform, event, result, SUM(total) AS total, MAX(last_at) AS last_at FROM webhook_log WHERE dashboard_id = ? GROUP BY platform, event, result ORDER BY last_at DESC`, args: [dashboardId] }),
+  ])
+  return NextResponse.json({
+    events: events.rows,
+    webhooks: (r.rows as any[]).map((w) => ({ ...w, platform: integrationPlatform(w.platform, w.name), integrationUrls: urlsFor(req, integrationPlatform(w.platform, w.name), w.id) })),
+  })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }
@@ -81,16 +77,11 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const id = req.nextUrl.searchParams.get('id') || ''
-    await initDb()
-    const r = await db.execute({ sql: `SELECT dashboard_id FROM webhooks WHERE id = ?`, args: [id] })
-    if (!r.rows.length) return NextResponse.json({ ok: true })
-    await db.execute({ sql: `DELETE FROM webhooks WHERE id = ?`, args: [id] })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const DELETE = route({ auth: 'panel' }, async ({ req }) => {
+  const id = req.nextUrl.searchParams.get('id') || ''
+  await initDb()
+  const r = await db.execute({ sql: `SELECT dashboard_id FROM webhooks WHERE id = ?`, args: [id] })
+  if (!r.rows.length) return NextResponse.json({ ok: true })
+  await db.execute({ sql: `DELETE FROM webhooks WHERE id = ?`, args: [id] })
+  return NextResponse.json({ ok: true })
+})

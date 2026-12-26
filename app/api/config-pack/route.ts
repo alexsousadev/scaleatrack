@@ -4,23 +4,19 @@ import { exportPack, importPack } from '@/lib/config-pack'
 import { MAX_PACK_CHARS, SECTIONS, validatePack, type Section } from '@/lib/config-pack-schema'
 import { db, initDb } from '@/lib/db'
 import { errorResponse, readContext } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status })
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId } = await readContext(req)
-    return new Response(JSON.stringify(await exportPack(dashboardId), null, 2), {
-      headers: { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="scaletrack-config.json"', 'Cache-Control': 'no-store' },
-    })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const { dashboardId } = await readContext(req)
+  return new Response(JSON.stringify(await exportPack(dashboardId), null, 2), {
+    headers: { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="scaletrack-config.json"', 'Cache-Control': 'no-store' },
+  })
+})
 
 /** Corpo: { dashboardId, pack, sections, apply }. Sem apply, so devolve a previa. */
 export async function POST(req: NextRequest) {

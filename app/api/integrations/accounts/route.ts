@@ -4,27 +4,23 @@ import { db, initDb, newId } from '@/lib/db'
 import { liveAccounts } from '@/lib/offers/offers'
 import { errorResponse } from '@/lib/request'
 import { importMetaToken, metaOAuthConfigured } from '@/lib/meta/meta-oauth'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
-    await initDb()
-    const [r, live] = await Promise.all([db.execute({
-      sql: `SELECT id, platform, profile_name, business_id, business_name, account_id, name, currency, spend_currency_set, tax_percent, account_status, enabled, insights_synced_at, token_expires_at,
-                   (SELECT COUNT(*) FROM ad_objects o WHERE o.dashboard_id = ad_accounts.dashboard_id AND o.account_id = ad_accounts.account_id
-                      AND o.level = 'campaign' AND o.effective_status = 'ACTIVE') AS active_campaigns
-            FROM ad_accounts WHERE dashboard_id = ? ORDER BY platform, name`,
-      args: [dashboardId],
-    }), liveAccounts(dashboardId)])
-    return NextResponse.json({ oauth: metaOAuthConfigured(), accounts: (r.rows as any[]).map((a) => ({ ...a, offers: live[String(a.account_id)]?.offers ?? [] })) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
+  await initDb()
+  const [r, live] = await Promise.all([db.execute({
+    sql: `SELECT id, platform, profile_name, business_id, business_name, account_id, name, currency, spend_currency_set, tax_percent, account_status, enabled, insights_synced_at, token_expires_at,
+                 (SELECT COUNT(*) FROM ad_objects o WHERE o.dashboard_id = ad_accounts.dashboard_id AND o.account_id = ad_accounts.account_id
+                    AND o.level = 'campaign' AND o.effective_status = 'ACTIVE') AS active_campaigns
+          FROM ad_accounts WHERE dashboard_id = ? ORDER BY platform, name`,
+    args: [dashboardId],
+  }), liveAccounts(dashboardId)])
+  return NextResponse.json({ oauth: metaOAuthConfigured(), accounts: (r.rows as any[]).map((a) => ({ ...a, offers: live[String(a.account_id)]?.offers ?? [] })) })
+})
 
 /** Conecta um token e importa as contas de anuncio dele. */
 export async function POST(req: NextRequest) {

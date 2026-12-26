@@ -4,6 +4,7 @@ import { db, initDb, newId } from '@/lib/db'
 import { findOffer } from '@/lib/offers/offer-config'
 import { cleanRef } from '@/lib/offers/offer-refs'
 import { errorResponse } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -13,18 +14,13 @@ const MAX_PER_OFFER = 300
 
 const shape = (r: any) => ({ id: String(r.id), kind: String(r.kind), url: r.url ? String(r.url) : null, body: String(r.body), tags: JSON.parse(String(r.tags || '[]')) as string[], createdAt: String(r.created_at) })
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const q = req.nextUrl.searchParams
-    const dashboardId = q.get('dashboardId') || '', offerId = q.get('offerId') || ''
-    await initDb()
-    const r = await db.execute({ sql: `SELECT * FROM offer_refs WHERE dashboard_id = ? AND offer_id = ? ORDER BY created_at DESC`, args: [dashboardId, offerId] })
-    return NextResponse.json({ refs: r.rows.map(shape) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const q = req.nextUrl.searchParams
+  const dashboardId = q.get('dashboardId') || '', offerId = q.get('offerId') || ''
+  await initDb()
+  const r = await db.execute({ sql: `SELECT * FROM offer_refs WHERE dashboard_id = ? AND offer_id = ? ORDER BY created_at DESC`, args: [dashboardId, offerId] })
+  return NextResponse.json({ refs: r.rows.map(shape) })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }

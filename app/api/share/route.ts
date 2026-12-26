@@ -3,19 +3,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createShare, listShares, revokeShare } from '@/lib/auth/share-links'
 import { parseBase } from '@/lib/orders/integration-url'
 import { errorResponse, readContext } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId } = await readContext(req)
-    return NextResponse.json({ links: await listShares(dashboardId) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const { dashboardId } = await readContext(req)
+  return NextResponse.json({ links: await listShares(dashboardId) })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }

@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto'
 import { db, initDb } from '@/lib/db'
 import { EXPENSE_CATEGORIES, EXPENSE_KINDS, expenseInRange, isDay } from '@/lib/expenses'
 import { errorResponse, readContext } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -33,20 +34,15 @@ async function owned(dashboardId: string, id: string) {
   if (!r.rows.length) throw new Response(JSON.stringify({ error: 'Despesa não encontrada.' }), { status: 404 })
 }
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId, range } = await readContext(req)
-    const r = await db.execute({ sql: `SELECT id, name, amount_cents, kind, category, date, end_date FROM expenses WHERE dashboard_id = ? ORDER BY COALESCE(date, '') DESC, created_at DESC`, args: [dashboardId] })
-    const expenses = (r.rows as any[]).map((e) => ({
-      id: e.id, name: e.name, amountCents: Number(e.amount_cents), kind: e.kind, category: e.category || 'outros', date: e.date, endDate: e.end_date,
-      inPeriod: expenseInRange(e, range.fromLocal, range.toLocal),
-    }))
-    return NextResponse.json({ expenses, total: expenses.reduce((s, e) => s + e.inPeriod, 0) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const { dashboardId, range } = await readContext(req)
+  const r = await db.execute({ sql: `SELECT id, name, amount_cents, kind, category, date, end_date FROM expenses WHERE dashboard_id = ? ORDER BY COALESCE(date, '') DESC, created_at DESC`, args: [dashboardId] })
+  const expenses = (r.rows as any[]).map((e) => ({
+    id: e.id, name: e.name, amountCents: Number(e.amount_cents), kind: e.kind, category: e.category || 'outros', date: e.date, endDate: e.end_date,
+    inPeriod: expenseInRange(e, range.fromLocal, range.toLocal),
+  }))
+  return NextResponse.json({ expenses, total: expenses.reduce((s, e) => s + e.inPeriod, 0) })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }

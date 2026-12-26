@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { reprocessOrder } from '@/lib/orders/order-reprocess'
 import { errorResponse } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -21,20 +22,15 @@ function redact(value: unknown): unknown {
   return value
 }
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    await initDb()
-    const q = req.nextUrl.searchParams
-    const r: any = (await db.execute({ sql: `SELECT raw FROM orders WHERE id = ? AND dashboard_id = ?`, args: [q.get('id') || '', q.get('dashboardId') || ''] })).rows[0]
-    if (!r) return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 })
-    let raw = String(r.raw ?? '')
-    try { raw = JSON.stringify(redact(JSON.parse(raw)), null, 2) } catch {}
-    return NextResponse.json({ raw })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  await initDb()
+  const q = req.nextUrl.searchParams
+  const r: any = (await db.execute({ sql: `SELECT raw FROM orders WHERE id = ? AND dashboard_id = ?`, args: [q.get('id') || '', q.get('dashboardId') || ''] })).rows[0]
+  if (!r) return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 })
+  let raw = String(r.raw ?? '')
+  try { raw = JSON.stringify(redact(JSON.parse(raw)), null, 2) } catch {}
+  return NextResponse.json({ raw })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }

@@ -1,17 +1,12 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { liveNow } from '@/lib/live'
-import { errorResponse, readContext } from '@/lib/request'
+import { readContext } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId } = await readContext(req)
-    return NextResponse.json(await liveNow(dashboardId))
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const { dashboardId } = await readContext(req)
+  return NextResponse.json(await liveNow(dashboardId))
+})

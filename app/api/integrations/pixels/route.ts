@@ -3,35 +3,31 @@ import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { errorResponse } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 const validPixelId = (v: unknown) => /^\d{10,20}$/.test(String(v ?? '').trim())
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
-    await initDb()
-    const [pixels, domainRow] = await Promise.all([
-      db.execute({ sql: `SELECT * FROM pixels WHERE dashboard_id = ? AND offer_id IS NULL ORDER BY created_at DESC`, args: [dashboardId] }),
-      db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [`tracking_domain:${dashboardId}`] }),
-    ])
-    const out = []
-    for (const p of pixels.rows as any[]) {
-      const t = await db.execute({
-        sql: `SELECT id, platform_pixel_id, name, test_code, capi_token FROM pixel_targets WHERE pixel_id = ?`,
-        args: [p.id],
-      })
-      const targets = (t.rows as any[]).map(({ capi_token, ...rest }) => ({ ...rest, capi_token_suffix: secretSuffix(capi_token, 6) }))
-      out.push({ ...p, targets }) // capi_token nunca sai daqui
-    }
-    return NextResponse.json({ pixels: out, trackingDomain: String((domainRow.rows[0] as any)?.value || '') })
-  } catch (e) {
-    return errorResponse(e)
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
+  await initDb()
+  const [pixels, domainRow] = await Promise.all([
+    db.execute({ sql: `SELECT * FROM pixels WHERE dashboard_id = ? AND offer_id IS NULL ORDER BY created_at DESC`, args: [dashboardId] }),
+    db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [`tracking_domain:${dashboardId}`] }),
+  ])
+  const out = []
+  for (const p of pixels.rows as any[]) {
+    const t = await db.execute({
+      sql: `SELECT id, platform_pixel_id, name, test_code, capi_token FROM pixel_targets WHERE pixel_id = ?`,
+      args: [p.id],
+    })
+    const targets = (t.rows as any[]).map(({ capi_token, ...rest }) => ({ ...rest, capi_token_suffix: secretSuffix(capi_token, 6) }))
+    out.push({ ...p, targets }) // capi_token nunca sai daqui
   }
-}
+  return NextResponse.json({ pixels: out, trackingDomain: String((domainRow.rows[0] as any)?.value || '') })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }
@@ -132,16 +128,11 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const id = req.nextUrl.searchParams.get('id') || ''
-    await initDb()
-    await db.execute({ sql: `DELETE FROM pixel_targets WHERE pixel_id = ?`, args: [id] })
-    await db.execute({ sql: `DELETE FROM capi_queue WHERE pixel_id = ? AND status != 'sent'`, args: [id] })
-    await db.execute({ sql: `DELETE FROM pixels WHERE id = ?`, args: [id] })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const DELETE = route({ auth: 'panel' }, async ({ req }) => {
+  const id = req.nextUrl.searchParams.get('id') || ''
+  await initDb()
+  await db.execute({ sql: `DELETE FROM pixel_targets WHERE pixel_id = ?`, args: [id] })
+  await db.execute({ sql: `DELETE FROM capi_queue WHERE pixel_id = ? AND status != 'sent'`, args: [id] })
+  await db.execute({ sql: `DELETE FROM pixels WHERE id = ?`, args: [id] })
+  return NextResponse.json({ ok: true })
+})

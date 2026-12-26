@@ -1,19 +1,12 @@
-import { panelGuard } from '@/lib/auth/panel-auth'
-import { NextRequest, NextResponse } from 'next/server'
-import { errorResponse } from '@/lib/request'
+import { NextResponse } from 'next/server'
 import { runRuleNow } from '@/lib/rules/rules'
+import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-export async function POST(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId, id } = await req.json()
-    const r = await runRuleNow(String(dashboardId || ''), String(id || ''))
-    return NextResponse.json(r, { status: 'error' in r ? 400 : 200 })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
+  const r = await runRuleNow(String(body.dashboardId || ''), String(body.id || ''))
+  return NextResponse.json(r, { status: 'error' in r ? 400 : 200 })
+})

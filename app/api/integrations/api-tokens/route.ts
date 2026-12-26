@@ -4,6 +4,7 @@ import { db, initDb, newId } from '@/lib/db'
 import { integrationPlatform } from '@/lib/orders/integration-platform'
 import { integrationUrl } from '@/lib/orders/integration-url'
 import { errorResponse } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -13,23 +14,18 @@ function maskToken(token: string) {
   return `${token.slice(0, 3)}****${token.slice(-6)}`
 }
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
-    await initDb()
-    const r = await db.execute({
-      sql: `SELECT id, name, platform, currency, token, enabled, last_used_at, created_at
-            FROM api_tokens WHERE dashboard_id = ? ORDER BY created_at DESC`,
-      args: [dashboardId],
-    })
-    return NextResponse.json({
-      tokens: (r.rows as any[]).map((t) => ({ ...t, platform: integrationPlatform(t.platform, t.name), token: maskToken(String(t.token || '')), url: integrationUrl(req, integrationPlatform(t.platform, t.name), String(t.token)) })),
-    })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
+  await initDb()
+  const r = await db.execute({
+    sql: `SELECT id, name, platform, currency, token, enabled, last_used_at, created_at
+          FROM api_tokens WHERE dashboard_id = ? ORDER BY created_at DESC`,
+    args: [dashboardId],
+  })
+  return NextResponse.json({
+    tokens: (r.rows as any[]).map((t) => ({ ...t, platform: integrationPlatform(t.platform, t.name), token: maskToken(String(t.token || '')), url: integrationUrl(req, integrationPlatform(t.platform, t.name), String(t.token)) })),
+  })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }
@@ -68,14 +64,9 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const id = req.nextUrl.searchParams.get('id') || ''
-    await initDb()
-    await db.execute({ sql: `DELETE FROM api_tokens WHERE id = ?`, args: [id] })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const DELETE = route({ auth: 'panel' }, async ({ req }) => {
+  const id = req.nextUrl.searchParams.get('id') || ''
+  await initDb()
+  await db.execute({ sql: `DELETE FROM api_tokens WHERE id = ?`, args: [id] })
+  return NextResponse.json({ ok: true })
+})

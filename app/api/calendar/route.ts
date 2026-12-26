@@ -5,6 +5,7 @@ import { db, initDb } from '@/lib/db'
 import { calendarFor } from '@/lib/offers/opportunity-calendar'
 import { isDay } from '@/lib/expenses'
 import { errorResponse } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -29,32 +30,27 @@ async function dashboardExists(id: string) {
   if (!d.rows.length) throw fail('Operação não encontrada.', 404)
 }
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const q = req.nextUrl.searchParams
-    const dashboardId = q.get('dashboardId') || ''
-    if (!dashboardId) return fail('dashboardId ausente')
-    await initDb()
-    let year = Number(q.get('year'))
-    if (!year) {
-      const d = await db.execute({ sql: `SELECT tz_offset FROM dashboards WHERE id = ?`, args: [dashboardId] })
-      const tz = Number((d.rows[0] as any)?.tz_offset ?? -3)
-      year = new Date(Date.now() + tz * 3600 * 1000).getUTCFullYear()
-    }
-    // Evento entra se intersecta o ano: comeca ate 31/12 e termina (ou e, sem fim) a partir de 01/01.
-    const r = await db.execute({
-      sql: `SELECT id, title, date, end_date, lead_days, note FROM calendar_events
-            WHERE dashboard_id = ? AND date <= ? AND COALESCE(end_date, date) >= ? ORDER BY date`,
-      args: [dashboardId, `${year}-12-31`, `${year}-01-01`],
-    })
-    const custom = (r.rows as any[]).map((e) => ({ id: e.id, title: e.title, date: e.date, endDate: e.end_date, lead: Number(e.lead_days), note: e.note, kind: 'custom' }))
-    const items = [...calendarFor(year), ...custom].sort((a, b) => a.date.localeCompare(b.date))
-    return NextResponse.json({ year, items })
-  } catch (e) {
-    return errorResponse(e)
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const q = req.nextUrl.searchParams
+  const dashboardId = q.get('dashboardId') || ''
+  if (!dashboardId) return fail('dashboardId ausente')
+  await initDb()
+  let year = Number(q.get('year'))
+  if (!year) {
+    const d = await db.execute({ sql: `SELECT tz_offset FROM dashboards WHERE id = ?`, args: [dashboardId] })
+    const tz = Number((d.rows[0] as any)?.tz_offset ?? -3)
+    year = new Date(Date.now() + tz * 3600 * 1000).getUTCFullYear()
   }
-}
+  // Evento entra se intersecta o ano: comeca ate 31/12 e termina (ou e, sem fim) a partir de 01/01.
+  const r = await db.execute({
+    sql: `SELECT id, title, date, end_date, lead_days, note FROM calendar_events
+          WHERE dashboard_id = ? AND date <= ? AND COALESCE(end_date, date) >= ? ORDER BY date`,
+    args: [dashboardId, `${year}-12-31`, `${year}-01-01`],
+  })
+  const custom = (r.rows as any[]).map((e) => ({ id: e.id, title: e.title, date: e.date, endDate: e.end_date, lead: Number(e.lead_days), note: e.note, kind: 'custom' }))
+  const items = [...calendarFor(year), ...custom].sort((a, b) => a.date.localeCompare(b.date))
+  return NextResponse.json({ year, items })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }

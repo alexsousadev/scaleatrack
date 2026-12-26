@@ -5,25 +5,21 @@ import { cleanTrackingDomain } from '@/lib/tracking/first-party'
 import { errorResponse, readContext } from '@/lib/request'
 import { getTracking } from '@/lib/tracking/tracking'
 import { urlParamsTemplate } from '@/lib/tracking/utm'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const { dashboardId, range } = await readContext(req)
-    await initDb()
-    const [data, domainRow] = await Promise.all([
-      getTracking(dashboardId, range),
-      db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [`tracking_domain:${dashboardId}`] }),
-    ])
-    const trackingDomain = String((domainRow.rows[0] as any)?.value || '')
-    return NextResponse.json({ ...data, trackingDomain, urlTemplate: urlParamsTemplate('meta') })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const { dashboardId, range } = await readContext(req)
+  await initDb()
+  const [data, domainRow] = await Promise.all([
+    getTracking(dashboardId, range),
+    db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [`tracking_domain:${dashboardId}`] }),
+  ])
+  const trackingDomain = String((domainRow.rows[0] as any)?.value || '')
+  return NextResponse.json({ ...data, trackingDomain, urlTemplate: urlParamsTemplate('meta') })
+})
 
 export async function PATCH(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }

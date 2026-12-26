@@ -5,6 +5,7 @@ import { db, initDb, newId } from '@/lib/db'
 import { findOffer, listOffers, nameKey, OFFER_STAGES, offerIds, offerOfProduct } from '@/lib/offers/offer-config'
 import { offerResolver } from '@/lib/offers/offers'
 import { errorResponse } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -15,72 +16,67 @@ const MANUAL_STEPS = ['script', 'utms']
 const strings = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.map((x) => String(x).trim()).filter(Boolean))].slice(0, max) : [])
 const isUrl = (v: string) => { try { return /^https?:$/.test(new URL(v).protocol) } catch { return false } }
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
-    await initDb()
-    const [offers, pixels, visits, products, hooks, landings, resolver, domainRow] = await Promise.all([
-      listOffers(dashboardId),
-      db.execute({
-        sql: `SELECT p.offer_id, t.platform_pixel_id, t.test_code,
-                     t.capi_token AS token_raw
-              FROM pixels p JOIN pixel_targets t ON t.pixel_id = p.id WHERE p.dashboard_id = ? AND p.offer_id IS NOT NULL`,
-        args: [dashboardId],
-      }),
-      db.execute({ sql: `SELECT offer_id, COUNT(*) AS total FROM visits WHERE dashboard_id = ? AND offer_id IS NOT NULL GROUP BY offer_id`, args: [dashboardId] }),
-      db.execute({
-        sql: `SELECT i.product_name AS name, COUNT(DISTINCT i.order_id) AS sales, AVG(i.is_bump) >= 0.5 AS bump FROM order_items i
-              WHERE i.dashboard_id = ? GROUP BY i.product_name ORDER BY bump, sales DESC`,
-        args: [dashboardId],
-      }),
-      db.execute({ sql: `SELECT platform, name FROM api_tokens WHERE dashboard_id = ? UNION SELECT platform, name FROM webhooks WHERE dashboard_id = ?`, args: [dashboardId, dashboardId] }),
-      db.execute({
-        sql: `SELECT campaign_id, landing, COUNT(*) AS ads, SUM(effective_status = 'ACTIVE') AS active FROM ad_objects
-              WHERE dashboard_id = ? AND level = 'ad' AND campaign_id IS NOT NULL AND landing <> '' GROUP BY campaign_id, landing`,
-        args: [dashboardId],
-      }),
-      offerResolver(dashboardId),
-      db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [`tracking_domain:${dashboardId}`] }),
-    ])
-    // Pagina para quem nao cadastrou: o destino mais usado nos anuncios da oferta (ativos pesam mais).
-    const score = new Map<string, Map<string, number>>()
-    for (const r of landings.rows as any[]) {
-      const offer = resolver.ofCampaign(String(r.campaign_id))
-      if (!offer) continue
-      const byUrl = score.get(offer) ?? new Map<string, number>()
-      byUrl.set(String(r.landing), (byUrl.get(String(r.landing)) ?? 0) + Number(r.ads) + 10 * Number(r.active))
-      score.set(offer, byUrl)
-    }
-    const adLanding = (name: string) => {
-      const best = [...(score.get(name) ?? new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1])[0]
-      return best ? `https://${best[0]}` : ''
-    }
-    const sold = (products.rows as any[]).filter((p) => !Number(p.bump)).map((p) => String(p.name))
-    return NextResponse.json({
-      offers: offers.map((o) => {
-        const p: any = (pixels.rows as any[]).find((x) => x.offer_id === o.id)
-        return {
-          ...o,
-          merged: (o.merged ?? []).map((m) => ({ id: m.id, name: m.name })),
-          // Produtos de outro nome ligados a mao.
-          linked: o.products.filter((p) => nameKey(p) !== nameKey(o.name)),
-          products: [...new Set([...o.products, ...sold.filter((p) => offerOfProduct(offers, p)?.id === o.id)])],
-          // O token nunca sai daqui, so o final dele.
-          pixel: p ? { id: String(p.platform_pixel_id), tokenSuffix: secretSuffix(p.token_raw, 4), testCode: p.test_code || '' } : null,
-          adLanding: adLanding(o.name),
-          visits: (visits.rows as any[]).filter((x) => offerIds(o).includes(String(x.offer_id))).reduce((sum, x) => sum + Number(x.total), 0),
-        }
-      }),
-      products: (products.rows as any[]).map((p) => ({ name: String(p.name), sales: Number(p.sales), bump: !!Number(p.bump) })),
-      // Nome antigo tambem conta: integracoes velhas foram gravadas como "generic".
-      connected: [...new Set((hooks.rows as any[]).flatMap((h) => [h.platform, h.name]).map((v) => String(v || '').toLowerCase()))],
-      trackingDomain: String((domainRow.rows[0] as any)?.value || ''),
-    })
-  } catch (e) {
-    return errorResponse(e)
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
+  await initDb()
+  const [offers, pixels, visits, products, hooks, landings, resolver, domainRow] = await Promise.all([
+    listOffers(dashboardId),
+    db.execute({
+      sql: `SELECT p.offer_id, t.platform_pixel_id, t.test_code,
+                   t.capi_token AS token_raw
+            FROM pixels p JOIN pixel_targets t ON t.pixel_id = p.id WHERE p.dashboard_id = ? AND p.offer_id IS NOT NULL`,
+      args: [dashboardId],
+    }),
+    db.execute({ sql: `SELECT offer_id, COUNT(*) AS total FROM visits WHERE dashboard_id = ? AND offer_id IS NOT NULL GROUP BY offer_id`, args: [dashboardId] }),
+    db.execute({
+      sql: `SELECT i.product_name AS name, COUNT(DISTINCT i.order_id) AS sales, AVG(i.is_bump) >= 0.5 AS bump FROM order_items i
+            WHERE i.dashboard_id = ? GROUP BY i.product_name ORDER BY bump, sales DESC`,
+      args: [dashboardId],
+    }),
+    db.execute({ sql: `SELECT platform, name FROM api_tokens WHERE dashboard_id = ? UNION SELECT platform, name FROM webhooks WHERE dashboard_id = ?`, args: [dashboardId, dashboardId] }),
+    db.execute({
+      sql: `SELECT campaign_id, landing, COUNT(*) AS ads, SUM(effective_status = 'ACTIVE') AS active FROM ad_objects
+            WHERE dashboard_id = ? AND level = 'ad' AND campaign_id IS NOT NULL AND landing <> '' GROUP BY campaign_id, landing`,
+      args: [dashboardId],
+    }),
+    offerResolver(dashboardId),
+    db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [`tracking_domain:${dashboardId}`] }),
+  ])
+  // Pagina para quem nao cadastrou: o destino mais usado nos anuncios da oferta (ativos pesam mais).
+  const score = new Map<string, Map<string, number>>()
+  for (const r of landings.rows as any[]) {
+    const offer = resolver.ofCampaign(String(r.campaign_id))
+    if (!offer) continue
+    const byUrl = score.get(offer) ?? new Map<string, number>()
+    byUrl.set(String(r.landing), (byUrl.get(String(r.landing)) ?? 0) + Number(r.ads) + 10 * Number(r.active))
+    score.set(offer, byUrl)
   }
-}
+  const adLanding = (name: string) => {
+    const best = [...(score.get(name) ?? new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1])[0]
+    return best ? `https://${best[0]}` : ''
+  }
+  const sold = (products.rows as any[]).filter((p) => !Number(p.bump)).map((p) => String(p.name))
+  return NextResponse.json({
+    offers: offers.map((o) => {
+      const p: any = (pixels.rows as any[]).find((x) => x.offer_id === o.id)
+      return {
+        ...o,
+        merged: (o.merged ?? []).map((m) => ({ id: m.id, name: m.name })),
+        // Produtos de outro nome ligados a mao.
+        linked: o.products.filter((p) => nameKey(p) !== nameKey(o.name)),
+        products: [...new Set([...o.products, ...sold.filter((p) => offerOfProduct(offers, p)?.id === o.id)])],
+        // O token nunca sai daqui, so o final dele.
+        pixel: p ? { id: String(p.platform_pixel_id), tokenSuffix: secretSuffix(p.token_raw, 4), testCode: p.test_code || '' } : null,
+        adLanding: adLanding(o.name),
+        visits: (visits.rows as any[]).filter((x) => offerIds(o).includes(String(x.offer_id))).reduce((sum, x) => sum + Number(x.total), 0),
+      }
+    }),
+    products: (products.rows as any[]).map((p) => ({ name: String(p.name), sales: Number(p.sales), bump: !!Number(p.bump) })),
+    // Nome antigo tambem conta: integracoes velhas foram gravadas como "generic".
+    connected: [...new Set((hooks.rows as any[]).flatMap((h) => [h.platform, h.name]).map((v) => String(v || '').toLowerCase()))],
+    trackingDomain: String((domainRow.rows[0] as any)?.value || ''),
+  })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }
@@ -205,19 +201,14 @@ async function removePixel(offerId: string) {
 }
 
 /** Apaga o cadastro e o pixel. Vendas e visitas continuam. */
-export async function DELETE(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const q = req.nextUrl.searchParams
-    await initDb()
-    const offer = await findOffer(q.get('dashboardId') || '', q.get('id') || '')
-    if (!offer) return bad('Oferta não encontrada.', 404)
-    await removePixel(offer.id)
-    await db.execute({ sql: `DELETE FROM offer_links WHERE offer_id = ?`, args: [offer.id] })
-    await db.execute({ sql: `UPDATE offers SET merged_into = NULL WHERE merged_into = ?`, args: [offer.id] })
-    await db.execute({ sql: `DELETE FROM offers WHERE id = ?`, args: [offer.id] })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const DELETE = route({ auth: 'panel' }, async ({ req }) => {
+  const q = req.nextUrl.searchParams
+  await initDb()
+  const offer = await findOffer(q.get('dashboardId') || '', q.get('id') || '')
+  if (!offer) return bad('Oferta não encontrada.', 404)
+  await removePixel(offer.id)
+  await db.execute({ sql: `DELETE FROM offer_links WHERE offer_id = ?`, args: [offer.id] })
+  await db.execute({ sql: `UPDATE offers SET merged_into = NULL WHERE merged_into = ?`, args: [offer.id] })
+  await db.execute({ sql: `DELETE FROM offers WHERE id = ?`, args: [offer.id] })
+  return NextResponse.json({ ok: true })
+})

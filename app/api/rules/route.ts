@@ -4,27 +4,23 @@ import { db, initDb } from '@/lib/db'
 import { listOffers, offerIds } from '@/lib/offers/offer-config'
 import { errorResponse } from '@/lib/request'
 import { listRules, maybeApplySchedulePauseNow, ruleOffers, saveRule } from '@/lib/rules/rules'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
-    const [rules, offers] = await Promise.all([listRules(dashboardId), listOffers(dashboardId)])
-    return NextResponse.json({
-      offers: offers.map((o) => ({ id: o.id, name: o.name })),
-      rules: rules.map((r) => {
-        const found = ruleOffers(r.offerId).map((id) => offers.find((o) => offerIds(o).includes(id)))
-        return { ...r, offerIds: [...new Set(found.flatMap((o) => (o ? [o.id] : [])))], offerNames: [...new Set(found.flatMap((o) => (o ? [o.name] : [])))], removed: found.filter((o) => !o).length }
-      }),
-    })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
+  const [rules, offers] = await Promise.all([listRules(dashboardId), listOffers(dashboardId)])
+  return NextResponse.json({
+    offers: offers.map((o) => ({ id: o.id, name: o.name })),
+    rules: rules.map((r) => {
+      const found = ruleOffers(r.offerId).map((id) => offers.find((o) => offerIds(o).includes(id)))
+      return { ...r, offerIds: [...new Set(found.flatMap((o) => (o ? [o.id] : [])))], offerNames: [...new Set(found.flatMap((o) => (o ? [o.name] : [])))], removed: found.filter((o) => !o).length }
+    }),
+  })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }

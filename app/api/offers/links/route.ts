@@ -4,48 +4,44 @@ import { db, initDb } from '@/lib/db'
 import { findOffer, listOffers, offerIds } from '@/lib/offers/offer-config'
 import { offerResolver } from '@/lib/offers/offers'
 import { errorResponse } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /** Campanhas com a oferta de cada uma e de onde veio o vinculo. */
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
-    await initDb()
-    const campaignId = req.nextUrl.searchParams.get('campaignId')
-    if (campaignId) {
-      const rows = (await db.execute({
-        sql: `SELECT object_id AS id, level, name, adset_id, effective_status AS status FROM ad_objects
-              WHERE dashboard_id = ? AND campaign_id = ? AND level IN ('adset', 'ad') ORDER BY effective_status = 'ACTIVE' DESC, name`,
-        args: [dashboardId, campaignId],
-      })).rows as any[]
-      const item = (r: any) => ({ id: String(r.id), name: r.name || String(r.id), status: r.status })
-      return NextResponse.json({
-        adsets: rows.filter((r) => r.level === 'adset').map((s) => ({ ...item(s), ads: rows.filter((a) => a.level === 'ad' && a.adset_id === s.id).map(item) })),
-      })
-    }
-    const [resolver, accounts, campaigns, links, offers] = await Promise.all([
-      offerResolver(dashboardId),
-      db.execute({ sql: `SELECT account_id AS id, name, enabled FROM ad_accounts WHERE dashboard_id = ? ORDER BY enabled DESC, name`, args: [dashboardId] }),
-      db.execute({ sql: `SELECT object_id AS id, name, account_id, effective_status AS status FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign' ORDER BY effective_status = 'ACTIVE' DESC, object_id DESC`, args: [dashboardId] }),
-      db.execute({ sql: `SELECT object_id, offer_id FROM offer_links WHERE dashboard_id = ?`, args: [dashboardId] }),
-      listOffers(dashboardId),
-    ])
-    const mainOf = new Map(offers.flatMap((o) => offerIds(o).map((id) => [id, o.id] as const)))
-    const manual = new Map((links.rows as any[]).map((l) => [String(l.object_id), mainOf.get(String(l.offer_id)) ?? null]))
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
+  await initDb()
+  const campaignId = req.nextUrl.searchParams.get('campaignId')
+  if (campaignId) {
+    const rows = (await db.execute({
+      sql: `SELECT object_id AS id, level, name, adset_id, effective_status AS status FROM ad_objects
+            WHERE dashboard_id = ? AND campaign_id = ? AND level IN ('adset', 'ad') ORDER BY effective_status = 'ACTIVE' DESC, name`,
+      args: [dashboardId, campaignId],
+    })).rows as any[]
+    const item = (r: any) => ({ id: String(r.id), name: r.name || String(r.id), status: r.status })
     return NextResponse.json({
-      accounts: (accounts.rows as any[]).map((a) => ({ ...a, linkedTo: manual.get(String(a.id)) ?? null })),
-      campaigns: (campaigns.rows as any[]).map((c) => ({
-        id: String(c.id), name: c.name, accountId: String(c.account_id), status: c.status,
-        linkedTo: manual.get(String(c.id)) ?? null, offer: resolver.ofCampaign(String(c.id)) ?? null,
-      })),
+      adsets: rows.filter((r) => r.level === 'adset').map((s) => ({ ...item(s), ads: rows.filter((a) => a.level === 'ad' && a.adset_id === s.id).map(item) })),
     })
-  } catch (e) {
-    return errorResponse(e)
   }
-}
+  const [resolver, accounts, campaigns, links, offers] = await Promise.all([
+    offerResolver(dashboardId),
+    db.execute({ sql: `SELECT account_id AS id, name, enabled FROM ad_accounts WHERE dashboard_id = ? ORDER BY enabled DESC, name`, args: [dashboardId] }),
+    db.execute({ sql: `SELECT object_id AS id, name, account_id, effective_status AS status FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign' ORDER BY effective_status = 'ACTIVE' DESC, object_id DESC`, args: [dashboardId] }),
+    db.execute({ sql: `SELECT object_id, offer_id FROM offer_links WHERE dashboard_id = ?`, args: [dashboardId] }),
+    listOffers(dashboardId),
+  ])
+  const mainOf = new Map(offers.flatMap((o) => offerIds(o).map((id) => [id, o.id] as const)))
+  const manual = new Map((links.rows as any[]).map((l) => [String(l.object_id), mainOf.get(String(l.offer_id)) ?? null]))
+  return NextResponse.json({
+    accounts: (accounts.rows as any[]).map((a) => ({ ...a, linkedTo: manual.get(String(a.id)) ?? null })),
+    campaigns: (campaigns.rows as any[]).map((c) => ({
+      id: String(c.id), name: c.name, accountId: String(c.account_id), status: c.status,
+      linkedTo: manual.get(String(c.id)) ?? null, offer: resolver.ofCampaign(String(c.id)) ?? null,
+    })),
+  })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }

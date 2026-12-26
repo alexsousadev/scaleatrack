@@ -2,6 +2,7 @@ import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, ensureDefaultDashboard, forgetDashboardExists, initDb, newId } from '@/lib/db'
 import { errorResponse, forgetDashboardContext } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -59,30 +60,25 @@ export async function PATCH(req: NextRequest) {
 }
 
 /** So exclui operacao sem vendas: apagar historico de faturamento nao tem volta. */
-export async function DELETE(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const id = req.nextUrl.searchParams.get('id') || ''
-    await initDb()
-    const r = await db.execute({
-      sql: `SELECT (SELECT COUNT(*) FROM dashboards) AS total, (SELECT COUNT(*) FROM orders WHERE dashboard_id = ?) AS orders`,
-      args: [id],
-    })
-    const row: any = r.rows[0]
-    if (Number(row.total) <= 1) return bad('É preciso ter pelo menos uma operação.', 409)
-    if (Number(row.orders) > 0) return bad(`Esta operação tem ${row.orders} pedido(s) e não pode ser excluída, para não perder o histórico.`, 409)
-    // Toda tabela com dashboard_id: o que sobrasse ficaria orfao (tokens MCP, regras, rascunhos...).
-    const tables = ['webhooks', 'api_tokens', 'ad_accounts', 'ad_objects', 'ad_insights', 'offers', 'offer_links', 'ad_hourly', 'ad_media', 'pixels', 'capi_queue', 'visits', 'events', 'expenses', 'product_costs', 'notifications',
-      'rules', 'rule_runs', 'launches', 'mcp_tokens', 'mcp_codes', 'mcp_calls', 'webhook_log', 'recovery_emails', 'order_items']
-    await db.batch([
-      { sql: `DELETE FROM pixel_targets WHERE pixel_id IN (SELECT id FROM pixels WHERE dashboard_id = ?)`, args: [id] },
-      ...tables.map((t) => ({ sql: `DELETE FROM ${t} WHERE dashboard_id = ?`, args: [id] })),
-      { sql: `DELETE FROM dashboards WHERE id = ?`, args: [id] },
-    ], 'write')
-    forgetDashboardExists(id)
-    forgetDashboardContext(id)
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const DELETE = route({ auth: 'panel' }, async ({ req }) => {
+  const id = req.nextUrl.searchParams.get('id') || ''
+  await initDb()
+  const r = await db.execute({
+    sql: `SELECT (SELECT COUNT(*) FROM dashboards) AS total, (SELECT COUNT(*) FROM orders WHERE dashboard_id = ?) AS orders`,
+    args: [id],
+  })
+  const row: any = r.rows[0]
+  if (Number(row.total) <= 1) return bad('É preciso ter pelo menos uma operação.', 409)
+  if (Number(row.orders) > 0) return bad(`Esta operação tem ${row.orders} pedido(s) e não pode ser excluída, para não perder o histórico.`, 409)
+  // Toda tabela com dashboard_id: o que sobrasse ficaria orfao (tokens MCP, regras, rascunhos...).
+  const tables = ['webhooks', 'api_tokens', 'ad_accounts', 'ad_objects', 'ad_insights', 'offers', 'offer_links', 'ad_hourly', 'ad_media', 'pixels', 'capi_queue', 'visits', 'events', 'expenses', 'product_costs', 'notifications',
+    'rules', 'rule_runs', 'launches', 'mcp_tokens', 'mcp_codes', 'mcp_calls', 'webhook_log', 'recovery_emails', 'order_items']
+  await db.batch([
+    { sql: `DELETE FROM pixel_targets WHERE pixel_id IN (SELECT id FROM pixels WHERE dashboard_id = ?)`, args: [id] },
+    ...tables.map((t) => ({ sql: `DELETE FROM ${t} WHERE dashboard_id = ?`, args: [id] })),
+    { sql: `DELETE FROM dashboards WHERE id = ?`, args: [id] },
+  ], 'write')
+  forgetDashboardExists(id)
+  forgetDashboardContext(id)
+  return NextResponse.json({ ok: true })
+})

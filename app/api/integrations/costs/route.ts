@@ -2,25 +2,21 @@ import { panelGuard } from '@/lib/auth/panel-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, initDb } from '@/lib/db'
 import { errorResponse } from '@/lib/request'
+import { route } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
-  { const denied = await panelGuard(); if (denied) return denied }
-  try {
-    const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
-    await initDb()
-    const costs = await db.execute({ sql: `SELECT * FROM product_costs WHERE dashboard_id = ?`, args: [dashboardId] })
-    const products = await db.execute({
-      sql: `SELECT DISTINCT product_name FROM order_items WHERE dashboard_id = ? ORDER BY product_name`,
-      args: [dashboardId],
-    })
-    return NextResponse.json({ costs: costs.rows, products: (products.rows as any[]).map((p) => p.product_name) })
-  } catch (e) {
-    return errorResponse(e)
-  }
-}
+export const GET = route({ auth: 'panel' }, async ({ req }) => {
+  const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
+  await initDb()
+  const costs = await db.execute({ sql: `SELECT * FROM product_costs WHERE dashboard_id = ?`, args: [dashboardId] })
+  const products = await db.execute({
+    sql: `SELECT DISTINCT product_name FROM order_items WHERE dashboard_id = ? ORDER BY product_name`,
+    args: [dashboardId],
+  })
+  return NextResponse.json({ costs: costs.rows, products: (products.rows as any[]).map((p) => p.product_name) })
+})
 
 export async function POST(req: NextRequest) {
   { const denied = await panelGuard(); if (denied) return denied }

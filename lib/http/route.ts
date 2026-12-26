@@ -6,6 +6,8 @@ import { bad, errorResponse } from '../request'
 
 z.config(z.locales.pt())
 
+export { z }
+
 type Schema = z.ZodType | undefined
 type Parsed<S extends Schema> = S extends z.ZodType ? z.infer<S> : undefined
 
@@ -13,6 +15,8 @@ export type RouteOptions<B extends Schema, Q extends Schema> = {
   auth: 'panel' | 'cron' | 'none'
   body?: B
   query?: Q
+  /** Resposta para erros lancados pelo handler. Padrao: errorResponse. */
+  onError?: (e: unknown) => Response
 }
 
 export type RouteContext<B extends Schema, Q extends Schema, P> = {
@@ -32,11 +36,11 @@ function describe(e: z.ZodError) {
  * Casca padrao das rotas: autenticacao, leitura segura do corpo/querystring, validacao e try/catch.
  * O handler devolve uma Response ou dados (viram JSON 200); Response lancada ou Error passam por errorResponse.
  */
-export function route<B extends Schema = undefined, Q extends Schema = undefined, P = Record<string, string>>(
+export function route<B extends Schema = undefined, Q extends Schema = undefined, P = any>(
   opts: RouteOptions<B, Q>,
   handler: (c: RouteContext<B, Q, P>) => Promise<unknown> | unknown,
 ) {
-  return async (req: NextRequest, ctx?: { params: Promise<P> }): Promise<Response> => {
+  return async (req: NextRequest, ctx: { params: Promise<P> }): Promise<Response> => {
     try {
       if (opts.auth === 'panel') {
         const denied = await panelGuard()
@@ -69,7 +73,7 @@ export function route<B extends Schema = undefined, Q extends Schema = undefined
       const out = await handler({ req, body, query, params } as RouteContext<B, Q, P>)
       return out instanceof Response ? out : NextResponse.json(out)
     } catch (e) {
-      return errorResponse(e)
+      return (opts.onError || errorResponse)(e)
     }
   }
 }
