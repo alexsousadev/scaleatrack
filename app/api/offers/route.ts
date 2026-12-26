@@ -2,8 +2,9 @@ import { seal, secretSuffix } from '@/lib/auth/secret-box'
 import { NextResponse } from 'next/server'
 import { initDb, newId } from '@/lib/db'
 import { trackingDomain } from '@/lib/repo/settings'
+import { organicLinkCounts } from '@/lib/repo/organic'
 import { adLandings, connectedHooks, deleteOffer, insertOffer, insertOfferPixel, mergeOffers, offerPixel, pixelsByOffer, removeOfferPixel, setOfferProducts, soldProducts, splitOffer, updateOfferColumns, updatePixelTarget, visitTotalsByOffer } from '@/lib/repo/offers'
-import { findOffer, listOffers, nameKey, OFFER_STAGES, offerIds, offerOfProduct } from '@/lib/offers/offer-config'
+import { findOffer, listOffers, nameKey, OFFER_STAGES, TRAFFIC_MODES, offerIds, offerOfProduct } from '@/lib/offers/offer-config'
 import { offerResolver } from '@/lib/offers/offers'
 import { route, z } from '@/lib/http/route'
 
@@ -12,7 +13,7 @@ import { bad } from '@/lib/request'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const MANUAL_STEPS = ['script', 'utms']
+const MANUAL_STEPS = ['script', 'utms', 'pixel']
 
 const strings = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.map((x) => String(x).trim()).filter(Boolean))].slice(0, max) : [])
 const isUrl = (v: string) => { try { return /^https?:$/.test(new URL(v).protocol) } catch { return false } }
@@ -20,7 +21,7 @@ const isUrl = (v: string) => { try { return /^https?:$/.test(new URL(v).protocol
 export const GET = route({ auth: 'panel' }, async ({ req }) => {
   const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
   await initDb()
-  const [offers, pixels, visits, products, hooks, landings, resolver, domain] = await Promise.all([
+  const [offers, pixels, visits, products, hooks, landings, resolver, domain, organic] = await Promise.all([
     listOffers(dashboardId),
     pixelsByOffer(dashboardId),
     visitTotalsByOffer(dashboardId),
@@ -29,6 +30,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
     adLandings(dashboardId),
     offerResolver(dashboardId),
     trackingDomain(dashboardId),
+    organicLinkCounts(dashboardId),
   ])
   // Pagina para quem nao cadastrou: o destino mais usado nos anuncios da oferta (ativos pesam mais).
   const score = new Map<string, Map<string, number>>()
@@ -56,6 +58,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
         // O token nunca sai daqui, so o final dele.
         pixel: p ? { id: String(p.platform_pixel_id), tokenSuffix: secretSuffix(p.token_raw, 4), testCode: p.test_code || '' } : null,
         adLanding: adLanding(o.name),
+        organicLinks: organic.filter((x) => offerIds(o).includes(String(x.offer_id))).reduce((sum, x) => sum + Number(x.total), 0),
         visits: (visits).filter((x) => offerIds(o).includes(String(x.offer_id))).reduce((sum, x) => sum + Number(x.total), 0),
       }
     }),
@@ -66,8 +69,8 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), name: z.any().optional(), products: z.any().optional(), pageUrl: z.any().optional() }) }, async ({ body }) => {
-  const { dashboardId, name, products, pageUrl } = body
+export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any().optional(), name: z.any().optional(), products: z.any().optional(), pageUrl: z.any().optional(), trafficMode: z.any().optional() }) }, async ({ body }) => {
+  const { dashboardId, name, products, pageUrl, trafficMode } = body
   const clean = String(name || '').trim().slice(0, 120)
   const page = String(pageUrl || '').trim()
   if (!dashboardId) return bad('Operação ausente.')
@@ -75,12 +78,12 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.
   if (page && !isUrl(page)) return bad('A página de vendas precisa começar com https://')
   await initDb()
   const id = newId()
-  await insertOffer(id, dashboardId, clean, strings(products, 50), page || null)
+  await insertOffer(id, dashboardId, clean, strings(products, 50), page || null, (TRAFFIC_MODES as readonly string[]).includes(String(trafficMode)) ? String(trafficMode) : 'paid')
   return NextResponse.json({ id })
 })
 
 /** Atualiza so o que veio: cada etapa salva a propria parte. */
-export const PATCH = route({ auth: 'panel', body: z.looseObject({ addProduct: z.any().optional(), addProducts: z.any().optional(), checkoutLinks: z.any().optional(), checkoutPlatform: z.any().optional(), dashboardId: z.any().optional(), done: z.any().optional(), id: z.any().optional(), mergeIds: z.any().optional(), name: z.any().optional(), pageUrl: z.any().optional(), pixel: z.any().optional(), products: z.any().optional(), removeProduct: z.any().optional(), splitId: z.any().optional(), stage: z.any().optional(), status: z.any().optional(), step: z.any().optional() }) }, async ({ body }) => {
+export const PATCH = route({ auth: 'panel', body: z.looseObject({ addProduct: z.any().optional(), addProducts: z.any().optional(), checkoutLinks: z.any().optional(), checkoutPlatform: z.any().optional(), dashboardId: z.any().optional(), done: z.any().optional(), id: z.any().optional(), mergeIds: z.any().optional(), name: z.any().optional(), pageUrl: z.any().optional(), pixel: z.any().optional(), products: z.any().optional(), removeProduct: z.any().optional(), splitId: z.any().optional(), stage: z.any().optional(), status: z.any().optional(), step: z.any().optional(), trafficMode: z.any().optional() }) }, async ({ body }) => {
   const b = body
   await initDb()
   const offer = await findOffer(String(b.dashboardId || ''), String(b.id || ''))
@@ -95,6 +98,7 @@ export const PATCH = route({ auth: 'panel', body: z.looseObject({ addProduct: z.
     set.page_url = String(b.pageUrl).trim() || null
     if (set.page_url && !isUrl(set.page_url)) return bad('A página de vendas precisa começar com https://')
   }
+  if ((TRAFFIC_MODES as readonly string[]).includes(String(b.trafficMode))) set.traffic_mode = String(b.trafficMode)
   if (b.status === 'active' || b.status === 'paused') set.status = b.status
   if (b.stage !== undefined) {
     const stage = (OFFER_STAGES as readonly string[]).includes(String(b.stage)) ? String(b.stage) : null

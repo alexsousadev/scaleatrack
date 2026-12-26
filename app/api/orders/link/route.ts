@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { initDb } from '@/lib/db'
 import { linkableCampaignsForOrder, orderMainProduct } from '@/lib/repo/orders'
 import { offerResolver } from '@/lib/offers/offers'
-import { linkSale, unlinkSale } from '@/lib/orders/sale-link'
+import { linkSale, linkSaleToOrganic, unlinkSale } from '@/lib/orders/sale-link'
 import { route, z } from '@/lib/http/route'
 
 export const runtime = 'nodejs'
@@ -28,10 +28,10 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   return NextResponse.json({ campaigns: rows })
 })
 
-export const POST = route({ auth: 'panel', body: z.looseObject({ adId: z.any().optional(), adsetId: z.any().optional(), campaignId: z.any().optional(), dashboardId: z.any().optional(), orderId: z.any().optional(), undo: z.any().optional() }) }, async ({ body }) => {
+export const POST = route({ auth: 'panel', body: z.looseObject({ adId: z.any().optional(), adsetId: z.any().optional(), campaignId: z.any().optional(), dashboardId: z.any().optional(), orderId: z.any().optional(), organicLinkId: z.any().optional(), undo: z.any().optional() }) }, async ({ body }) => {
   const b = body
   await initDb()
   const id = String(b.orderId || ''), dashboardId = String(b.dashboardId || '')
-  const error = b.undo ? await unlinkSale(dashboardId, id) : await linkSale(dashboardId, id, { campaignId: String(b.campaignId || ''), adsetId: b.adsetId ? String(b.adsetId) : null, adId: b.adId ? String(b.adId) : null })
+  const error = b.undo ? await unlinkSale(dashboardId, id) : b.organicLinkId ? await linkSaleToOrganic(dashboardId, id, String(b.organicLinkId)) : await linkSale(dashboardId, id, { campaignId: String(b.campaignId || ''), adsetId: b.adsetId ? String(b.adsetId) : null, adId: b.adId ? String(b.adId) : null })
   return error ? NextResponse.json({ error }, { status: 400 }) : NextResponse.json({ ok: true })
 })

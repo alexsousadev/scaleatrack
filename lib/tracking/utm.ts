@@ -61,6 +61,31 @@ export function splitNameId(value?: string | null): { name: string | null; id: s
   return { name, id: ID_RE.test(tail) ? tail : null }
 }
 
+export type OrganicChannel = 'instagram' | 'whatsapp' | 'tiktok' | 'outro'
+
+const ORGANIC_SOURCES: [RegExp, OrganicChannel][] = [
+  [/^(instagram|ig)$/, 'instagram'],
+  [/^(whatsapp|wa)$/, 'whatsapp'],
+  [/^(tiktok|tt)$/, 'tiktok'],
+]
+const PAID_MEDIUM = /^(cpc|cpm|ppc|paid|paid[-_ ]?social|ads?|display)$/i
+type ClickIds = { fbclid?: string | null; gclid?: string | null; ttclid?: string | null }
+
+/** Anuncio de verdade: click id da plataforma, medium de midia paga ou ids de campanha/conjunto/anuncio nas UTMs. */
+function looksPaid(utms: Utms, clickIds?: ClickIds) {
+  if (clickIds?.fbclid || clickIds?.gclid || clickIds?.ttclid) return true
+  if (PAID_MEDIUM.test((utms.utm_medium || '').trim())) return true
+  if ([utms.utm_campaign, utms.utm_medium, utms.utm_content].some((v) => splitNameId(v).id)) return true
+  return [utms.utm_campaign, utms.utm_content, utms.src, utms.sck].some((v) => /(^|\|)120\d{12,}$/.test(v || ''))
+}
+
+/** Canal social de um clique sem anuncio (utm_source=instagram/ig/whatsapp/wa/tiktok/tt). Anuncio -> null. */
+export function organicChannelOf(utms: Utms, clickIds?: ClickIds): OrganicChannel | null {
+  const s = (utms.utm_source || utms.src || '').trim().toLowerCase()
+  const hit = ORGANIC_SOURCES.find(([re]) => re.test(s))
+  return hit && !looksPaid(utms, clickIds) ? hit[1] : null
+}
+
 export function detectTrafficSource(utms: Utms, clickIds?: { fbclid?: string | null; gclid?: string | null; ttclid?: string | null }): TrafficSource {
   const s = (utms.utm_source || utms.src || '').toLowerCase()
   // "nome|1202..." e o padrao de id da Meta. Sem utm_source, ainda identifica a origem.
@@ -70,6 +95,7 @@ export function detectTrafficSource(utms: Utms, clickIds?: { fbclid?: string | n
   if (clickIds?.gclid) return 'google'
   if (clickIds?.ttclid) return 'tiktok'
 
+  if (organicChannelOf(utms, clickIds)) return 'organic'
   if (/\b(fb|face|facebook|ig|instagram|meta)\b/.test(s)) return 'meta'
   if (/\b(google|adwords|gads|youtube|yt)\b/.test(s)) return 'google'
   if (/\b(tiktok|tt|ttads)\b/.test(s)) return 'tiktok'

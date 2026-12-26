@@ -10,9 +10,13 @@ const list = (v: unknown): string[] => {
 export const OFFER_STAGES = ['test', 'analysis', 'prescale', 'scale'] as const
 export type OfferStage = (typeof OFFER_STAGES)[number]
 
-export type Offer = { stage: OfferStage | null; stageSince: string | null; status: 'active' | 'paused'; id: string; name: string; products: string[]; pageUrl: string; checkoutPlatform: string; checkoutLinks: string[]; doneSteps: string[]; createdAt: string; merged?: Offer[] }
+export const TRAFFIC_MODES = ['paid', 'organic', 'both'] as const
+export type TrafficMode = (typeof TRAFFIC_MODES)[number]
+
+export type Offer = { trafficMode: TrafficMode; stage: OfferStage | null; stageSince: string | null; status: 'active' | 'paused'; id: string; name: string; products: string[]; pageUrl: string; checkoutPlatform: string; checkoutLinks: string[]; doneSteps: string[]; createdAt: string; merged?: Offer[] }
 
 export const parseOffer = (r: any): Offer => ({
+  trafficMode: (TRAFFIC_MODES as readonly string[]).includes(String(r.traffic_mode)) ? (r.traffic_mode as TrafficMode) : 'paid',
   stage: (OFFER_STAGES as readonly string[]).includes(String(r.stage)) ? (r.stage as OfferStage) : null, stageSince: r.stage_since ? String(r.stage_since) : null,
   status: r.status === 'paused' ? 'paused' : 'active', id: String(r.id), name: String(r.name), products: list(r.products), pageUrl: String(r.page_url || ''), checkoutPlatform: String(r.checkout_platform || ''),
   checkoutLinks: list(r.checkout_links), doneSteps: list(r.done_steps), createdAt: String(r.created_at),

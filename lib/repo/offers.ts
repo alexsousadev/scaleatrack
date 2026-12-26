@@ -47,9 +47,9 @@ export function adLandings(dashboardId: string) {
   )
 }
 
-export async function insertOffer(id: string, dashboardId: string, name: string, products: string[], pageUrl: string | null) {
+export async function insertOffer(id: string, dashboardId: string, name: string, products: string[], pageUrl: string | null, trafficMode = 'paid') {
   return mutating(dashboardId, async () => {
-    await run(`INSERT INTO offers (id, dashboard_id, name, products, page_url) VALUES (?,?,?,?,?)`, [id, dashboardId, name, JSON.stringify(products), pageUrl])
+    await run(`INSERT INTO offers (id, dashboard_id, name, products, page_url, traffic_mode) VALUES (?,?,?,?,?,?)`, [id, dashboardId, name, JSON.stringify(products), pageUrl, trafficMode])
   })
 }
 

@@ -2,7 +2,9 @@ import { db, initDb, linkBumps, newId } from '../db'
 import { errMessage } from '../errors'
 import { typedRows, type DbRow } from '../db/query'
 import type { VisitRow } from '../db/types'
-import { dropMacros, parseAdRef, splitNameId, type Utms } from '../tracking/utm'
+import { dropMacros, organicChannelOf, parseAdRef, splitNameId, type Utms } from '../tracking/utm'
+import { validSlug } from '../organic/organic-links'
+import { organicLinkBySlug } from '../repo/organic'
 import { fbclidFromFbc } from '../tracking/attribution'
 import { normalize, type NormalizedOrder } from './adapters'
 import { hashEmail, hashPhone } from '../meta/capi'
@@ -210,6 +212,12 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
       clickIds = mergedClicks
     }
   }
+  // Link rastreado (utm_content = slug) vale mais que fbclid/ttclid: o Instagram anexa fbclid aos links da bio.
+  const slug = utms.utm_content?.trim().toLowerCase()
+  const link = validSlug(slug) ? await organicLinkBySlug(slug) : undefined
+  const organicLink = link && link.dashboard_id === dashboardId ? link : null
+  if (organicLink) ref = { ...ref, trafficSource: 'organic', accountId: null, campaignId: null, adsetId: null, adId: null }
+  const organicChannel = organicLink?.channel ?? (ref.trafficSource === 'organic' ? organicChannelOf(utms, clickIds) : null)
   const { accountId, campaignId, adsetId, adId } = ref
 
   // Custo do produto e imposto cadastrados na aba de custos.
@@ -239,9 +247,9 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
             customer_name, customer_email, customer_phone, customer_doc, customer_country, customer_ip,
             currency, gross_cents, net_cents, gateway_fee_cents, tax_cents, cost_cents,
             src, sck, utm_source, utm_medium, utm_campaign, utm_content, utm_term,
-            traffic_source, account_id, campaign_id, adset_id, ad_id, visitor_id, fbp, fbc,
+            traffic_source, account_id, campaign_id, adset_id, ad_id, visitor_id, fbp, fbc, organic_channel, organic_link_id,
             created_at, approved_at, refunded_at, updated_at, raw, original_currency, original_net_cents
-          ) VALUES (?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?, datetime('now'), ?, ?, ?)
+          ) VALUES (?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?, ?,?,?, datetime('now'), ?, ?, ?)
           ON CONFLICT (dashboard_id, platform, external_id) DO UPDATE SET
             -- Ignorada a mao (teste) continua ignorada; o status novo fica guardado para desfazer.
             status = CASE WHEN orders.status = 'ignored' THEN 'ignored' WHEN ${STALE} THEN orders.status ELSE excluded.status END,
@@ -265,6 +273,8 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
             utm_content  = COALESCE(orders.utm_content, excluded.utm_content),
             utm_term     = COALESCE(orders.utm_term, excluded.utm_term),
             traffic_source = COALESCE(NULLIF(orders.traffic_source, 'organic'), excluded.traffic_source),
+            organic_channel = COALESCE(orders.organic_channel, excluded.organic_channel),
+            organic_link_id = COALESCE(orders.organic_link_id, excluded.organic_link_id),
             account_id   = COALESCE(orders.account_id, excluded.account_id),
             campaign_id  = COALESCE(orders.campaign_id, excluded.campaign_id),
             adset_id     = COALESCE(orders.adset_id, excluded.adset_id),
@@ -284,7 +294,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
       order.currency ?? 'BRL', order.grossCents, order.netCents, order.gatewayFeeCents ?? 0, taxCents, costCents,
       utms.src ?? null, utms.sck ?? null, utms.utm_source ?? null, utms.utm_medium ?? null,
       utms.utm_campaign ?? null, utms.utm_content ?? null, utms.utm_term ?? null,
-      ref.trafficSource, accountId, campaignId, adsetId, adId, visitorId, order.fbp ?? visit?.fbp ?? null, fbc,
+      ref.trafficSource, accountId, campaignId, adsetId, adId, visitorId, order.fbp ?? visit?.fbp ?? null, fbc, organicChannel, organicLink?.id ?? null,
       order.createdAt, order.approvedAt ?? null, order.refundedAt ?? null,
       JSON.stringify(raw).slice(0, 20000), order.original?.currency ?? null, order.original?.netCents ?? null,
     ],
