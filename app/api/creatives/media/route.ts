@@ -1,6 +1,7 @@
 import { unseal } from '@/lib/auth/secret-box'
 import { NextResponse } from 'next/server'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { adMediaFor, adsMissingMedia, firstAdPerParent } from '@/lib/repo/creatives'
 import { fetchAdMedia } from '@/lib/meta/meta'
 import { route, z } from '@/lib/http/route'
 
@@ -19,25 +20,11 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.
   const column = level === 'campaign' ? 'campaign_id' : level === 'adset' ? 'adset_id' : null
   const first = new Map<string, { ad: string; total: number }>()
   if (column) {
-    const found = (await db.execute({
-      sql: `SELECT parent, object_id, total FROM (
-              SELECT ${column} AS parent, object_id, COUNT(*) OVER (PARTITION BY ${column}) AS total,
-                     ROW_NUMBER() OVER (PARTITION BY ${column} ORDER BY effective_status = 'ACTIVE' DESC, name) AS position
-              FROM ad_objects WHERE dashboard_id = ? AND platform = 'meta' AND level = 'ad' AND ${column} IN (SELECT value FROM json_each(?))
-            ) WHERE position = 1`,
-      args: [String(dashboardId || ''), JSON.stringify(asked)],
-    })).rows as any[]
+    const found = await firstAdPerParent(String(dashboardId || ''), column, asked)
     for (const r of found) first.set(String(r.parent), { ad: String(r.object_id), total: Number(r.total) })
   }
   const ids = column ? [...first.values()].map((f) => f.ad) : asked
-  const rows = (await db.execute({
-    sql: `SELECT o.object_id, o.account_id, a.access_token FROM ad_objects o
-          JOIN ad_accounts a ON a.dashboard_id = o.dashboard_id AND a.platform = o.platform AND a.account_id = o.account_id
-          WHERE o.dashboard_id = ? AND o.platform = 'meta' AND o.level = 'ad' AND o.object_id IN (SELECT value FROM json_each(?))
-            AND NOT EXISTS (SELECT 1 FROM ad_media m WHERE m.dashboard_id = o.dashboard_id AND m.ad_id = o.object_id
-              AND m.expires_at > unixepoch() + 3600 AND (o.creative_id IS NULL OR m.creative_id IS NULL OR m.creative_id = o.creative_id))`,
-    args: [String(dashboardId || ''), JSON.stringify(ids)],
-  })).rows as any[]
+  const rows = await adsMissingMedia(String(dashboardId || ''), ids)
   const accounts = new Map<string, { token: string; ids: string[] }>()
   for (const r of rows) {
     const entry = accounts.get(String(r.account_id)) ?? { token: unseal(r.access_token) || process.env.META_ACCESS_TOKEN || '', ids: [] as string[] }
@@ -48,10 +35,7 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.
   const results = await Promise.allSettled([...accounts].map(([id, a]) => fetchAdMedia(dashboardId, id, a.token, a.ids)))
   const failed = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[]
   for (const f of failed) console.warn('Imagens da Meta:', f.reason?.message)
-  const media = (await db.execute({
-    sql: `SELECT ad_id, kind, media_key, image, title, body FROM ad_media WHERE dashboard_id = ? AND ad_id IN (SELECT value FROM json_each(?))`,
-    args: [String(dashboardId || ''), JSON.stringify(ids)],
-  })).rows as any[]
+  const media = await adMediaFor(String(dashboardId || ''), ids)
   const byAd = Object.fromEntries(media.map((m) => [m.ad_id, { kind: m.kind, key: m.media_key, image: m.image, title: m.title, body: m.body }]))
   return NextResponse.json({
     media: column ? Object.fromEntries([...first].filter(([, f]) => byAd[f.ad]).map(([id, f]) => [id, { ...byAd[f.ad], total: f.total }])) : byAd,

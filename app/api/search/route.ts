@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { searchCampaigns, searchOrders } from '@/lib/repo/search'
 import { listOffers, withMerged } from '@/lib/offers/offer-config'
 import { route } from '@/lib/http/route'
 
@@ -16,18 +17,13 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`
   const [offers, campaigns, orders] = await Promise.all([
     listOffers(dashboardId),
-    db.execute({ sql: `SELECT object_id, name FROM ad_objects WHERE dashboard_id = ? AND platform = 'meta' AND level = 'campaign' AND name LIKE ? ESCAPE '\\' ORDER BY (effective_status = 'ACTIVE') DESC LIMIT 6`, args: [dashboardId, like] }),
-    db.execute({
-      sql: `SELECT id, customer_name, customer_email, external_id, status FROM orders
-            WHERE dashboard_id = ? AND (customer_name LIKE ? ESCAPE '\\' OR customer_email LIKE ? ESCAPE '\\' OR customer_phone LIKE ? ESCAPE '\\' OR external_id LIKE ? ESCAPE '\\')
-            ORDER BY created_at DESC LIMIT 6`,
-      args: [dashboardId, like, like, like, like],
-    }),
+    searchCampaigns(dashboardId, like),
+    searchOrders(dashboardId, like),
   ])
   const key = fold(q)
   return NextResponse.json({
     offers: offers.filter((o) => withMerged(o).some((m) => fold(m.name).includes(key))).slice(0, 6).map((o) => ({ id: o.id, name: o.name })),
-    campaigns: (campaigns.rows as any[]).map((c) => ({ id: String(c.object_id), name: String(c.name) })),
-    orders: (orders.rows as any[]).map((o) => ({ id: String(o.id), name: String(o.customer_name || o.customer_email || o.external_id), email: o.customer_email ?? null, externalId: String(o.external_id), status: String(o.status) })),
+    campaigns: campaigns.map((c) => ({ id: String(c.object_id), name: String(c.name) })),
+    orders: orders.map((o) => ({ id: String(o.id), name: String(o.customer_name || o.customer_email || o.external_id), email: o.customer_email ?? null, externalId: String(o.external_id), status: String(o.status) })),
   })
 })

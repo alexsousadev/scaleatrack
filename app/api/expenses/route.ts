@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { dashboardRowExists } from '@/lib/repo/dashboards'
+import { deleteExpense, expenseOwned, insertExpense, listExpenses, updateExpense } from '@/lib/repo/finance'
 import { EXPENSE_CATEGORIES, EXPENSE_KINDS, expenseInRange, isDay } from '@/lib/expenses'
 import { readContext, bad } from '@/lib/request'
 import { route, z } from '@/lib/http/route'
@@ -27,14 +29,12 @@ function clean(b: any) {
 }
 
 async function owned(dashboardId: string, id: string) {
-  const r = await db.execute({ sql: `SELECT id FROM expenses WHERE id = ? AND dashboard_id = ?`, args: [id, dashboardId] })
-  if (!r.rows.length) throw new Response(JSON.stringify({ error: 'Despesa não encontrada.' }), { status: 404 })
+  if (!(await expenseOwned(dashboardId, id))) throw new Response(JSON.stringify({ error: 'Despesa não encontrada.' }), { status: 404 })
 }
 
 export const GET = route({ auth: 'panel' }, async ({ req }) => {
   const { dashboardId, range } = await readContext(req)
-  const r = await db.execute({ sql: `SELECT id, name, amount_cents, kind, category, date, end_date FROM expenses WHERE dashboard_id = ? ORDER BY COALESCE(date, '') DESC, created_at DESC`, args: [dashboardId] })
-  const expenses = (r.rows as any[]).map((e) => ({
+  const expenses = (await listExpenses(dashboardId)).map((e) => ({
     id: e.id, name: e.name, amountCents: Number(e.amount_cents), kind: e.kind, category: e.category || 'outros', date: e.date, endDate: e.end_date,
     inPeriod: expenseInRange(e, range.fromLocal, range.toLocal),
   }))
@@ -44,13 +44,9 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
 export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any() }) }, async ({ body }) => {
   const c = clean(body)
   await initDb()
-  const d = await db.execute({ sql: `SELECT id FROM dashboards WHERE id = ?`, args: [String(body?.dashboardId ?? '')] })
-  if (!d.rows.length) return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
+  if (!(await dashboardRowExists(String(body?.dashboardId ?? '')))) return NextResponse.json({ error: 'Operação não encontrada.' }, { status: 404 })
   const id = randomUUID()
-  await db.execute({
-    sql: `INSERT INTO expenses (id, dashboard_id, name, amount_cents, kind, category, date, end_date) VALUES (?,?,?,?,?,?,?,?)`,
-    args: [id, body.dashboardId, c.name, c.amount, c.kind, c.category, c.date, c.endDate],
-  })
+  await insertExpense(id, body.dashboardId, c)
   return NextResponse.json({ id })
 })
 
@@ -58,16 +54,13 @@ export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z
   const c = clean(body)
   await initDb()
   await owned(String(body?.dashboardId ?? ''), String(body?.id ?? ''))
-  await db.execute({
-    sql: `UPDATE expenses SET name = ?, amount_cents = ?, kind = ?, category = ?, date = ?, end_date = ? WHERE id = ? AND dashboard_id = ?`,
-    args: [c.name, c.amount, c.kind, c.category, c.date, c.endDate, body.id, body.dashboardId],
-  })
+  await updateExpense(body.id, body.dashboardId, c)
   return NextResponse.json({ ok: true })
 })
 
 export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
   await initDb()
   await owned(String(body?.dashboardId ?? ''), String(body?.id ?? ''))
-  await db.execute({ sql: `DELETE FROM expenses WHERE id = ? AND dashboard_id = ?`, args: [body.id, body.dashboardId] })
+  await deleteExpense(body.id, body.dashboardId)
   return NextResponse.json({ ok: true })
 })

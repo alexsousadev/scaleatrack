@@ -68,3 +68,8 @@ export async function setStopLossActive(dashboardId: string, id: string, active:
 export async function deleteStopLoss(dashboardId: string, id: string) {
   await run(`DELETE FROM stop_losses WHERE id = ? AND dashboard_id = ?`, [id, dashboardId])
 }
+
+/** A pessoa decidiu na mao: nenhuma regra reativa este item pelo que pausou antes. */
+export async function releaseRuleRuns(dashboardId: string, objectId: string) {
+  await run(`UPDATE rule_runs SET released = 1 WHERE dashboard_id = ? AND object_id = ?`, [dashboardId, objectId])
+}

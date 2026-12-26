@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { exportPack, importPack } from '@/lib/config-pack'
 import { MAX_PACK_CHARS, SECTIONS, validatePack, type Section } from '@/lib/config-pack-schema'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { dashboardRowExists } from '@/lib/repo/dashboards'
 import { readContext, bad } from '@/lib/request'
 import { route } from '@/lib/http/route'
 
@@ -23,7 +24,7 @@ export const POST = route({ auth: 'panel' }, async ({ req }) => {
   try { body = JSON.parse(text) } catch { return bad('JSON inválido.') }
   await initDb()
   const dashboardId = String(body?.dashboardId ?? '')
-  if (!(await db.execute({ sql: `SELECT 1 FROM dashboards WHERE id = ?`, args: [dashboardId] })).rows.length) return bad('Operação não encontrada.', 404)
+  if (!(await dashboardRowExists(dashboardId))) return bad('Operação não encontrada.', 404)
   const checked = validatePack(body?.pack)
   if ('error' in checked) return bad(`Pacote inválido. ${checked.error}`)
   const sections = Array.isArray(body?.sections) ? body.sections : null

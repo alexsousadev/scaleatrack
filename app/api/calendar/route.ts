@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { dashboardRowExists, dashboardTzOffset } from '@/lib/repo/dashboards'
+import { calendarEventsInYear, deleteCalendarEvent, insertCalendarEvent, updateCalendarEvent } from '@/lib/repo/finance'
 import { calendarFor } from '@/lib/offers/opportunity-calendar'
 import { isDay } from '@/lib/expenses'
 import { route, z } from '@/lib/http/route'
@@ -24,8 +26,7 @@ function clean(b: any) {
 }
 
 async function dashboardExists(id: string) {
-  const d = await db.execute({ sql: `SELECT id FROM dashboards WHERE id = ?`, args: [id] })
-  if (!d.rows.length) throw fail('Operação não encontrada.', 404)
+  if (!(await dashboardRowExists(id))) throw fail('Operação não encontrada.', 404)
 }
 
 export const GET = route({ auth: 'panel' }, async ({ req }) => {
@@ -35,17 +36,10 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   await initDb()
   let year = Number(q.get('year'))
   if (!year) {
-    const d = await db.execute({ sql: `SELECT tz_offset FROM dashboards WHERE id = ?`, args: [dashboardId] })
-    const tz = Number((d.rows[0] as any)?.tz_offset ?? -3)
+    const tz = await dashboardTzOffset(dashboardId)
     year = new Date(Date.now() + tz * 3600 * 1000).getUTCFullYear()
   }
-  // Evento entra se intersecta o ano: comeca ate 31/12 e termina (ou e, sem fim) a partir de 01/01.
-  const r = await db.execute({
-    sql: `SELECT id, title, date, end_date, lead_days, note FROM calendar_events
-          WHERE dashboard_id = ? AND date <= ? AND COALESCE(end_date, date) >= ? ORDER BY date`,
-    args: [dashboardId, `${year}-12-31`, `${year}-01-01`],
-  })
-  const custom = (r.rows as any[]).map((e) => ({ id: e.id, title: e.title, date: e.date, endDate: e.end_date, lead: Number(e.lead_days), note: e.note, kind: 'custom' }))
+  const custom = (await calendarEventsInYear(dashboardId, year)).map((e) => ({ id: e.id, title: e.title, date: e.date, endDate: e.end_date, lead: Number(e.lead_days), note: e.note, kind: 'custom' }))
   const items = [...calendarFor(year), ...custom].sort((a, b) => a.date.localeCompare(b.date))
   return NextResponse.json({ year, items })
 })
@@ -55,26 +49,19 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.
   await initDb()
   await dashboardExists(String(body?.dashboardId ?? ''))
   const id = randomUUID()
-  await db.execute({
-    sql: `INSERT INTO calendar_events (id, dashboard_id, title, date, end_date, lead_days, note) VALUES (?,?,?,?,?,?,?)`,
-    args: [id, body.dashboardId, c.title, c.date, c.endDate, c.lead, c.note],
-  })
+  await insertCalendarEvent(id, body.dashboardId, c)
   return NextResponse.json({ id })
 })
 
 export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
   const c = clean(body)
   await initDb()
-  const r = await db.execute({
-    sql: `UPDATE calendar_events SET title = ?, date = ?, end_date = ?, lead_days = ?, note = ? WHERE id = ? AND dashboard_id = ?`,
-    args: [c.title, c.date, c.endDate, c.lead, c.note, String(body?.id ?? ''), String(body?.dashboardId ?? '')],
-  })
-  if (!r.rowsAffected) return fail('Data não encontrada.', 404)
+  if (!(await updateCalendarEvent(String(body?.id ?? ''), String(body?.dashboardId ?? ''), c))) return fail('Data não encontrada.', 404)
   return NextResponse.json({ ok: true })
 })
 
 export const DELETE = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), id: z.any() }) }, async ({ body }) => {
   await initDb()
-  await db.execute({ sql: `DELETE FROM calendar_events WHERE id = ? AND dashboard_id = ?`, args: [String(body?.id ?? ''), String(body?.dashboardId ?? '')] })
+  await deleteCalendarEvent(String(body?.id ?? ''), String(body?.dashboardId ?? ''))
   return NextResponse.json({ ok: true })
 })

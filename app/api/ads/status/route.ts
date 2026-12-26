@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { releaseRuleRuns } from '@/lib/repo/rules'
 import { launchErrorResponse, setAdStatus } from '@/lib/launch/launch-meta'
 import { route, z } from '@/lib/http/route'
 
@@ -13,8 +13,7 @@ const MAX_BATCH = 50
 export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z.looseObject({ dashboardId: z.any(), id: z.any(), ids: z.any(), on: z.any() }) }, async ({ body }) => {
   const { dashboardId, id, ids, on } = body
   if (typeof on !== 'boolean') return NextResponse.json({ error: 'Status inválido.' }, { status: 400 })
-  // A pessoa decidiu na mao: nenhuma regra reativa este item pelo que pausou antes.
-  const release = (item: string) => db.execute({ sql: `UPDATE rule_runs SET released = 1 WHERE dashboard_id = ? AND object_id = ?`, args: [String(dashboardId), item] })
+  const release = (item: string) => releaseRuleRuns(String(dashboardId), item)
   if (Array.isArray(ids)) {
     const list = [...new Set(ids.map(String).filter(Boolean))]
     if (!list.length || list.length > MAX_BATCH) return NextResponse.json({ error: `Escolha de 1 a ${MAX_BATCH} itens.` }, { status: 400 })

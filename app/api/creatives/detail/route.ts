@@ -1,7 +1,7 @@
 import { unseal } from '@/lib/auth/secret-box'
 import { NextResponse } from 'next/server'
 import { adDays, shiftDay } from '@/lib/creatives/creatives'
-import { db } from '@/lib/db'
+import { adLineageWithToken } from '@/lib/repo/creatives'
 import { fetchAdChanges } from '@/lib/meta/meta'
 import { buildRange } from '@/lib/metrics'
 import { readContext } from '@/lib/request'
@@ -19,12 +19,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   const wide = buildRange(from, range.toLocal, tzOffset)
   const [days, ads] = await Promise.all([
     adDays(dashboardId, wide, tzOffset, ids),
-    db.execute({
-      sql: `SELECT o.object_id, o.adset_id, o.campaign_id, o.account_id, a.access_token FROM ad_objects o
-            JOIN ad_accounts a ON a.dashboard_id = o.dashboard_id AND a.platform = o.platform AND a.account_id = o.account_id
-            WHERE o.dashboard_id = ? AND o.platform = 'meta' AND o.level = 'ad' AND o.object_id IN (SELECT value FROM json_each(?))`,
-      args: [dashboardId, JSON.stringify(ids)],
-    }),
+    adLineageWithToken(dashboardId, ids),
   ])
   const length = Math.round((Date.parse(range.toLocal) - Date.parse(from)) / 864e5) + 1
   const series = Array.from({ length }, (_, i) => {
@@ -38,7 +33,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
   })
 
   const accounts = new Map<string, { token: string; objects: Set<string> }>()
-  for (const r of ads.rows as any[]) {
+  for (const r of ads) {
     const entry = accounts.get(String(r.account_id)) ?? { token: unseal(r.access_token) || process.env.META_ACCESS_TOKEN || '', objects: new Set<string>() }
     for (const id of [r.object_id, r.adset_id, r.campaign_id]) if (id) entry.objects.add(String(id))
     accounts.set(String(r.account_id), entry)
