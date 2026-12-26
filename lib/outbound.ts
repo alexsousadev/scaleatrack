@@ -88,7 +88,7 @@ export async function dispatchOutbound(dashboardId: string, event: HookEvent, pa
     await initDb()
     const r = await db.execute({ sql: `SELECT kind, url, chat_id, events FROM outbound_hooks WHERE dashboard_id = ? AND active = 1`, args: [dashboardId] })
     const text = hookText(event, payload)
-    await Promise.all((r.rows as any[]).filter((h) => { try { return JSON.parse(String(h.events)).includes(event) } catch { return false } }).map(async (h) => {
+    await Promise.all(r.rows.filter((h) => { try { return JSON.parse(String(h.events)).includes(event) } catch { return false } }).map(async (h) => {
       try { await sendHook({ kind: String(h.kind), url: unseal(String(h.url)), chat_id: h.chat_id ? String(h.chat_id) : null }, event, payload, text) }
       catch (e: any) { console.warn('Webhook de saída:', e?.message) }
     }))
@@ -100,7 +100,7 @@ export async function dispatchOutbound(dashboardId: string, event: HookEvent, pa
 export async function listHooks(dashboardId: string) {
   await initDb()
   const r = await db.execute({ sql: `SELECT id, kind, name, url, chat_id, events, active FROM outbound_hooks WHERE dashboard_id = ? ORDER BY created_at`, args: [dashboardId] })
-  return (r.rows as any[]).map((h) => {
+  return r.rows.map((h) => {
     let host = ''
     try { host = new URL(unseal(String(h.url))).hostname } catch {}
     let events: string[] = []

@@ -1,4 +1,6 @@
 import { db, initDb, newId } from '../db'
+import { typedRows } from '../db/query'
+import type { RuleRow, StopLossRow } from '../db/types'
 import { converter } from '../fx'
 import { isOutsideActiveWindow, localHourNow } from './hourly-schedule'
 import { changeAmount, setAdStatus } from '../launch/launch-meta'
@@ -18,14 +20,16 @@ export type Verdict = { id: string; name: string; accountId: string; offer: stri
 const FRESH_MIN = 10
 const MAX_ITEMS = 40
 
-const parse = (r: any): Rule => ({
+type RuleObjectRow = { object_id: string; name: string; status: string | null; effective_status: string | null; account_id: string; campaign_id: string | null; budget_cents: number | null; bid_amount_cents: number | null }
+
+const parse = (r: RuleRow): Rule => ({
   id: String(r.id), dashboardId: String(r.dashboard_id), offerId: String(r.offer_id), name: String(r.name), config: JSON.parse(String(r.config)),
   enabled: Number(r.enabled) === 1, live: Number(r.live) === 1, lastRunAt: r.last_run_at ?? null, lastResult: r.last_result ?? null, startedAt: String(r.started_at),
 })
 
 export async function listRules(dashboardId: string): Promise<Rule[]> {
   await initDb()
-  return (await db.execute({ sql: `SELECT * FROM rules WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] })).rows.map(parse)
+  return typedRows<RuleRow>(await db.execute({ sql: `SELECT * FROM rules WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] })).map(parse)
 }
 
 /** Grava a regra. Mudou uma regra que ja agia de verdade, ela volta a simular. */
@@ -53,7 +57,7 @@ export async function saveRule(dashboardId: string, input: any): Promise<{ id: s
 }
 
 async function operationOf(dashboardId: string) {
-  const r: any = (await db.execute({ sql: `SELECT tz_offset, currency FROM dashboards WHERE id = ?`, args: [dashboardId] })).rows[0]
+  const r = typedRows<{ tz_offset: number | null; currency: string | null }>(await db.execute({ sql: `SELECT tz_offset, currency FROM dashboards WHERE id = ?`, args: [dashboardId] }))[0]
   if (!r) throw new Error('Operação não encontrada.')
   return { tz: Number(r.tz_offset ?? -3), currency: String(r.currency || 'BRL') }
 }
@@ -68,7 +72,7 @@ async function unidentified(dashboardId: string, level: RuleConfig['level'], ran
     args: [dashboardId, range.fromUtc, range.toUtc],
   })
   const by = new Map<string, number>()
-  for (const o of r.rows as any[]) { const name = ofOrder(o.product, o.campaign_id); by.set(name, (by.get(name) ?? 0) + 1) }
+  for (const o of typedRows<{ campaign_id: string | null; product: string | null }>(r)) { const name = ofOrder(o.product, o.campaign_id); by.set(name, (by.get(name) ?? 0) + 1) }
   return { total: r.rows.length, by }
 }
 
@@ -109,16 +113,16 @@ export async function evaluateRule(
   const empty: Values = { sales: 0, refused: 0, spend: 0, cpa: null, roas: null, ic: 0, cost_per_ic: null, cpc: null, ctr: null }
   const values = new Map(rows.map((r) => [r.id, toValues(r)]))
   const othersBy = otherRows.map(([p, list]) => [p, new Map(list.map((r) => [r.id, toValues(r)]))] as const)
-  const used = new Map((counts.rows as any[]).map((r) => [String(r.object_id), Number(r.total)]))
-  const byRule = new Set(((paused?.rows ?? []) as any[]).filter((r) => r.action === 'pause').map((r) => String(r.object_id)))
-  const currencies = new Map((enabledAccounts.rows as any[]).map((r) => [String(r.account_id), String(r.currency || currency)]))
+  const used = new Map(typedRows<{ object_id: string; total: number }>(counts).map((r) => [String(r.object_id), Number(r.total)]))
+  const byRule = new Set(typedRows<{ action: string; object_id: string }>(paused ?? { rows: [] }).filter((r) => r.action === 'pause').map((r) => String(r.object_id)))
+  const currencies = new Map(typedRows<{ account_id: string; currency: string | null }>(enabledAccounts).map((r) => [String(r.account_id), String(r.currency || currency)]))
   const readsSales = readsSalesOf(c.conditions)
   const lost = c.guard && isCut(c.action) && readsSales ? await unidentified(dashboardId, c.level, range, resolver.ofOrder) : null
   const chosen = c.campaigns?.length ? new Set(c.campaigns.map((x) => x.id)) : null
   const rates = new Map<string, number>()
 
   const out: Verdict[] = []
-  for (const o of objects.rows as any[]) {
+  for (const o of typedRows<RuleObjectRow>(objects)) {
     const id = String(o.object_id), accountId = String(o.account_id)
     if (!currencies.has(accountId) || (accounts && !accounts.has(accountId))) continue
     if (c.action === 'activate' ? !(byRule.has(id) && o.status === 'PAUSED') : o.effective_status !== 'ACTIVE') continue
@@ -153,7 +157,7 @@ export async function evaluateRule(
 
 /** Dado velho faria a regra agir errado: atualiza antes e deixa de fora a conta que nao respondeu. */
 async function freshAccounts(dashboardId: string): Promise<{ ready: Set<string>; failed: string[] }> {
-  const read = async () => (await db.execute({ sql: `SELECT account_id, name, insights_synced_at > datetime('now', '-${FRESH_MIN} minutes') AS fresh FROM ad_accounts WHERE dashboard_id = ? AND enabled = 1 AND platform = 'meta'`, args: [dashboardId] })).rows as any[]
+  const read = async () => (await db.execute({ sql: `SELECT account_id, name, insights_synced_at > datetime('now', '-${FRESH_MIN} minutes') AS fresh FROM ad_accounts WHERE dashboard_id = ? AND enabled = 1 AND platform = 'meta'`, args: [dashboardId] })).rows
   const stale = (await read()).filter((a) => Number(a.fresh) !== 1)
   const broken = new Set<string>()
   await Promise.all(stale.map(async (a) => {
@@ -248,10 +252,10 @@ export async function maybeApplySchedulePauseNow(dashboardId: string, ruleId: st
   const rule = parse(row)
   if (!rule.enabled || !rule.live || rule.config.when !== 'daily' || rule.config.action !== 'pause') return null
 
-  const siblings = (await db.execute({
+  const siblings = (typedRows<RuleRow>(await db.execute({
     sql: `SELECT * FROM rules WHERE dashboard_id = ? AND offer_id = ? AND enabled = 1`,
     args: [dashboardId, rule.offerId],
-  })).rows.map(parse)
+  }))).map(parse)
   const paired = siblings.find(
     (r) =>
       r.id !== rule.id &&
@@ -285,7 +289,7 @@ export async function resumePausedToday(now = Date.now()): Promise<number> {
     args: [new Date(now - 7 * 864e5).toISOString()],
   })
   let resumed = 0
-  for (const row of r.rows as any[]) {
+  for (const row of r.rows) {
     const dash = String(row.dashboard_id), obj = String(row.object_id)
     if (!resumeDue(String(row.created_at), Number(row.tz_offset ?? -3), now)) continue
     const release = () => db.execute({ sql: `UPDATE rule_runs SET released = 1 WHERE id = ?`, args: [row.id] })
@@ -317,9 +321,10 @@ export async function listStopLosses(dashboardId: string): Promise<StopLoss[]> {
     listOffers(dashboardId),
     db.execute({ sql: `SELECT account_id, name FROM ad_accounts WHERE dashboard_id = ? AND platform = 'meta'`, args: [dashboardId] }),
   ])
-  return (rows.rows as any[]).map((r) => ({
+  const accountRows = typedRows<{ account_id: string; name: string | null }>(accounts)
+  return typedRows<StopLossRow>(rows).map((r) => ({
     id: String(r.id), scope: r.scope === 'account' ? 'account' : 'offer', targetId: String(r.target_id), maxLossCents: Number(r.max_loss_cents),
-    targetName: r.scope === 'account' ? String((accounts.rows as any[]).find((a) => String(a.account_id) === String(r.target_id))?.name || r.target_id) : offers.find((o) => offerIds(o).includes(String(r.target_id)))?.name ?? 'Oferta removida',
+    targetName: r.scope === 'account' ? String(accountRows.find((a) => String(a.account_id) === String(r.target_id))?.name || r.target_id) : offers.find((o) => offerIds(o).includes(String(r.target_id)))?.name ?? 'Oferta removida',
     action: r.action === 'notify' ? 'notify' : 'pause', active: Number(r.active) === 1, lastFiredOn: r.last_fired_on ?? null,
   }))
 }
@@ -356,7 +361,7 @@ async function campaignsOf(dashboardId: string, s: StopLoss): Promise<{ id: stri
           WHERE o.dashboard_id = ? AND o.platform = 'meta' AND o.level = 'campaign' AND o.effective_status = 'ACTIVE' AND a.enabled = 1`,
     args: [dashboardId],
   })
-  const rows = r.rows as any[]
+  const rows = r.rows
   if (s.scope === 'account') return rows.filter((c) => String(c.account_id) === s.targetId).map((c) => ({ id: String(c.object_id), name: String(c.name) }))
   const resolver = await offerResolver(dashboardId)
   const offers = await listOffers(dashboardId)
@@ -367,7 +372,7 @@ async function campaignsOf(dashboardId: string, s: StopLoss): Promise<{ id: stri
 /** Pausa tudo (ou so avisa) quando o prejuizo do dia passa do limite. Dispara uma vez por dia. */
 export async function runStopLosses(): Promise<number> {
   await initDb()
-  const rows = (await db.execute(`SELECT s.*, d.tz_offset, d.currency FROM stop_losses s JOIN dashboards d ON d.id = s.dashboard_id WHERE s.active = 1`)).rows as any[]
+  const rows = (await db.execute(`SELECT s.*, d.tz_offset, d.currency FROM stop_losses s JOIN dashboards d ON d.id = s.dashboard_id WHERE s.active = 1`)).rows
   let fired = 0
   const fresh = new Map<string, Promise<unknown>>()
   for (const row of rows) {
@@ -420,7 +425,7 @@ export async function tickRules(now = Date.now()): Promise<{ ran: number }> {
     if (!gate.rowsAffected) return { ran: 0 }
     await resumePausedToday().catch((e) => console.warn('Religar:', e?.message))
     const r = await db.execute(`SELECT r.*, d.tz_offset FROM rules r JOIN dashboards d ON d.id = r.dashboard_id WHERE r.enabled = 1 ORDER BY r.last_run_at`)
-    for (const row of r.rows as any[]) {
+    for (const row of typedRows<RuleRow & { tz_offset: number | null }>(r)) {
       const rule = parse(row)
       if (!isDue(rule.config, rule.lastRunAt, rule.startedAt, Number(row.tz_offset ?? -3), Date.now())) continue
       // Perto do tempo limite da funcao, o resto fica para a proxima chamada.

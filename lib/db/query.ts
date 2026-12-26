@@ -20,3 +20,8 @@ export function run(sql: string, args: Args = []): Promise<ResultSet> {
 export function runBatch(stmts: Stmt[]) {
   return db.batch(stmts as InStatement[], 'write')
 }
+
+/** Tipa as linhas de um resultado que ja veio de db.execute (a forma real das colunas e do SQL escrito ao lado). */
+export function typedRows<T>(r: Pick<ResultSet, 'rows'>): T[] {
+  return r.rows as unknown as T[]
+}

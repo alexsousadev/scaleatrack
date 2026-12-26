@@ -161,7 +161,7 @@ export async function heatmap(dashboardId: string, range: Range, filters: Filter
     if (!cells.has(k)) cells.set(k, { dow, hour, sales: 0, revenue: 0, spend: 0, profit: 0 })
     return cells.get(k)!
   }
-  for (const r of orders.rows as any[]) { const c = cell(n(r.dow), n(r.hour)); c.sales += n(r.sales); c.revenue += n(r.revenue); c.profit += n(r.revenue) - n(r.costs) }
-  for (const r of spend.rows as any[]) { const c = cell(n(r.dow), n(r.hour)); c.spend += n(r.spend); c.profit -= n(r.spend) }
+  for (const r of orders.rows) { const c = cell(n(r.dow), n(r.hour)); c.sales += n(r.sales); c.revenue += n(r.revenue); c.profit += n(r.revenue) - n(r.costs) }
+  for (const r of spend.rows) { const c = cell(n(r.dow), n(r.hour)); c.spend += n(r.spend); c.profit -= n(r.spend) }
   return [...cells.values()]
 }

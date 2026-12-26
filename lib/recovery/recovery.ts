@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'crypto'
+import { typedRows } from '../db/query'
 import { lookup } from 'dns/promises'
 import { isIP } from 'net'
 import { parseBase } from '../orders/integration-url'
@@ -161,6 +162,8 @@ const ORDER_FIELDS = `o.id, o.dashboard_id, o.payment_method, o.customer_name, l
   (SELECT group_concat(step) FROM recovery_emails r WHERE r.order_id = o.id) AS sent,
   (SELECT product_name FROM order_items i WHERE i.order_id = o.id ORDER BY i.is_bump LIMIT 1) AS product`
 
+type RecoveryOrder = { id: string; dashboard_id: string; payment_method: string | null; customer_name: string | null; email: string; customer_country: string | null; currency: string; created_at: string; raw: string | null; sent: string | null; product: string | null }
+
 const offerCache = () => {
   const cache = new Map<string, Promise<Offer[]>>()
   return (dashboardId: string) => { if (!cache.has(dashboardId)) cache.set(dashboardId, listOffers(dashboardId)); return cache.get(dashboardId)! }
@@ -249,7 +252,7 @@ export async function sendManual(orderId: string, origin: string, expectedStep: 
 export async function orderRecovery(orderId: string) {
   await initDb()
   const r = await db.execute({ sql: `SELECT step, status, created_at FROM recovery_emails WHERE order_id = ? ORDER BY step`, args: [orderId] })
-  return (r.rows as any[]).map((x) => ({ step: Number(x.step), status: String(x.status), at: String(x.created_at) }))
+  return r.rows.map((x) => ({ step: Number(x.step), status: String(x.status), at: String(x.created_at) }))
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -278,7 +281,7 @@ export async function runRecovery(origin: string, now = new Date()): Promise<Rec
     args: [s.startedAt, since],
   })
 
-  for (const o of pending.rows as any[]) {
+  for (const o of typedRows<RecoveryOrder>(pending)) {
     if (sends >= MAX_SENDS_PER_RUN) break
     const offer = offerOfProduct(await offersOf(o.dashboard_id), o.product)
     const cfg = offer ? s.offers[offer.id] : undefined
@@ -318,7 +321,7 @@ export async function recoveryStats(dashboardId: string, days = 30) {
   })
   return {
     days,
-    steps: (r.rows as any[]).map((x) => ({ step: Number(x.step), sent: Number(x.sent), recovered: Number(x.recovered || 0), amountCents: Number(x.amount_cents || 0) })),
+    steps: r.rows.map((x) => ({ step: Number(x.step), sent: Number(x.sent), recovered: Number(x.recovered || 0), amountCents: Number(x.amount_cents || 0) })),
   }
 }
 
@@ -343,7 +346,7 @@ export async function recoveryByVariant(dashboardId: string, days = 30) {
     }),
   ])
   const by = (rows: any[], f: string) => new Map(rows.map((x) => [String(x.variant), Number(x[f] || 0)]))
-  const s = by(sent.rows as any[], 'n'), c = by(clicks.rows as any[], 'n'), v = by(paid.rows as any[], 'recovered'), n = by(paid.rows as any[], 'net_cents')
+  const s = by(sent.rows, 'n'), c = by(clicks.rows, 'n'), v = by(paid.rows, 'recovered'), n = by(paid.rows, 'net_cents')
   return (['A', 'B'] as const).map((variant) => ({ variant, sent: s.get(variant) ?? 0, clicks: c.get(variant) ?? 0, recovered: v.get(variant) ?? 0, netCents: n.get(variant) ?? 0 }))
 }
 
@@ -412,7 +415,7 @@ export async function methodsSeen(dashboardId: string) {
     args: [dashboardId, new Date(Date.now() - 90 * 86400e3).toISOString()],
   })
   const groups = new Map<string, { platform: string; method: string; kind: string; label: string; orders: number; voucherLink: number; pixCode: number; pixPage: number; barcode: number; countries: Set<string> }>()
-  for (const o of r.rows as any[]) {
+  for (const o of typedRows<{ platform: string; payment_method: string; raw: string | null; customer_country: string | null }>(r)) {
     const key = `${o.platform}|${o.payment_method}`
     let g = groups.get(key)
     if (!g) {
@@ -438,7 +441,7 @@ export async function recoveryClicks(dashboardId: string, days = 30) {
           WHERE o.dashboard_id = ? AND c.created_at >= ? GROUP BY c.step`,
     args: [dashboardId, new Date(Date.now() - days * 86400e3).toISOString()],
   })
-  return Object.fromEntries((r.rows as any[]).map((x) => [Number(x.step), Number(x.n)]))
+  return Object.fromEntries(r.rows.map((x) => [Number(x.step), Number(x.n)]))
 }
 
 /** Telefone so com digitos e DDI. Sem DDI, so o Brasil (10 ou 11 digitos) ganha 55; o resto precisa vir completo. */

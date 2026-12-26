@@ -26,13 +26,13 @@ export async function activeBudgets(dashboardId: string) {
     db.execute({ sql: `SELECT currency FROM dashboards WHERE id = ?`, args: [dashboardId] }),
   ])
   const currency = String((op.rows[0] as any)?.currency || 'BRL')
-  const money = new Map((accounts.rows as any[]).map((a) => [String(a.account_id), String(a.currency || currency)]))
+  const money = new Map(accounts.rows.map((a) => [String(a.account_id), String(a.currency || currency)]))
   const day = new Date().toISOString().slice(0, 10)
   const rates = new Map<string, number>()
   const byAccount: Record<string, number> = {}
   const items = new Map<string, number>()
   let total = 0
-  for (const r of rows.rows as any[]) {
+  for (const r of rows.rows) {
     const acc = String(r.account_id), cents = Number(r.budget_cents), m = money.get(acc) || currency
     if (!rates.has(m)) rates.set(m, (await converter(m, currency, day, day).then((f) => f(1e6, day) / 1e6).catch(() => 1)))
     byAccount[acc] = (byAccount[acc] ?? 0) + cents

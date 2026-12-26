@@ -1,5 +1,7 @@
 import { domainAllowed, landingKey } from '../tracking/attribution'
 import { db } from '../db'
+import { typedRows } from '../db/query'
+import type { PixelRow } from '../db/types'
 
 const list = (v: unknown): string[] => {
   try { const j = JSON.parse(String(v || '[]')); return Array.isArray(j) ? j.map(String) : [] } catch { return [] }
@@ -18,7 +20,7 @@ export const parseOffer = (r: any): Offer => ({
 
 export async function listOffers(dashboardId: string): Promise<Offer[]> {
   const r = await db.execute({ sql: `SELECT * FROM offers WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] })
-  return foldMerged(r.rows as any[])
+  return foldMergedr.rows
 }
 
 /** Ofertas juntadas ficam dentro da principal. Se a principal sumiu, voltam a ser independentes. */
@@ -50,13 +52,15 @@ export function offerOfProduct(offers: Offer[], product: string | null | undefin
 }
 
 /** Pixels que valem para a oferta. Sem pixel proprio (ou sem oferta), usa os gerais da operacao. */
+export type PixelWithTargets = PixelRow & { meta_ids: string | null }
+
 export async function pixelsFor(dashboardId: string, offerId: string | null) {
   const r = await db.execute({
     sql: `SELECT p.*, (SELECT group_concat(t.platform_pixel_id) FROM pixel_targets t WHERE t.pixel_id = p.id) AS meta_ids
           FROM pixels p WHERE p.dashboard_id = ? AND (p.offer_id IS NULL OR p.offer_id = ? OR p.offer_id IN (SELECT id FROM offers WHERE merged_into = ?))`,
     args: [dashboardId, offerId ?? '', offerId ?? ''],
   })
-  const rows = r.rows as any[]
+  const rows = typedRows<PixelWithTargets>(r)
   // Pixel da principal primeiro; sem ele, o das ofertas juntadas.
   const main = rows.filter((p) => p.offer_id === offerId)
   const own = main.length ? main : rows.filter((p) => p.offer_id)

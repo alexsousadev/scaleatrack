@@ -1,4 +1,5 @@
 import { db, initDb, linkBumps, newId } from '../db'
+import { typedRows } from '../db/query'
 import { dropMacros, parseAdRef, splitNameId, type Utms } from '../tracking/utm'
 import { fbclidFromFbc } from '../tracking/attribution'
 import { normalize, type NormalizedOrder } from './adapters'
@@ -26,7 +27,7 @@ export async function resolveAdRef(dashboardId: string, utms: Utms, clickIds: No
             WHERE dashboard_id = ? AND object_id IN (${ids.map(() => '?').join(',')})`,
       args: [dashboardId, ...ids],
     })
-    const rows = found.rows as any[]
+    const rows = typedRows<{ level: string; object_id: string; account_id: string | null; campaign_id: string | null; adset_id: string | null }>(found)
     const at = (level: string) => rows.find((r) => r.level === level)
     const ad = at('ad'), adset = at('adset'), campaign = at('campaign')
     const known = (id: string | null) => rows.some((r) => r.object_id === id)
@@ -128,13 +129,13 @@ export async function convertOrder(dashboardId: string, order: NormalizedOrder, 
  * A cada sincronizacao, refaz os valores pelo aviso original. Nao reenvia nada a Meta.
  */
 export async function repairCurrency(dashboardId?: string) {
-  const rows = (await db.execute({
+  const rows = typedRows<{ id: string; dashboard_id: string; net_cents: number; tax_cents: number; raw: string }>(await db.execute({
     sql: `SELECT o.id, o.dashboard_id, o.net_cents, o.tax_cents, o.raw FROM orders o JOIN dashboards d ON d.id = o.dashboard_id
           WHERE o.currency <> d.currency AND json_valid(o.raw)
             -- Hotmart pela URL padrao (api_tokens) grava platform = 'generic': reconhece pelo formato do aviso.
             AND (o.platform = 'hotmart' OR (o.platform = 'generic' AND json_extract(o.raw, '$.data.purchase.transaction') IS NOT NULL))${dashboardId ? ' AND o.dashboard_id = ?' : ''} LIMIT 50`,
     args: dashboardId ? [dashboardId] : [],
-  })).rows as any[]
+  }))
   let fixed = 0
   for (const r of rows) {
     try {

@@ -73,7 +73,7 @@ export async function listComments(dashboardId: string) {
           WHERE c.dashboard_id = ? ORDER BY c.created_at DESC LIMIT 150`,
     args: [dashboardId],
   })
-  return (r.rows as any[]).map((x) => ({ id: String(x.id), adId: String(x.ad_id), ad: x.ad ? String(x.ad) : '', text: String(x.text), author: String(x.author), hidden: !!Number(x.hidden), replied: !!Number(x.replied), reason: String(x.reason), createdAt: String(x.created_at) }))
+  return r.rows.map((x) => ({ id: String(x.id), adId: String(x.ad_id), ad: x.ad ? String(x.ad) : '', text: String(x.text), author: String(x.author), hidden: !!Number(x.hidden), replied: !!Number(x.replied), reason: String(x.reason), createdAt: String(x.created_at) }))
 }
 
 /** Limpa qualquer token exposto e resume a mensagem retornada pela Meta. */
@@ -284,16 +284,16 @@ async function moderate(dashboardId: string, s: CommentSettings, status: Comment
     }),
   ])
 
-  const accounts = accountRows.rows as any[]
+  const accounts = accountRows.rows
   const envToken = String(process.env.META_ACCESS_TOKEN || '').trim()
   const dashboardTokens = [
     ...new Set([
-      ...(tokenRows.rows as any[]).map((r) => unseal(r.access_token).trim()).filter(Boolean),
+      ...(tokenRows.rows).map((r) => unseal(r.access_token).trim()).filter(Boolean),
       ...(envToken ? [envToken] : []),
     ]),
   ]
   const allBizIds = [
-    ...new Set((tokenRows.rows as any[]).map((r) => String(r.business_id || '').trim()).filter(Boolean)),
+    ...new Set((tokenRows.rows).map((r) => String(r.business_id || '').trim()).filter(Boolean)),
   ]
 
   const dirCache = new Map<string, TokenDirectory>()
@@ -479,7 +479,7 @@ export async function runCommentsFor(dashboardId: string, force = false) {
 
 export async function runComments() {
   await initDb()
-  const rows = (await db.execute(`SELECT key FROM settings WHERE key LIKE 'comments:%'`)).rows as any[]
+  const rows = (await db.execute(`SELECT key FROM settings WHERE key LIKE 'comments:%'`)).rows
   const out: Record<string, CommentStatus> = {}
   for (const r of rows) {
     const id = String(r.key).slice('comments:'.length)

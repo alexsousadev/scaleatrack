@@ -249,7 +249,7 @@ const TOOLS: Tool[] = [
           id: r.id, nome: r.name, ligada: r.enabled, modo: r.live ? 'age de verdade' : 'simulação', nivel: LEVELS[r.config.level], acao: ACTIONS[r.config.action],
           condicoes: conditionsText(r.config, ctx.currency), periodo: PERIODS[r.config.period], quando: whenText(r.config), ultima_conferencia: r.lastRunAt, ultimo_resultado: r.lastResult,
         })),
-        execucoes_recentes: (runs.rows as any[]).map((r) => ({ regra: r.rule_name, item: r.object_name, acao: r.action, resultado: r.result, detalhe: String(r.detail ?? '').slice(0, 300), quando: r.created_at })),
+        execucoes_recentes: runs.rows.map((r) => ({ regra: r.rule_name, item: r.object_name, acao: r.action, resultado: r.result, detalhe: String(r.detail ?? '').slice(0, 300), quando: r.created_at })),
       }
     },
   },
@@ -284,7 +284,7 @@ const TOOLS: Tool[] = [
       })
       return {
         periodo: { de: from, ate: to }, moeda: ctx.currency, oferta: offer?.name ?? 'todas',
-        pedidos: (r.rows as any[]).map((o) => ({
+        pedidos: r.rows.map((o) => ({
           data: o.created_at, status: o.status, valor: money(o.net_cents), produto: o.product, meio: o.payment_method, plataforma: o.platform,
           pais: o.country || null, order_bump: !!o.bump, veio_de_anuncio: !!o.from_ad, campanha: o.campaign_name || null, anuncio: o.ad_name || null,
         })),

@@ -33,7 +33,7 @@ export async function listClones(dashboardId: string) {
           WHERE c.dashboard_id = ? ORDER BY c.last_at DESC LIMIT ${MAX_ROWS}`,
     args: [dashboardId],
   })
-  return (r.rows as any[]).map((x) => ({ domain: String(x.domain), url: String(x.url), hits: Number(x.hits), firstAt: String(x.first_at), lastAt: String(x.last_at), offer: x.offer ? String(x.offer) : '' }))
+  return r.rows.map((x) => ({ domain: String(x.domain), url: String(x.url), hits: Number(x.hits), firstAt: String(x.first_at), lastAt: String(x.last_at), offer: x.offer ? String(x.offer) : '' }))
 }
 
 export async function dismissClone(dashboardId: string, domain: string) {

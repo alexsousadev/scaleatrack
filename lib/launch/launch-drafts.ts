@@ -24,7 +24,7 @@ export async function duplicateLaunchDrafts(
     sql: `SELECT name FROM launches WHERE dashboard_id = ? AND status != 'template'`,
     args: [dashboardId],
   })
-  const existingNames = (existingRes.rows as any[]).map((r) => String(r.name || ''))
+  const existingNames = (existingRes.rows).map((r) => String(r.name || ''))
   const base = opts?.nameBase?.trim() || String(row.name || '')
 
   let names: string[]

@@ -1,7 +1,13 @@
 import { db, initDb } from '../db'
+import { typedRows } from '../db/query'
 import { domainAllowed } from './attribution'
 import type { Range } from '../metrics'
 import { splitNameId } from './utm'
+
+type SaleRow = { id: string; visitor_id: string; created_at: string; net_cents: number; utm_campaign: string | null; utm_content: string | null; product: string | null }
+type TouchRow = { visitor_id: string; created_at: string; utm_source: string | null; utm_campaign: string | null; utm_content: string | null; referrer: string | null }
+type AdTagRow = { id: string; name: string; url_tags: string | null; account: string | null }
+type PixelHealthRow = { id: string; name: string; offer_id: string | null; offer: string | null; allowed_domain: string | null; test_code: string | null; has_token: number }
 
 const n = (v: any) => Number(v || 0)
 
@@ -81,15 +87,15 @@ export async function getTracking(dashboardId: string, range: Range) {
     funnel.set(id, row)
     return row
   }
-  for (const r of visitRows.rows as any[]) {
+  for (const r of typedRows<{ utm_content: string; visitors: number }>(visitRows)) {
     const ad = splitNameId(r.utm_content)
     if (ad.id) entry(ad.id, ad.name).visitors += n(r.visitors)
   }
-  for (const r of icRows.rows as any[]) {
+  for (const r of typedRows<{ ad: string; checkouts: number }>(icRows)) {
     const ad = splitNameId(r.ad)
     if (ad.id) entry(ad.id, ad.name).checkouts += n(r.checkouts)
   }
-  for (const r of orderRows.rows as any[]) {
+  for (const r of typedRows<{ ad_id: string; sales: number; revenue: number }>(orderRows)) {
     const row = entry(String(r.ad_id))
     row.sales += n(r.sales)
     row.revenue += n(r.revenue)
@@ -101,7 +107,7 @@ export async function getTracking(dashboardId: string, range: Range) {
       sql: `SELECT object_id, name FROM ad_objects WHERE dashboard_id = ? AND level = 'ad' AND object_id IN (${unnamed.map(() => '?').join(',')})`,
       args: [dashboardId, ...unnamed],
     })
-    for (const r of names.rows as any[]) funnel.get(String(r.object_id))!.name = String(r.name)
+    for (const r of names.rows) funnel.get(String(r.object_id))!.name = String(r.name)
   }
 
   // ---- jornada: da primeira visita ate a compra
@@ -112,17 +118,17 @@ export async function getTracking(dashboardId: string, range: Range) {
           ORDER BY o.created_at DESC LIMIT 50`,
     args: period,
   })
-  const visitorIds = [...new Set((sales.rows as any[]).map((r) => String(r.visitor_id)))]
-  const touches = visitorIds.length
-    ? await db.execute({
+  const visitorIds = [...new Set(typedRows<SaleRow>(sales).map((r) => String(r.visitor_id)))]
+  const touches: { rows: TouchRow[] } = visitorIds.length
+    ? { rows: typedRows<TouchRow>(await db.execute({
         sql: `SELECT visitor_id, created_at, utm_source, utm_campaign, utm_content, referrer FROM visits
               WHERE dashboard_id = ? AND visitor_id IN (${visitorIds.map(() => '?').join(',')}) ORDER BY created_at`,
         args: [dashboardId, ...visitorIds],
-      })
+      })) }
     : { rows: [] }
-  const label = (v: any) => splitNameId(v.utm_content).name || splitNameId(v.utm_campaign).name || v.utm_source || 'Direto'
-  const journeys = (sales.rows as any[]).map((o) => {
-    const path = (touches.rows as any[]).filter((t) => t.visitor_id === o.visitor_id && t.created_at <= o.created_at)
+  const label = (v: TouchRow) => splitNameId(v.utm_content).name || splitNameId(v.utm_campaign).name || v.utm_source || 'Direto'
+  const journeys = typedRows<SaleRow>(sales).map((o) => {
+    const path = touches.rows.filter((t) => t.visitor_id === o.visitor_id && t.created_at <= o.created_at)
     return {
       id: o.id, product: o.product, createdAt: o.created_at, revenue: n(o.net_cents), visits: path.length,
       first: path[0] ? label(path[0]) : null,
@@ -133,15 +139,15 @@ export async function getTracking(dashboardId: string, range: Range) {
   })
 
   // ---- anuncios ativos sem parametros. url_tags NULL = a Meta nao informou, entao nao acusa.
-  const checked = (ads.rows as any[]).filter((a) => a.url_tags !== null)
+  const checked = typedRows<AdTagRow>(ads).filter((a): a is AdTagRow & { url_tags: string } => a.url_tags !== null)
   const adIssues = checked
     .filter((a) => !/utm_content=[^&]*\{\{ad\.id\}\}/.test(a.url_tags))
     .map((a) => ({ id: a.id, name: a.name, account: a.account, problem: /utm_/.test(a.url_tags) ? 'UTMs sem o ID do anúncio' : 'Sem UTMs' }))
 
   // ---- diagnostico em linguagem de acao
-  const cov = (coverage.rows as any[]).map((r) => ({ source: r.source, total: n(r.total), campaign: n(r.campaign), ad: n(r.ad), visitor: n(r.visitor) }))
-  const v: any = visitTotals.rows[0] || {}
-  const px = pixels.rows as any[]
+  const cov = typedRows<{ source: string; total: number; campaign: number; ad: number; visitor: number }>(coverage).map((r) => ({ source: r.source, total: n(r.total), campaign: n(r.campaign), ad: n(r.ad), visitor: n(r.visitor) }))
+  const v = typedRows<Partial<Record<'visits' | 'visitors' | 'fbp' | 'clicks' | 'fbc', number>>>(visitTotals)[0] || {}
+  const px = typedRows<PixelHealthRow>(pixels)
   const issues: { level: 'bad' | 'warn'; text: string }[] = []
   if (!n(v.visits)) issues.push({ level: 'bad', text: 'Nenhuma visita recebida no período. Instale o script abaixo no <head> das páginas de venda.' })
   if (!px.length) issues.push({ level: 'bad', text: 'Nenhum pixel ativo. Cadastre o ID e o token em Ofertas para enviar eventos à Meta.' })
@@ -155,7 +161,7 @@ export async function getTracking(dashboardId: string, range: Range) {
   }
   if (n(v.visits) && px.length) {
     const seen = await db.execute({ sql: `SELECT DISTINCT landing_url FROM visits WHERE ${inPeriod} LIMIT 500`, args: period })
-    const outside = (seen.rows as any[]).filter((r) => !px.some((p) => domainAllowed(p.allowed_domain, r.landing_url))).length
+    const outside = typedRows<{ landing_url: string | null }>(seen).filter((r) => !px.some((p) => domainAllowed(p.allowed_domain, r.landing_url))).length
     if (outside) issues.push({ level: 'warn', text: `${outside} endereço(s) com visitas não estão nos domínios autorizados de nenhum pixel.` })
   }
 

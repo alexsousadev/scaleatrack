@@ -48,7 +48,7 @@ export async function listShares(dashboardId: string) {
     args: [dashboardId],
   })
   const now = new Date().toISOString()
-  return (r.rows as any[]).map((s) => ({
+  return r.rows.map((s) => ({
     id: String(s.id), kind: String(s.kind), month: String(s.month), offerName: s.offer_name ? String(s.offer_name) : null,
     expiresAt: String(s.expires_at), revoked: !!Number(s.revoked), expired: String(s.expires_at) <= now, views: Number(s.views), createdAt: String(s.created_at),
   }))

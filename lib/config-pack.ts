@@ -20,7 +20,7 @@ export async function exportPack(dashboardId: string): Promise<Pack> {
     format: PACK_FORMAT, version: PACK_VERSION, exportedAt: new Date().toISOString(),
     rules: rules.map((r) => ({ name: r.name, offerNames: [...new Set(ruleOffers(r.offerId).flatMap((id) => nameOf(id) ?? []))], config: r.config })),
     recovery: { delays: recovery.delays, discountHours: recovery.discountHours, templates: recovery.templates },
-    launchTemplates: (templates.rows as any[]).map((t) => ({ name: String(t.name), config: { ...normalizeLaunch(JSON.parse(String(t.config))), name: '', startAt: '', ads: [], accountId: '', offerId: '', pageId: '', instagramId: '', pixelId: '' } })),
+    launchTemplates: templates.rows.map((t) => ({ name: String(t.name), config: { ...normalizeLaunch(JSON.parse(String(t.config))), name: '', startAt: '', ads: [], accountId: '', offerId: '', pageId: '', instagramId: '', pixelId: '' } })),
     criteria, goal,
   }
   const checked = validatePack(pack)

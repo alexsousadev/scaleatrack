@@ -33,7 +33,7 @@ export async function getPixelQuality(dashboardId: string) {
             GROUP BY q.pixel_id ORDER BY total DESC`,
       args: [dashboardId, `-${days} days`],
     })
-    out[String(days) as '7' | '30'] = (res.rows as any[]).map((r) => {
+    out[String(days) as '7' | '30'] = res.rows.map((r) => {
       const total = Number(r.total)
       const rates = Object.fromEntries(QUALITY_FIELDS.map((f) => [f.key, total ? Number(r[f.key] || 0) / total : 0]))
       const emq = QUALITY_FIELDS.reduce((s, f) => s + f.weight * rates[f.key], 0)

@@ -60,7 +60,7 @@ async function pageAlerts(d: Dash, today: string): Promise<Alert[]> {
     listOffers(d.id),
     offerResolver(d.id),
   ])
-  const names = new Set((spent.rows as any[]).map((r) => resolver.ofCampaign(String(r.campaign_id))).filter(Boolean))
+  const names = new Set(spent.rows.map((r) => resolver.ofCampaign(String(r.campaign_id))).filter(Boolean))
   const pages = new Map<string, string>()
   for (const o of offers) if (names.has(o.name) && o.pageUrl && landingKey(o.pageUrl)) pages.set(o.pageUrl, o.name)
   const out: Alert[] = []
@@ -80,9 +80,9 @@ async function balanceAlerts(d: Dash, today: string): Promise<Alert[]> {
     db.execute({ sql: `SELECT account_id, name, balance_cents FROM ad_accounts WHERE dashboard_id = ? AND platform = 'meta' AND enabled = 1 AND is_prepay = 1 AND balance_cents IS NOT NULL`, args: [d.id] }),
     db.execute({ sql: `SELECT account_id, SUM(spend_cents) AS spend FROM ad_insights WHERE dashboard_id = ? AND date BETWEEN ? AND ? GROUP BY account_id`, args: [d.id, from, to] }),
   ])
-  const perDay = new Map((spend.rows as any[]).map((r) => [String(r.account_id), n(r.spend) / 3]))
+  const perDay = new Map(spend.rows.map((r) => [String(r.account_id), n(r.spend) / 3]))
   const out: Alert[] = []
-  for (const a of accounts.rows as any[]) {
+  for (const a of accounts.rows) {
     const daily = perDay.get(String(a.account_id)) ?? 0
     if (daily <= 0) continue
     const hours = Math.max(0, n(a.balance_cents)) / daily * 24
@@ -107,10 +107,10 @@ async function adAlerts(d: Dash, today: string): Promise<Alert[]> {
   ])
   const out: Alert[] = []
   if (ads.rows.length) {
-    const ids = (ads.rows as any[]).map((r) => r.object_id).join(',')
+    const ids = ads.rows.map((r) => r.object_id).join(',')
     out.push({ flag: 'alertAds', key: `ads:${d.id}:${ids}`, hours: LONG_COOLDOWN_HOURS, title: 'Anúncio reprovado', body: `${ads.rows.length} ${ads.rows.length === 1 ? 'anúncio com gasto recente foi reprovado ou tem problema' : 'anúncios com gasto recente foram reprovados ou têm problema'} na Meta.`, url: '/anuncios' })
   }
-  for (const a of accounts.rows as any[]) {
+  for (const a of accounts.rows) {
     out.push({ flag: 'alertAds', key: `account:${d.id}:${a.account_id}`, hours: LONG_COOLDOWN_HOURS, title: 'Conta de anúncios restrita', body: `${a.name || a.account_id} não está ativa na Meta. Os anúncios podem ter parado.`, url: '/dashboard' })
   }
   return out
@@ -166,7 +166,7 @@ export async function runSentinel() {
   await initDb()
   const settings = await getSettings()
   if (!settings.enabled) return { alerts: 0, sent: 0 }
-  const dashboards = ((await db.execute(`SELECT id, name, tz_offset FROM dashboards`)).rows as any[]).map((r): Dash => ({ id: String(r.id), name: String(r.name), tz: n(r.tz_offset ?? -3) }))
+  const dashboards = ((await db.execute(`SELECT id, name, tz_offset FROM dashboards`)).rows).map((r): Dash => ({ id: String(r.id), name: String(r.name), tz: n(r.tz_offset ?? -3) }))
   const found: Alert[] = []
   const errors: string[] = []
   for (const d of dashboards) {

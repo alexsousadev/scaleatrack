@@ -18,7 +18,7 @@ const parse = (r: any): Suggestion => {
 export async function listSuggestions(dashboardId: string, limit = 100): Promise<Suggestion[]> {
   await initDb()
   const r = await db.execute({ sql: `SELECT * FROM ai_suggestions WHERE dashboard_id = ? ORDER BY (status = 'pending') DESC, created_at DESC LIMIT ?`, args: [dashboardId, limit] })
-  return (r.rows as any[]).map(parse)
+  return r.rows.map(parse)
 }
 
 /** Cria a sugestao pendente. Recusa quando ja ha 20 pendentes ou uma igual esperando. */
@@ -31,7 +31,7 @@ export async function createSuggestion(dashboardId: string, kind: SuggestionKind
   const objectId = String(input.objectId ?? '')
   const pending = await db.execute({ sql: `SELECT kind, object_id FROM ai_suggestions WHERE dashboard_id = ? AND status = 'pending'`, args: [dashboardId] })
   if (pending.rows.length >= MAX_PENDING) throw new Error(`Já existem ${MAX_PENDING} sugestões pendentes. Aguarde a pessoa aprovar ou rejeitar antes de sugerir mais.`)
-  if (objectId && (pending.rows as any[]).some((p) => p.kind === kind && String(p.object_id) === objectId)) throw new Error('Já existe uma sugestão igual esperando aprovação.')
+  if (objectId && pending.rows.some((p) => p.kind === kind && String(p.object_id) === objectId)) throw new Error('Já existe uma sugestão igual esperando aprovação.')
   const id = newId()
   await db.execute({ sql: `INSERT INTO ai_suggestions (id, dashboard_id, kind, object_id, payload, reason) VALUES (?,?,?,?,?,?)`, args: [id, dashboardId, kind, objectId, payload, reason] })
   const what = { pause: 'Pausar', activate: 'Ativar', budget: 'Mudar orçamento de', draft: 'Novo rascunho:' }[kind]

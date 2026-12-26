@@ -31,7 +31,7 @@ export async function converter(from: string, to: string, since: string, until: 
   const read = async () => ((await db.execute({
     sql: `SELECT date, rate FROM fx_rates WHERE base = ? AND quote = ? AND date BETWEEN ? AND ? ORDER BY date`,
     args: [from, to, start, until],
-  })).rows as any[]).map((r) => ({ date: String(r.date), rate: Number(r.rate) }))
+  })).rows).map((r) => ({ date: String(r.date), rate: Number(r.rate) }))
 
   let rates = await read()
   const fresh = rates.length > 0 && rates[0].date <= since && rates[rates.length - 1].date >= shiftDay(until, -1)

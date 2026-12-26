@@ -1,4 +1,5 @@
 import { generateVAPIDKeys, sendNotification } from 'web-push'
+import { typedRows } from '../db/query'
 import type { NormalizedOrder } from '../orders/adapters'
 import { db, initDb } from '../db'
 import { parseBase } from '../orders/integration-url'
@@ -53,7 +54,7 @@ export async function sendPush(message: Message, endpoint?: string) {
   const subject = app?.protocol === 'https:' ? app.origin : 'mailto:painel@example.com'
   let sent = 0
   let failed = 0
-  await Promise.all((subs.rows as any[]).map(async (s) => {
+  await Promise.all(typedRows<{ endpoint: string; subscription: string }>(subs).map(async (s) => {
     try {
       await sendNotification(JSON.parse(s.subscription), JSON.stringify(message), {
         vapidDetails: { subject, ...keys }, TTL: 3600, urgency: 'high', timeout: 8000,
@@ -156,7 +157,7 @@ export async function sendDueSummaries() {
     ? `SELECT id FROM dashboards`
     : { sql: `SELECT id FROM dashboards WHERE id = ?`, args: [settings.summaryDashboard] })
   let summaries = 0
-  for (const { id } of dashboards.rows as any[]) {
+  for (const { id } of typedRows<{ id: string }>(dashboards)) {
     const op = await operation(id)
     const hour = op && dueSummaryHour(settings.summaryHours, op.hour)
     if (!op || hour == null) continue

@@ -295,7 +295,7 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
   let pageViewEvents = 0
   let viewContent = 0
   let ics = 0
-  for (const r of events.rows as any[]) {
+  for (const r of events.rows) {
     if (r.type === 'page_view') pageViewEvents += n(r.c)
     if (r.type === 'view_content') viewContent += n(r.c)
     if (r.type === 'initiate_checkout') ics += n(r.c)
@@ -339,7 +339,7 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
   const metaLanding = Math.max(n(s.landing_views), own ? Math.max(visitCount, pageViewEvents) : 0, metaIc)
   const metaFunnel = { clicks: Math.max(clicks, metaLanding), landing: metaLanding, ic: metaIc }
 
-  const approvalByMethod = (byPaymentMethod.rows as any[]).map((m) => {
+  const approvalByMethod = (byPaymentMethod.rows).map((m) => {
     const tot = n(m.total)
     const sls = n(m.sales)
     return {
@@ -352,8 +352,8 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     }
   })
 
-  const totalPlacementSales = (byPlacement.rows as any[]).reduce((sum, r) => sum + n(r.sales), 0)
-  const placements = (byPlacement.rows as any[]).map((p) => {
+  const totalPlacementSales = (byPlacement.rows).reduce((sum, r) => sum + n(r.sales), 0)
+  const placements = (byPlacement.rows).map((p) => {
     const sls = n(p.sales)
     return {
       placement: p.placement,
@@ -403,15 +403,15 @@ export async function getSummary(dashboardId: string, range: Range, filters: Fil
     cpc: traffic.cpc,
     ctr: traffic.ctr,
     untrackedApproved: n((untracked.rows[0] as any)?.c),
-    byDay: byDay.rows as any[],
-    byHour: byHour.rows as any[],
-    byProduct: byProduct.rows as any[],
-    byPaymentMethod: byPaymentMethod.rows as any[],
+    byDay: byDay.rows,
+    byHour: byHour.rows,
+    byProduct: byProduct.rows,
+    byPaymentMethod: byPaymentMethod.rows,
     approvalByMethod,
     byPlacement: placements,
     funnel,
-    bySource: bySource.rows as any[],
-    byAdAccount: byAdAccount.rows as any[],
+    bySource: bySource.rows,
+    byAdAccount: byAdAccount.rows,
   }
 }
 
@@ -464,9 +464,9 @@ export async function getByUtm(dashboardId: string, groupBy: string, range: Rang
   })
   const [rows, spendRows] = await Promise.all([rowsQuery, spendQuery])
   const spendBy = new Map<string, any>()
-  for (const r of spendRows.rows as any[]) if (r.object_id) spendBy.set(String(r.object_id), r)
+  for (const r of spendRows.rows) if (r.object_id) spendBy.set(String(r.object_id), r)
 
-  return (rows.rows as any[]).map((r) => {
+  return rows.rows.map((r) => {
     const sp = r.object_id ? spendBy.get(String(r.object_id)) : null
     return decorate(r, sp)
   })
@@ -561,9 +561,9 @@ export async function getAdObjects(
   })
   const [salesRows, spendRows, names] = await Promise.all([salesQuery, spendQuery, namesQuery])
   const salesBy = new Map<string, any>()
-  for (const r of salesRows.rows as any[]) salesBy.set(String(r.object_id), r)
+  for (const r of salesRows.rows) salesBy.set(String(r.object_id), r)
   const nameBy = new Map<string, any>()
-  for (const r of names.rows as any[]) nameBy.set(String(r.object_id), r)
+  for (const r of names.rows) nameBy.set(String(r.object_id), r)
 
   // Objetos ativos entram mesmo sem gasto/venda no periodo (campanha recem-ligada, sync atrasado).
   const scope = filters.campaignIds ? new Set(filters.campaignIds) : null
@@ -572,11 +572,11 @@ export async function getAdObjects(
     Number(r.account_enabled) === 1 && String(r.effective_status ?? r.status ?? '').toUpperCase() === 'ACTIVE'
   const ids = new Set<string>([
     ...Array.from(salesBy.keys()),
-    ...(spendRows.rows as any[]).map((r) => String(r.object_id)),
-    ...(names.rows as any[]).filter(isActive).map((r) => String(r.object_id)),
+    ...(spendRows.rows).map((r) => String(r.object_id)),
+    ...names.rows.filter(isActive).map((r) => String(r.object_id)),
   ])
   const spendBy = new Map<string, any>()
-  for (const r of spendRows.rows as any[]) spendBy.set(String(r.object_id), r)
+  for (const r of spendRows.rows) spendBy.set(String(r.object_id), r)
 
   return Array.from(ids)
     .map((id) => {

@@ -3,10 +3,16 @@
  * e um veredito simples (metodo 1-3-1: mesmo criativo em 3 conjuntos, 2 dias de maturacao).
  */
 import { db, initDb } from '../db'
+import { typedRows } from '../db/query'
 import { criteriaFor, getCriteria, type Criteria } from './creative-test-criteria'
 import { buildRange } from '../metrics'
 import { getOffers, offerResolver } from '../offers/offers'
 
+
+type CampaignRow = { id: string; name: string; status: string | null; created_time: string | null; first_spend: string | null }
+type AdRow = { id: string; name: string; adset_id: string | null; campaign_id: string | null; status: string | null }
+type InsightRow = { ad_id: string; date: string; spend: number; impressions: number; clicks: number; views: number; checkouts: number }
+type OrderRow = { ad_id: string | null; adset_id: string | null; campaign_id: string | null; created_at: string; net_cents: number; parent_id: string | null; status: string }
 
 export type Verdict = 'maturando' | 'pausar' | 'observar' | 'promissor' | 'escalar'
 
@@ -20,18 +26,19 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
   const today = localDate(Date.now(), tz)
   const oldest = localDate(Date.now() - windowDays * DAY, tz)
 
-  const campaigns = (await db.execute({
+  const campaigns = typedRows<CampaignRow>(await db.execute({
     sql: `SELECT c.object_id AS id, c.name, c.effective_status AS status, c.created_time,
                  (SELECT MIN(i.date) FROM ad_insights i WHERE i.dashboard_id = c.dashboard_id AND i.campaign_id = c.object_id AND i.spend_cents > 0) AS first_spend
           FROM ad_objects c JOIN ad_accounts a ON a.dashboard_id = c.dashboard_id AND a.account_id = c.account_id AND a.enabled = 1
           WHERE c.dashboard_id = ? AND c.level = 'campaign'`,
     args: [dashboardId],
-  })).rows as any[]
+  }))
 
   // Dia em que subiu: a criacao na Meta; sem ela (antes do proximo sync), o primeiro dia com gasto.
-  const recent = campaigns
-    .map((c) => ({ ...c, start: c.created_time ? localDate(Date.parse(String(c.created_time).replace(/([+-]\d{2})(\d{2})$/, '$1:$2')), tz) : c.first_spend }))
-    .filter((c) => c.start && c.start >= oldest && c.start <= today)
+  const recent = campaigns.flatMap((c) => {
+    const start = c.created_time ? localDate(Date.parse(String(c.created_time).replace(/([+-]\d{2})(\d{2})$/, '$1:$2')), tz) : c.first_spend
+    return start && start >= oldest && start <= today ? [{ ...c, start }] : []
+  })
   if (!recent.length) return { today, criteria: settings.base, campaigns: [] }
 
   const ids = JSON.stringify(recent.map((c) => String(c.id)))
@@ -57,34 +64,34 @@ export async function creativeTests(dashboardId: string, tz: number, windowDays:
   const all = [...offers.positive, ...offers.negative].reduce((t, o) => ({ r: t.r + o.revenue, s: t.s + o.sales }), { r: 0, s: 0 })
   const fallbackTicket = all.s ? all.r / all.s : null
 
-  const startOf = new Map(recent.map((c) => [String(c.id), c.start as string]))
-  const adRows = ads.rows as any[]
+  const startOf = new Map(recent.map((c) => [String(c.id), c.start]))
+  const adRows = typedRows<AdRow>(ads)
   const adById = new Map(adRows.map((a) => [String(a.id), a]))
 
   return {
     today,
     criteria: settings.base,
     campaigns: recent.sort((a, b) => (a.start < b.start ? 1 : -1)).map((c) => {
-      const start = c.start as string
+      const start = c.start
       const days = between(start, today)
       const offer = resolver.ofCampaign(String(c.id)) ?? null
       const rules = criteriaFor(settings, offer)
       const ticket = (offer && ticketOf.get(offer)) || fallbackTicket
 
       // Criativo = anuncios com o mesmo nome dentro da campanha (um em cada conjunto, no 1-3-1).
-      const groups = new Map<string, { name: string; ads: any[]; adsets: Set<string>; adsetsWithSale: Set<string>; spend: number; impressions: number; clicks: number; views: number; checkouts: number; sales: number; refused: number; pending: number; revenue: number; active: boolean }>()
+      const groups = new Map<string, { name: string; ads: AdRow[]; adsets: Set<string>; adsetsWithSale: Set<string>; spend: number; impressions: number; clicks: number; views: number; checkouts: number; sales: number; refused: number; pending: number; revenue: number; active: boolean }>()
       for (const a of adRows.filter((x) => String(x.campaign_id) === String(c.id))) {
-        const g = groups.get(a.name) ?? { name: a.name, ads: [] as any[], adsets: new Set<string>(), adsetsWithSale: new Set<string>(), spend: 0, impressions: 0, clicks: 0, views: 0, checkouts: 0, sales: 0, refused: 0, pending: 0, revenue: 0, active: false }
+        const g = groups.get(a.name) ?? { name: a.name, ads: [] as AdRow[], adsets: new Set<string>(), adsetsWithSale: new Set<string>(), spend: 0, impressions: 0, clicks: 0, views: 0, checkouts: 0, sales: 0, refused: 0, pending: 0, revenue: 0, active: false }
         g.ads.push(a); g.adsets.add(String(a.adset_id)); if (a.status === 'ACTIVE') g.active = true
         groups.set(a.name, g)
       }
-      for (const i of insights.rows as any[]) {
+      for (const i of typedRows<InsightRow>(insights)) {
         const a = adById.get(String(i.ad_id))
         if (!a || String(a.campaign_id) !== String(c.id) || i.date < start) continue
         const g = groups.get(a.name)!
         g.spend += Number(i.spend); g.impressions += Number(i.impressions); g.clicks += Number(i.clicks); g.views += Number(i.views); g.checkouts += Number(i.checkouts)
       }
-      for (const o of orders.rows as any[]) {
+      for (const o of typedRows<OrderRow>(orders)) {
         if (String(o.campaign_id) !== String(c.id)) continue
         const a = adById.get(String(o.ad_id))
         if (!a) continue

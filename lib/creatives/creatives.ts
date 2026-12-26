@@ -26,8 +26,8 @@ export async function adDays(dashboardId: string, range: Range, tzOffset: number
     days.set(date, row)
     return row
   }
-  for (const r of spend.rows as any[]) cell(String(r.ad_id), String(r.date)).spend += Number(r.spend || 0)
-  for (const r of sales.rows as any[]) {
+  for (const r of spend.rows) cell(String(r.ad_id), String(r.date)).spend += Number(r.spend || 0)
+  for (const r of sales.rows) {
     const row = cell(String(r.ad_id), String(r.date))
     row.revenue += Number(r.revenue || 0); row.cost += Number(r.cost || 0); row.sales += Number(r.sales || 0)
   }
@@ -46,8 +46,8 @@ export async function getCreatives(dashboardId: string, range: Range, tzOffset: 
     length > 1 ? adDays(dashboardId, range, tzOffset) : null,
     assistedSales(dashboardId, range, 'ad'),
   ])
-  const nameOf = new Map((names.rows as any[]).map((r) => [String(r.object_id), String(r.name)]))
-  const mediaOf = new Map((media.rows as any[]).map((r) => [String(r.ad_id), r]))
+  const nameOf = new Map(names.rows.map((r) => [String(r.object_id), String(r.name)]))
+  const mediaOf = new Map(media.rows.map((r) => [String(r.ad_id), r]))
   const soon = Date.now() / 1000 + 3600
   const moved = (a: any) => a.spend > 0 || a.totalOrders > 0
   const slim = (a: any) => ({

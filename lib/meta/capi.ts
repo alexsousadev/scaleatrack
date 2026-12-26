@@ -208,7 +208,7 @@ async function loadPixels(ids: string[]): Promise<Pixels> {
     db.execute({ sql: `SELECT id, enabled, send_ip_rule FROM pixels WHERE id IN (SELECT value FROM json_each(?))`, args: [list] }),
     db.execute({ sql: `SELECT * FROM pixel_targets WHERE pixel_id IN (SELECT value FROM json_each(?))`, args: [list] }),
   ])
-  return new Map((pixels.rows as any[]).map((p) => [String(p.id), { pixel: p, targets: (targets.rows as any[]).filter((t) => String(t.pixel_id) === String(p.id)) }]))
+  return new Map(pixels.rows.map((p) => [String(p.id), { pixel: p, targets: targets.rows.filter((t) => String(t.pixel_id) === String(p.id)) }]))
 }
 
 async function sendEvent(row: any, pixels: Pixels): Promise<string | null> {
@@ -260,7 +260,7 @@ export async function flushCapiQueue(limit = 100) {
 
   let sent = 0
   let failed = 0
-  const pixels = claimed.rows.length ? await loadPixels((claimed.rows as any[]).map((r) => String(r.pixel_id))) : new Map()
+  const pixels = claimed.rows.length ? await loadPixels(claimed.rows.map((r) => String(r.pixel_id))) : new Map()
   const deliver = async (row: any) => {
     const error = await sendEvent(row, pixels).catch((e: any) => e?.message || 'falha')
     if (!error) {

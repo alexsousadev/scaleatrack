@@ -1,4 +1,5 @@
 import { unseal } from '../auth/secret-box'
+import { typedRows } from '../db/query'
 import { db, initDb } from '../db'
 import { GRAPH, metaRequest } from './client'
 import { discoverMetaAccounts, syncMetaHourly, syncMetaInsights, syncMetaStatuses } from './meta'
@@ -23,7 +24,7 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
     args: dashboardId ? [dashboardId] : [],
   })
   // Uma conta so: pula a busca de contas novas.
-  for (const t of accountId ? [] : tokens.rows as any[]) {
+  for (const t of accountId ? [] : typedRows<{ dashboard_id: string; access_token: string }>(tokens)) {
     try {
       await discoverMetaAccounts(t.dashboard_id, unseal(t.access_token))
     } catch (e: any) {

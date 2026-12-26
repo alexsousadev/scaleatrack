@@ -79,7 +79,7 @@ export interface PixelRow {
   send_initiate_checkout: number; ic_detection_type: Nullable<string>; ic_detection_value: Nullable<string>
   send_lead: number; lead_detection_value: Nullable<string>
   send_add_to_cart: number; atc_detection_type: Nullable<string>; atc_detection_value: Nullable<string>
-  allowed_domain: Nullable<string>; enabled: number; created_at: string
+  allowed_domain: Nullable<string>; send_page_view: number; browser_pixel: number; enabled: number; created_at: string
 }
 
 export interface PixelTargetRow { id: string; pixel_id: string; platform_pixel_id: string; name: Nullable<string>; capi_token: Nullable<string>; test_code: Nullable<string> }

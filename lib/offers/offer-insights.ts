@@ -21,7 +21,7 @@ export async function pageTest(dashboardId: string, offer: Offer, range: Range) 
           FROM pg WHERE page <> '' GROUP BY page ORDER BY visitors DESC LIMIT 20`,
     args: [dashboardId, ids, range.fromUtc, range.toUtc, dashboardId, range.fromUtc, range.toUtc, dashboardId, range.fromUtc, range.toUtc, dashboardId, range.fromUtc, range.toUtc],
   })
-  return (r.rows as any[]).map((p) => {
+  return r.rows.map((p) => {
     const visitors = n(p.visitors)
     return {
       page: String(p.page), visitors, ic: n(p.ic), buyers: n(p.buyers), revenue: n(p.revenue),
@@ -33,7 +33,7 @@ export async function pageTest(dashboardId: string, offer: Offer, range: Range) 
 /** Quantos pedidos principais da oferta levaram cada bump, e quanto de receita e lucro vem deles. */
 export async function bumpStats(dashboardId: string, offer: Offer, range: Range) {
   const names = await db.execute({ sql: `SELECT DISTINCT product_name FROM order_items WHERE dashboard_id = ? AND is_bump = 0`, args: [dashboardId] })
-  const products = (names.rows as any[]).map((r) => String(r.product_name)).filter((p) => offerOfProduct([offer], p))
+  const products = names.rows.map((r) => String(r.product_name)).filter((p) => offerOfProduct([offer], p))
   const empty = { mainOrders: 0, mainRevenue: 0, mainProfit: 0, bumps: [] as any[], bumpRevenue: 0, bumpProfit: 0, bumpShare: 0 }
   if (!products.length) return empty
   const main = `o.dashboard_id = ? AND o.parent_id IS NULL AND o.status = 'paid' AND o.created_at BETWEEN ? AND ?
@@ -59,7 +59,7 @@ export async function bumpStats(dashboardId: string, offer: Offer, range: Range)
   ])
   const t: any = totals.rows[0] ?? {}
   const mainOrders = n(t.orders)
-  const rows = (bumps.rows as any[]).map((b) => ({ name: String(b.bump), orders: n(b.orders), takeRate: mainOrders ? n(b.orders) / mainOrders : 0, revenue: Math.round(n(b.revenue)), profit: Math.round(n(b.profit)) }))
+  const rows = bumps.rows.map((b) => ({ name: String(b.bump), orders: n(b.orders), takeRate: mainOrders ? n(b.orders) / mainOrders : 0, revenue: Math.round(n(b.revenue)), profit: Math.round(n(b.profit)) }))
   const bumpRevenue = rows.reduce((s, b) => s + b.revenue, 0)
   const bumpProfit = rows.reduce((s, b) => s + b.profit, 0)
   const total = n(t.revenue) + bumpRevenue

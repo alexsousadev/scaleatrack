@@ -1,4 +1,5 @@
 import { db, initDb, newId } from '../db'
+import { typedRows } from '../db/query'
 import { findOffer, offerIds } from './offer-config'
 
 export type OfferNote = { id: string; offerId: string | null; date: string; text: string }
@@ -19,7 +20,7 @@ export async function getOfferNotes(dashboardId: string, offerId: string, from?:
           AND (? IS NULL OR date >= ?) AND (? IS NULL OR date <= ?) ORDER BY date DESC, created_at DESC LIMIT 200`,
     args: [dashboardId, JSON.stringify(ids), from ?? null, from ?? null, to ?? null, to ?? null],
   })
-  return (r.rows as any[]).map((n) => ({ id: String(n.id), offerId: n.offer_id ?? null, date: String(n.date), text: String(n.text) }))
+  return typedRows<{ id: string; offer_id: string | null; date: string; text: string }>(r).map((n) => ({ id: String(n.id), offerId: n.offer_id ?? null, date: String(n.date), text: String(n.text) }))
 }
 
 export async function addOfferNote(dashboardId: string, offerId: string, date: string, text: string): Promise<{ id: string } | { error: string }> {

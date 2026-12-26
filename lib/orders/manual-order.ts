@@ -64,7 +64,7 @@ async function fetchAdObjectsByIds(dashboardId: string, ids: string[]) {
           WHERE dashboard_id = ? AND object_id IN (${unique.map(() => '?').join(',')})`,
     args: [dashboardId, ...unique],
   })
-  return r.rows as any[]
+  return r.rows
 }
 
 export async function createManualOrder(dashboardId: string, input: ManualOrderInput) {

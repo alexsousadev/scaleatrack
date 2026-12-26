@@ -1,4 +1,5 @@
 import { db, initDb } from './db'
+import { typedRows } from './db/query'
 import { parseUserAgent } from './tracking/device'
 import type { Range } from './metrics'
 import { offerIds, offerOfProduct, type Offer } from './offers/offer-config'
@@ -10,7 +11,7 @@ const n = (v: any) => Number(v || 0)
 async function orderScope(dashboardId: string, offer: Offer | null) {
   if (!offer) return { sql: '', args: [] as any[] }
   const names = await db.execute({ sql: `SELECT DISTINCT product_name FROM order_items WHERE dashboard_id = ? AND is_bump = 0`, args: [dashboardId] })
-  const products = (names.rows as any[]).map((r) => String(r.product_name)).filter((p) => offerOfProduct([offer], p))
+  const products = names.rows.map((r) => String(r.product_name)).filter((p) => offerOfProduct([offer], p))
   if (!products.length) return null
   return { sql: ` AND EXISTS (SELECT 1 FROM order_items m WHERE m.order_id = o.id AND m.is_bump = 0 AND m.product_name IN (SELECT value FROM json_each(?)))`, args: [JSON.stringify(products)] }
 }
@@ -56,17 +57,17 @@ export async function audienceInsights(dashboardId: string, range: Range, tzOffs
       args: [...base, ...scope.args],
     }) : null,
   ])
-  if (!scope) return { ...empty, devices: groupDevices(devices.rows as any[]) }
+  if (!scope) return { ...empty, devices: groupDevicesdevices.rows }
 
-  const parcels = (installments!.rows as any[]).map((r) => ({ parcels: n(r.parcels), sales: n(r.sales), gross: n(r.gross) }))
+  const parcels = (installments!.rows).map((r) => ({ parcels: n(r.parcels), sales: n(r.sales), gross: n(r.gross) }))
   const total = parcels.reduce((s, p) => s + p.sales, 0)
   const hours = Array.from({ length: 24 }, (_, h) => {
-    const r = (pix!.rows as any[]).find((x) => n(x.hour) === h)
+    const r = (pix!.rows).find((x) => n(x.hour) === h)
     return { hour: h, generated: n(r?.generated), paid: n(r?.paid) }
   })
-  const bucket = new Map((ttp!.rows as any[]).map((r) => [n(r.bucket), n(r.sales)]))
+  const bucket = new Map((ttp!.rows).map((r) => [n(r.bucket), n(r.sales)]))
   return {
-    devices: groupDevices(devices.rows as any[]),
+    devices: groupDevicesdevices.rows,
     installments: parcels.map((p) => ({ ...p, share: total ? p.sales / total : 0 })),
     pix: { generated: hours.reduce((s, h) => s + h.generated, 0), paid: hours.reduce((s, h) => s + h.paid, 0), hours },
     timeToPurchase: BUCKETS.map(([id, label], i) => ({ id, label, sales: bucket.get(i) ?? 0 })),
@@ -98,7 +99,7 @@ export async function assistedSales(dashboardId: string, range: Range, level: 'c
     args: [dashboardId, range.fromUtc, range.toUtc],
   })
   const out = new Map<string, number>()
-  for (const row of r.rows as any[]) {
+  for (const row of typedRows<{ campaign_id: string | null; adset_id: string | null; ad_id: string | null; utm_campaign: string | null; utm_medium: string | null; utm_content: string | null }>(r)) {
     const first = splitNameId({ campaign: row.utm_campaign, adset: row.utm_medium, ad: row.utm_content }[level === 'ad' ? 'ad' : level === 'adset' ? 'adset' : 'campaign'])
     const credited = { campaign: row.campaign_id, adset: row.adset_id, ad: row.ad_id }[level]
     if (first.id && first.id !== credited) out.set(first.id, (out.get(first.id) ?? 0) + 1)

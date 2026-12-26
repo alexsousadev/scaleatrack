@@ -111,7 +111,7 @@ export const postStatements = [
 
 /** Reconstroi ad_country quando a PK antiga nao inclui dashboard_id (evita sobrescrita entre operacoes). */
 export async function rebuildAdCountry(db: Client) {
-  const adCountryCols = (await db.execute(`PRAGMA table_info(ad_country)`)).rows as any[]
+  const adCountryCols = (await db.execute(`PRAGMA table_info(ad_country)`)).rows
   const dashCol = adCountryCols.find((c) => String(c.name) === 'dashboard_id')
   if (dashCol && Number(dashCol.pk) === 0) {
     await db.batch([

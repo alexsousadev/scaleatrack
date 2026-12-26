@@ -1,4 +1,5 @@
 import { db, initDb, newId } from '../db'
+import { typedRows } from '../db/query'
 import { capiInsert, flushCapiQueue, hashEmail, hashPhone, type CapiEvent } from './capi'
 import { offerOfSale, pixelAllowed, pixelsFor } from '../offers/offer-config'
 import { offerResolver } from '../offers/offers'
@@ -114,7 +115,7 @@ async function filterReadyPixels(pixels: any[]) {
     sql: `SELECT DISTINCT pixel_id FROM pixel_targets WHERE pixel_id IN (SELECT value FROM json_each(?)) AND capi_token IS NOT NULL AND capi_token <> ''`,
     args: [ids],
   })
-  const hasToken = new Set((t.rows as any[]).map((r) => String(r.pixel_id)))
+  const hasToken = new Set(t.rows.map((r) => String(r.pixel_id)))
   const ready = pixels.filter((p) => hasToken.has(String(p.id)))
   return { ready, noToken: ready.length === 0 }
 }
@@ -142,7 +143,7 @@ export async function recoverOrderCapi(
     db.execute({ sql: `SELECT product_id, product_name, quantity, is_bump FROM order_items WHERE order_id = ?`, args: [orderId] }),
     o.parent_id
       ? db.execute({ sql: `SELECT product_name FROM order_items WHERE order_id = ? AND is_bump = 0 LIMIT 1`, args: [o.parent_id] })
-      : Promise.resolve({ rows: [] as any[] }),
+      : Promise.resolve({ rows: [] as unknown[] }),
     resolveVisit(dashboardId, {
       visitorId: o.visitor_id,
       email: o.customer_email,
@@ -153,9 +154,9 @@ export async function recoverOrderCapi(
     }),
   ])
 
-  const items = itemsRes.rows as any[]
+  const items = typedRows<{ product_id: string | null; product_name: string; quantity: number; is_bump: number }>(itemsRes)
   const main = items.find((i) => !Number(i.is_bump)) ?? items[0]
-  const parentProduct = parentRes.rows[0] ? String((parentRes.rows[0] as any).product_name) : null
+  const parentProduct = parentRes.rows[0] ? String((parentRes.rows[0] as { product_name?: unknown }).product_name) : null
   let offerId = await offerOfSale(dashboardId, parentProduct ?? main?.product_name, visit?.offer_id)
   if (!offerId && o.campaign_id) {
     const resolver = await offerResolver(dashboardId)
@@ -273,7 +274,7 @@ export async function recoverManualCapi(dashboardId: string, input: {
   const pixelRes = input.pixelId
     ? await db.execute({ sql: `SELECT * FROM pixels WHERE dashboard_id = ? AND id = ? AND enabled = 1`, args: [dashboardId, String(input.pixelId)] })
     : await db.execute({ sql: `SELECT * FROM pixels WHERE dashboard_id = ? AND enabled = 1`, args: [dashboardId] })
-  const candidates = pixelRes.rows as any[]
+  const candidates = pixelRes.rows
   if (!candidates.length) return { ok: false, error: 'Nenhum pixel ativo encontrado.' }
 
   const { ready, noToken } = await filterReadyPixels(candidates)

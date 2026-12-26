@@ -61,12 +61,12 @@ export async function getFatigue(dashboardId: string, tzOffset: number): Promise
     row.days.set(d, day)
     return { row, day }
   }
-  for (const r of spend.rows as any[]) {
+  for (const r of spend.rows) {
     const { row, day } = cell(String(r.k), String(r.d))
     if (!row.name && r.name) row.name = String(r.name)
     day.spend += Number(r.spend || 0); day.impressions += Number(r.impressions || 0); day.clicks += Number(r.clicks || 0)
   }
-  for (const r of sales.rows as any[]) {
+  for (const r of sales.rows) {
     if (!byKey.has(String(r.k))) continue
     const { day } = cell(String(r.k), String(r.d))
     day.sales += Number(r.sales || 0); day.revenue += Number(r.revenue || 0)

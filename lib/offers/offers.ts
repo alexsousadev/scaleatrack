@@ -1,9 +1,18 @@
 import { db, initDb } from '../db'
+import { typedRows } from '../db/query'
 import { landingKey } from '../tracking/attribution'
 import type { Filters, Range } from '../metrics'
 import { listOffers, offerOfProduct, withMerged } from './offer-config'
 
-const n = (v: any) => Number(v || 0)
+const n = (v: unknown) => Number(v || 0)
+type HistoryRow = { campaign_id: string; product: string; total: number }
+type LandingRow = { campaign_id: string; landing: string }
+type ScopeOrderRow = { id: string; campaign_id: string | null; product: string | null }
+type SpendRow = { campaign_id: string; account_id: string | null; spend: number }
+type OfferOrderRow = { id: string; status: string; campaign_id: string | null; created_at: string; net_cents: number; cost: number; parent_id: string | null; product: string | null; own_product: string | null }
+type CampaignAccountRow = { object_id: string; account_id: string }
+type LiveCampaignRow = { object_id: string; account_id: string; name: string }
+
 export const NO_OFFER = 'Sem oferta identificada'
 
 type Votes = Map<string, Map<string, number>>
@@ -44,14 +53,14 @@ export async function offerResolver(dashboardId: string) {
   const names = new Map(registered.flatMap((o) => withMerged(o).map((m) => [m.id, o.name] as const)))
   const ofProduct = (product?: string | null) => offerOfProduct(registered, product)?.name
   const byPage = new Map(registered.flatMap((o) => withMerged(o).flatMap((m) => { const key = landingKey(m.pageUrl); return key ? [[key, o.name] as const] : [] })))
-  const links = new Map((manual.rows as any[]).map((r) => [String(r.object_id), names.get(String(r.offer_id))]))
-  const accountOf = new Map((campaigns.rows as any[]).map((r) => [String(r.object_id), String(r.account_id)]))
+  const links = new Map(typedRows<{ object_id: string; offer_id: string }>(manual).map((r) => [String(r.object_id), names.get(String(r.offer_id))]))
+  const accountOf = new Map(typedRows<CampaignAccountRow>(campaigns).map((r) => [String(r.object_id), String(r.account_id)]))
 
   const byCampaign: Votes = new Map()
-  for (const r of history.rows as any[]) vote(byCampaign, r.campaign_id, ofProduct(r.product) ?? r.product, n(r.total))
+  for (const r of typedRows<HistoryRow>(history)) vote(byCampaign, r.campaign_id, ofProduct(r.product) ?? r.product, n(r.total))
   const byLanding: Votes = new Map()
   const landings = new Map<string, string[]>()
-  for (const r of landingRows.rows as any[]) {
+  for (const r of typedRows<LandingRow>(landingRows)) {
     landings.set(r.campaign_id, [...(landings.get(r.campaign_id) ?? []), r.landing])
     for (const [offer, total] of byCampaign.get(r.campaign_id) ?? []) vote(byLanding, r.landing, offer, total)
   }
@@ -87,8 +96,8 @@ export async function offerScope(dashboardId: string, range: Range, name: string
     }),
   ])
   return {
-    orderIds: (orders.rows as any[]).filter((o) => resolver.ofOrder(o.product, o.campaign_id) === name).map((o) => String(o.id)),
-    campaignIds: (campaigns.rows as any[]).map((c) => String(c.id)).filter((id) => (resolver.ofCampaign(id) ?? NO_OFFER) === name),
+    orderIds: typedRows<ScopeOrderRow>(orders).filter((o) => resolver.ofOrder(o.product, o.campaign_id) === name).map((o) => String(o.id)),
+    campaignIds: typedRows<{ id: string }>(campaigns).map((c) => String(c.id)).filter((id) => (resolver.ofCampaign(id) ?? NO_OFFER) === name),
   }
 }
 
@@ -128,15 +137,15 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
     }),
   ])
 
-  const accountNames = new Map((accountsList.rows as any[]).map((a) => [String(a.account_id), String(a.name || a.account_id)]))
+  const accountNames = new Map(typedRows<{ account_id: string; name: string | null }>(accountsList).map((a) => [String(a.account_id), String(a.name || a.account_id)]))
   const offers = new Map<string, { id: string | null; name: string; revenue: number; spend: number; cost: number; sales: number; pending: number; refused: number; refusedRevenue: number; campaigns: number; active: boolean; activeCampaigns: number; paused: boolean; stage: string | null; stageSince: string | null; accountSet: Set<string> }>()
   const entry = (name: string) => {
     const row = offers.get(name) ?? { id: resolver.idOf(name), name, revenue: 0, spend: 0, cost: 0, sales: 0, pending: 0, refused: 0, refusedRevenue: 0, campaigns: 0, active: false, activeCampaigns: 0, paused: resolver.isPaused(name), ...resolver.stageOf(name), accountSet: new Set<string>() }
     offers.set(name, row)
     return row
   }
-  const activeMap = new Map((active.rows as any[]).map((r) => [String(r.object_id), String(r.account_id)]))
-  for (const r of spend.rows as any[]) {
+  const activeMap = new Map(typedRows<CampaignAccountRow>(active).map((r) => [String(r.object_id), String(r.account_id)]))
+  for (const r of typedRows<SpendRow>(spend)) {
     const row = entry(resolver.ofCampaign(r.campaign_id) ?? NO_OFFER)
     row.spend += n(r.spend)
     row.campaigns++
@@ -160,8 +169,8 @@ export async function getOffers(dashboardId: string, range: Range, filters: Filt
       row.activeCampaigns++
     }
   }
-  const sales: { pending: boolean; id: any; product: any; bump: boolean; offer: string; createdAt: any; revenue: number }[] = []
-  for (const r of orders.rows as any[]) {
+  const sales: { pending: boolean; id: string; product: string | null; bump: boolean; offer: string; createdAt: string; revenue: number }[] = []
+  for (const r of typedRows<OfferOrderRow>(orders)) {
     const offer = resolver.ofOrder(r.product, r.campaign_id)
     if (r.status === 'refused') {
       const row = entry(offer)
@@ -207,7 +216,7 @@ export async function liveAccounts(dashboardId: string): Promise<Record<string, 
     db.execute({ sql: `SELECT object_id, account_id, name FROM ad_objects WHERE dashboard_id = ? AND level = 'campaign' AND effective_status = 'ACTIVE' ORDER BY name`, args: [dashboardId] }),
   ])
   const out: Record<string, LiveAccount> = {}
-  for (const c of live.rows as any[]) {
+  for (const c of typedRows<LiveCampaignRow>(live)) {
     const row = (out[String(c.account_id)] ??= { campaigns: 0, offers: [], groups: [] })
     row.campaigns++
     const offer = resolver.ofCampaign(String(c.object_id)) ?? null

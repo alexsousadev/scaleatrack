@@ -38,7 +38,7 @@ async function resolveOffer(dashboardId: string, ref: unknown) {
   ])
   const hit = offers.find((o) => o.id === key) ?? offers.find((o) => nameKey(o.name) === nameKey(key)) ?? offers.find((o) => nameKey(o.name).includes(nameKey(key)))
   if (!hit) throw new Error(`Oferta "${key}" não encontrada. Use opcoes_subida para ver as opções.`)
-  const pixelId = String((pixels.rows as any[]).find((p) => p.offer_id === hit.id)?.platform_pixel_id ?? '')
+  const pixelId = String(pixels.rows.find((p) => p.offer_id === hit.id)?.platform_pixel_id ?? '')
   return { id: hit.id, name: hit.name, pageUrl: hit.pageUrl, pixelId }
 }
 
@@ -66,7 +66,7 @@ export const LAUNCH_TOOLS: McpTool[] = [
           args: [ctx.dashboardId],
         }),
       ])
-      const contas = (accountsRes.rows as any[]).map((x) => ({
+      const contas = (accountsRes.rows).map((x) => ({
         id: String(x.id), nome: String(x.name), moeda: String(x.currency), utilizavel: x.status == null || Number(x.status) === 1, ativa: !!Number(x.enabled),
       }))
       const utilizaveis = contas.filter((x) => x.utilizavel)
@@ -74,7 +74,7 @@ export const LAUNCH_TOOLS: McpTool[] = [
         ? a.conta.trim()
         : (utilizaveis.length === 1 ? utilizaveis[0].id : undefined)
 
-      const rows = launchesRes.rows as any[]
+      const rows = launchesRes.rows
       const modelos_salvos = rows.filter((r) => r.status === 'template').map((r) => ({ id: String(r.id), nome: String(r.name), atualizado_em: String(r.updated_at) }))
       const rascunhos = rows.filter((r) => r.status !== 'template').slice(0, 20).map((r) => {
         const cfg = normalizeLaunch(JSON.parse(String(r.config || '{}')))
@@ -100,7 +100,7 @@ export const LAUNCH_TOOLS: McpTool[] = [
         contas,
         ofertas: offers.map((o) => ({
           id: o.id, nome: o.name, pagina: o.pageUrl || null,
-          pixel_id: String((pixelsRes.rows as any[]).find((p) => p.offer_id === o.id)?.platform_pixel_id ?? '') || null,
+          pixel_id: String((pixelsRes.rows).find((p) => p.offer_id === o.id)?.platform_pixel_id ?? '') || null,
         })),
         modelos_prontos: PRESETS.map((p) => ({ id: p.id, nome: p.name, descricao: p.text, estrutura: p.config.structure, nivel_orcamento: p.config.budgetLevel })),
         modelos_salvos,
@@ -351,7 +351,7 @@ export const LAUNCH_TOOLS: McpTool[] = [
           sql: `SELECT id, status, config FROM launches WHERE dashboard_id = ? AND status != 'template' AND id IN (${placeholders})`,
           args: [ctx.dashboardId, ...list],
         })
-        const additions = (rowsRes.rows as any[])
+        const additions = (rowsRes.rows)
           .filter((r) => r.status !== 'done')
           .map((r) => {
             const cfg = normalizeLaunch(JSON.parse(String(r.config || '{}')))

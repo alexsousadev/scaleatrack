@@ -1,4 +1,5 @@
 import { db, initDb } from '../db'
+import { typedRows } from '../db/query'
 import { splitNameId } from './utm'
 import type { Range } from '../metrics'
 
@@ -13,7 +14,7 @@ export async function getPageMetrics(dashboardId: string, range: Range, offerId?
           WHERE dashboard_id = ? AND created_at BETWEEN ? AND ? ${offerId ? 'AND offer_id = ?' : ''} LIMIT 50000`,
     args: offerId ? [dashboardId, range.fromUtc, range.toUtc, offerId] : [dashboardId, range.fromUtc, range.toUtc],
   })
-  const rows = res.rows as any[]
+  const rows = typedRows<{ utm_content: string | null; device: string | null; lcp_ms: number | null; max_scroll: number | null; time_ms: number | null }>(res)
   const devices = ['mobile', 'desktop'].map((device) => {
     const mine = rows.filter((r) => r.device === device)
     const lcp = sortNums(mine.filter((r) => r.lcp_ms != null).map((r) => Number(r.lcp_ms)))

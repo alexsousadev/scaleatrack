@@ -10,7 +10,7 @@ export async function linkSale(dashboardId: string, orderId: string, to: { campa
   const rows = (await db.execute({
     sql: `SELECT object_id, level, account_id, campaign_id, adset_id FROM ad_objects WHERE dashboard_id = ? AND object_id IN (SELECT value FROM json_each(?))`,
     args: [dashboardId, JSON.stringify(ids)],
-  })).rows as any[]
+  })).rows
   const find = (id: string | null, level: string) => rows.find((r) => String(r.object_id) === id && r.level === level)
   const campaign = find(to.campaignId, 'campaign'), ad = find(to.adId, 'ad')
   if (!campaign) return 'Escolha uma campanha.'

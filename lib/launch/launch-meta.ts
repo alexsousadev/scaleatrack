@@ -146,7 +146,7 @@ export async function launchOptions(dashboardId: string, accountId: string) {
       args: [dashboardId],
     }).catch(() => ({ rows: [] as any[] }))
     const otherTokens = [...new Set(
-      (otherRows.rows as any[]).map((r) => unseal(r.access_token)).filter((t) => !!t && t !== token),
+      (otherRows.rows).map((r) => unseal(r.access_token)).filter((t) => !!t && t !== token),
     )].slice(0, 3)
     if (otherTokens.length) {
       extraAccountPages = (await Promise.all(
