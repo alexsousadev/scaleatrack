@@ -1,7 +1,6 @@
 import { domainAllowed, landingKey } from '../tracking/attribution'
 import { db } from '../db'
-import { typedRows } from '../db/query'
-import type { PixelRow } from '../db/types'
+import { pixelRowsFor } from '../repo/pixels'
 
 const list = (v: unknown): string[] => {
   try { const j = JSON.parse(String(v || '[]')); return Array.isArray(j) ? j.map(String) : [] } catch { return [] }
@@ -52,15 +51,8 @@ export function offerOfProduct(offers: Offer[], product: string | null | undefin
 }
 
 /** Pixels que valem para a oferta. Sem pixel proprio (ou sem oferta), usa os gerais da operacao. */
-export type PixelWithTargets = PixelRow & { meta_ids: string | null }
-
 export async function pixelsFor(dashboardId: string, offerId: string | null) {
-  const r = await db.execute({
-    sql: `SELECT p.*, (SELECT group_concat(t.platform_pixel_id) FROM pixel_targets t WHERE t.pixel_id = p.id) AS meta_ids
-          FROM pixels p WHERE p.dashboard_id = ? AND (p.offer_id IS NULL OR p.offer_id = ? OR p.offer_id IN (SELECT id FROM offers WHERE merged_into = ?))`,
-    args: [dashboardId, offerId ?? '', offerId ?? ''],
-  })
-  const rows = typedRows<PixelWithTargets>(r)
+  const rows = await pixelRowsFor(dashboardId, offerId)
   // Pixel da principal primeiro; sem ele, o das ofertas juntadas.
   const main = rows.filter((p) => p.offer_id === offerId)
   const own = main.length ? main : rows.filter((p) => p.offer_id)

@@ -1,5 +1,6 @@
 import { queryRows, queryOne, run } from '../db/query'
 import type { Args } from '../db/query'
+import type { PixelRow } from '../db/types'
 
 export type PixelSettings = {
   name?: string; sendPurchaseType?: string; sendValueType?: string; sendIpRule?: string
@@ -89,4 +90,15 @@ export async function deletePixel(id: string) {
 export async function pixelDashboardId(id: string) {
   const r = await queryOne<{ dashboard_id: string }>(`SELECT dashboard_id FROM pixels WHERE id = ?`, [id])
   return r ? String(r.dashboard_id) : undefined
+}
+
+export type PixelWithTargets = PixelRow & { meta_ids: string | null }
+
+/** Pixels da operacao inteira, da oferta e das ofertas juntadas a ela. */
+export function pixelRowsFor(dashboardId: string, offerId: string | null) {
+  return queryRows<PixelWithTargets>(
+    `SELECT p.*, (SELECT group_concat(t.platform_pixel_id) FROM pixel_targets t WHERE t.pixel_id = p.id) AS meta_ids
+     FROM pixels p WHERE p.dashboard_id = ? AND (p.offer_id IS NULL OR p.offer_id = ? OR p.offer_id IN (SELECT id FROM offers WHERE merged_into = ?))`,
+    [dashboardId, offerId ?? '', offerId ?? ''],
+  )
 }
