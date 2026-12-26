@@ -1,4 +1,5 @@
 /** Regras: o que a tela e o motor compartilham. Sem banco aqui. */
+import { asArray, asObject } from '../json'
 export const LEVELS = { campaign: 'Campanhas', adset: 'Conjuntos', ad: 'Anúncios' } as const
 export const ACTIONS = {
   pause: 'Pausar', pause_today: 'Pausar só hoje (religa à 00:00)', activate: 'Ativar', budget_up: 'Aumentar orçamento', budget_down: 'Diminuir orçamento',
@@ -41,31 +42,36 @@ export const readsSales = (list: Pick<Condition, 'metric'>[]) => list.some((x) =
 const has = (o: object, k: unknown) => typeof k === 'string' && Object.hasOwn(o, k)
 
 /** Confere tudo o que chega da tela. Devolve a regra limpa ou o motivo da recusa. */
-export function cleanRule(input: any): RuleConfig | string {
-  const c = input ?? {}
+export function cleanRule(input: unknown): RuleConfig | string {
+  const c = asObject(input)
   if (!has(LEVELS, c.level) || !has(ACTIONS, c.action) || !has(PERIODS, c.period)) return 'Regra incompleta.'
   const action = c.action as Action
-  if (!levelsFor(action).includes(c.level)) return action.startsWith('bid') ? 'O lance fica no conjunto. Escolha Conjuntos.' : 'Anúncio não tem orçamento. Escolha Campanhas ou Conjuntos.'
+  const level = c.level as Level
+  const period = c.period as RuleConfig['period']
+  if (!levelsFor(action).includes(level)) return action.startsWith('bid') ? 'O lance fica no conjunto. Escolha Conjuntos.' : 'Anúncio não tem orçamento. Escolha Campanhas ou Conjuntos.'
   if (!Array.isArray(c.conditions) || !c.conditions.length) return 'Adicione pelo menos uma condição.'
   const conditions: Condition[] = []
-  for (const x of c.conditions.slice(0, 6)) {
-    const value = x?.value === '' || x?.value == null ? NaN : Number(x.value)
-    if (!has(METRICS, x?.metric) || !has(OPS, x?.op)) return 'Condição inválida.'
-    if (!Number.isFinite(value) || value < 0) return `Preencha o valor de ${METRICS[x.metric as Metric]}.`
+  for (const raw of c.conditions.slice(0, 6)) {
+    const x = asObject(raw)
+    const value = x.value === '' || x.value == null ? NaN : Number(x.value)
+    if (!has(METRICS, x.metric) || !has(OPS, x.op)) return 'Condição inválida.'
+    const metric = x.metric as Metric
+    if (!Number.isFinite(value) || value < 0) return `Preencha o valor de ${METRICS[metric]}.`
     if (x.period != null && !has(PERIODS, x.period)) return 'Condição inválida.'
-    conditions.push({ metric: x.metric, op: x.op, value: isMoney(x.metric) ? Math.round(value) : value, ...(x.or === true && conditions.length ? { or: true } : {}), ...(x.period && x.period !== c.period ? { period: x.period } : {}) })
+    const own = x.period ? (x.period as Condition['period']) : undefined
+    conditions.push({ metric, op: x.op as Condition['op'], value: isMoney(metric) ? Math.round(value) : value, ...(x.or === true && conditions.length ? { or: true } : {}), ...(own && own !== period ? { period: own } : {}) })
   }
   const percent = Number(c.percent), limitCents = Math.round(Number(c.limitCents) || 0)
   if (changesAmount(action)) {
     if (!(percent >= 1 && percent <= (action.endsWith('_up') ? 100 : 90))) return `A mudança deve ser entre 1% e ${action.endsWith('_up') ? 100 : 90}%.`
     if (action.endsWith('_up') && limitCents <= 0) return 'Informe até quanto pode subir. Sem esse teto, a regra aumentaria sem parar.'
   }
-  const campaigns = (Array.isArray(c.campaigns) ? c.campaigns : []).slice(0, 200).map((x: any) => ({ id: String(x?.id ?? ''), name: String(x?.name ?? '').slice(0, 200) }))
+  const campaigns = asArray(c.campaigns).slice(0, 200).map((raw) => { const x = asObject(raw); return { id: String(x.id ?? ''), name: String(x.name ?? '').slice(0, 200) } })
   // Id estranho nao pode ser descartado: a lista ficaria vazia e a regra valeria para todas.
   if (campaigns.some((x: { id: string }) => !/^\d+$/.test(x.id))) return 'Campanha inválida. Escolha de novo.'
   const hour = Math.floor(Number(c.hour))
   return {
-    campaigns, level: c.level, action, conditions, period: c.period, percent: changesAmount(action) ? Math.round(percent) : 0, limitCents: changesAmount(action) ? Math.max(0, limitCents) : 0,
+    campaigns, level, action, conditions, period, percent: changesAmount(action) ? Math.round(percent) : 0, limitCents: changesAmount(action) ? Math.max(0, limitCents) : 0,
     nameFilter: String(c.nameFilter ?? '').trim().slice(0, 100), when: c.when === 'daily' ? 'daily' : 'interval',
     everyMin: Object.hasOwn(FREQUENCIES, String(c.everyMin)) ? Number(c.everyMin) : 60, hour: hour >= 0 && hour <= 23 ? hour : 9,
     maxPerDay: LIMITS.includes(Number(c.maxPerDay)) ? Number(c.maxPerDay) : 1, guard: c.guard !== false,
@@ -131,11 +137,12 @@ export const ruleSentence = (c: RuleConfig, currency: string, offers: string[]) 
 
 /** Teto de verba diaria: `total` na moeda da operacao, `accounts` na moeda de cada conta. Centavos; 0 ou ausente = sem teto. */
 export type BudgetCap = { total: number; accounts: Record<string, number> }
-export function cleanCap(input: any): BudgetCap {
+export function cleanCap(input: unknown): BudgetCap {
+  const i = asObject(input)
   const cents = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 && n < 1e12 ? n : 0 }
   const accounts: Record<string, number> = {}
-  for (const [id, v] of Object.entries(input?.accounts && typeof input.accounts === 'object' ? input.accounts : {}).slice(0, 100)) if (/^[\w.-]{1,60}$/.test(id) && cents(v)) accounts[id] = cents(v)
-  return { total: cents(input?.total), accounts }
+  for (const [id, v] of Object.entries(asObject(i.accounts)).slice(0, 100)) if (/^[\w.-]{1,60}$/.test(id) && cents(v)) accounts[id] = cents(v)
+  return { total: cents(i.total), accounts }
 }
 /** Quanto ainda cabe no orcamento (moeda da conta) do item: o menor entre o teto da conta e o da operacao. Nulo: sem teto. `rate` converte conta para operacao. */
 export function capRoom(cap: BudgetCap, accountId: string, spentTotal: number, spentAccount: number, rate: number): number | null {

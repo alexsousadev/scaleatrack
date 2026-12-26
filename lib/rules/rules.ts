@@ -10,6 +10,7 @@ import { buildRange, getAdObjects } from '../metrics'
 import { notifyRule } from '../notifications/notifications'
 import { listOffers, offerIds } from '../offers/offer-config'
 import { getOffers, offerResolver } from '../offers/offers'
+import { asObject } from '../json'
 import { changesAmount, cleanRule, conditionsText, isCut, isDue, LEVELS, matches, nextAmount, periodDays, periodsOf, resumeDue, readsSales as readsSalesOf, type RuleConfig, type Values } from './rule-config'
 
 /** offerId: ids separados por virgula; vazio = todas as ofertas. */
@@ -34,18 +35,19 @@ export async function listRules(dashboardId: string): Promise<Rule[]> {
 }
 
 /** Grava a regra. Mudou uma regra que ja agia de verdade, ela volta a simular. */
-export async function saveRule(dashboardId: string, input: any): Promise<{ id: string } | { error: string }> {
+export async function saveRule(dashboardId: string, raw: unknown): Promise<{ id: string } | { error: string }> {
   await initDb()
-  const config = cleanRule(input?.config)
+  const input = asObject(raw)
+  const config = cleanRule(input.config)
   if (typeof config === 'string') return { error: config }
-  const name = String(input?.name ?? '').trim().slice(0, 80)
+  const name = String(input.name ?? '').trim().slice(0, 80)
   if (!name) return { error: 'Dê um nome para a regra.' }
-  const asked = [...new Set(ruleOffers(String(input?.offerId ?? '')))].slice(0, 200)
+  const asked = [...new Set(ruleOffers(String(input.offerId ?? '')))].slice(0, 200)
   const known = asked.length ? await listOffers(dashboardId) : []
   if (!asked.every((id) => known.some((o) => offerIds(o).includes(id)))) return { error: 'Uma das ofertas não existe mais. Escolha de novo.' }
   const offerId = asked.join(',')
   const now = new Date().toISOString()
-  if (input?.id) {
+  if (input.id) {
     const r = await db.execute({
       sql: `UPDATE rules SET name = ?, offer_id = ?, config = ?, live = 0, last_run_at = NULL, last_result = NULL, started_at = ? WHERE id = ? AND dashboard_id = ?`,
       args: [name, offerId, JSON.stringify(config), now, String(input.id), dashboardId],
@@ -110,7 +112,7 @@ export async function evaluateRule(
   const only = asked.length ? new Set(offers.filter((o) => offerIds(o).some((id) => asked.includes(id))).map((o) => o.name)) : null
   if (only && !only.size) throw new Error('A oferta desta regra foi removida. Edite a regra e escolha outra.')
 
-  const toValues = (r: any) => ({ sales: r.approvedOrders, refused: r.refusedOrders, spend: r.spend, cpa: r.cpa, roas: r.roas, ic: r.ic, cost_per_ic: r.costPerIc, cpc: r.cpc, ctr: r.ctr == null ? null : r.ctr * 100 } as Values)
+  const toValues = (r: (typeof rows)[number]) => ({ sales: r.approvedOrders, refused: r.refusedOrders, spend: r.spend, cpa: r.cpa, roas: r.roas, ic: r.ic, cost_per_ic: r.costPerIc, cpc: r.cpc, ctr: r.ctr == null ? null : r.ctr * 100 } as Values)
   const empty: Values = { sales: 0, refused: 0, spend: 0, cpa: null, roas: null, ic: 0, cost_per_ic: null, cpc: null, ctr: null }
   const values = new Map(rows.map((r) => [r.id, toValues(r)]))
   const othersBy = otherRows.map(([p, list]) => [p, new Map(list.map((r) => [r.id, toValues(r)]))] as const)
@@ -330,11 +332,12 @@ export async function listStopLosses(dashboardId: string): Promise<StopLoss[]> {
   }))
 }
 
-export async function saveStopLoss(dashboardId: string, input: any): Promise<{ id: string } | { error: string }> {
+export async function saveStopLoss(dashboardId: string, raw: unknown): Promise<{ id: string } | { error: string }> {
   await initDb()
-  const scope = input?.scope === 'account' ? 'account' : 'offer'
-  const targetId = String(input?.targetId ?? '')
-  const maxLossCents = Math.round(Number(input?.maxLossCents))
+  const input = asObject(raw)
+  const scope = input.scope === 'account' ? 'account' : 'offer'
+  const targetId = String(input.targetId ?? '')
+  const maxLossCents = Math.round(Number(input.maxLossCents))
   if (!targetId) return { error: scope === 'offer' ? 'Escolha a oferta.' : 'Escolha a conta de anúncios.' }
   if (!Number.isFinite(maxLossCents) || maxLossCents <= 0) return { error: 'Informe um prejuízo máximo maior que zero.' }
   const known = scope === 'offer'
@@ -342,7 +345,7 @@ export async function saveStopLoss(dashboardId: string, input: any): Promise<{ i
     : (await db.execute({ sql: `SELECT 1 FROM ad_accounts WHERE dashboard_id = ? AND account_id = ?`, args: [dashboardId, targetId] })).rows.length > 0
   if (!known) return { error: scope === 'offer' ? 'Esta oferta não existe mais.' : 'Esta conta não existe mais.' }
   const id = newId()
-  await db.execute({ sql: `INSERT INTO stop_losses (id, dashboard_id, scope, target_id, max_loss_cents, action) VALUES (?,?,?,?,?,?)`, args: [id, dashboardId, scope, targetId, maxLossCents, input?.action === 'notify' ? 'notify' : 'pause'] })
+  await db.execute({ sql: `INSERT INTO stop_losses (id, dashboard_id, scope, target_id, max_loss_cents, action) VALUES (?,?,?,?,?,?)`, args: [id, dashboardId, scope, targetId, maxLossCents, input.action === 'notify' ? 'notify' : 'pause'] })
   return { id }
 }
 

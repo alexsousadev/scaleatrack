@@ -188,3 +188,11 @@ export interface MetaPageTokenBusiness extends MetaBusiness {
 }
 
 export interface MetaComment { id: string; created_time: string; message?: string; from?: { id?: string; name?: string }; [field: string]: unknown }
+
+export interface MetaAccountBilling {
+  amount_spent?: string
+  spend_cap?: string
+  balance?: string
+  is_prepay_account?: boolean
+  funding_source_details?: { display_string?: string }
+}

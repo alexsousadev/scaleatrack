@@ -1,12 +1,19 @@
 import { unseal } from '../auth/secret-box'
 import { errMessage } from '../errors'
 import { typedRows } from '../db/query'
+import type { AdAccountRow } from '../db/types'
+import type { MetaAccountBilling } from './types'
 import { db, initDb } from '../db'
 import { GRAPH, metaRequest } from './client'
 import { discoverMetaAccounts, syncMetaHourly, syncMetaInsights, syncMetaStatuses } from './meta'
 import { syncMetaCountry } from './meta-country'
 import { converter } from '../fx'
 import { repairCurrency } from '../orders/orders'
+
+type SyncAccount = AdAccountRow & {
+  tz_offset: number | null; dashboard_currency: string | null; insights_synced_at: string | null; insights_version: number | null
+  spend_currency: string | null; spend_currency_set: string | null; tax_percent: number | null
+}
 
 /** 1: visualizacoes de video (Hook e Retencao). */
 const INSIGHTS_VERSION = 1
@@ -39,8 +46,9 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
     args: [dashboardId, accountId].filter(Boolean) as string[],
   })
 
-  const results: any[] = []
-  const syncAccount = async (a: any) => {
+  type SyncResult = { account: string; name?: string | null; error?: string; balanceError?: string; statuses?: number; insightRows?: number; objects?: number }
+  const results: SyncResult[] = []
+  const syncAccount = async (a: SyncAccount) => {
     const tz = Number(a.tz_offset ?? -3)
     const now = new Date(Date.now() + tz * 3600 * 1000)
     const until = now.toISOString().slice(0, 10)
@@ -62,10 +70,10 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
       // Sincroniza saldo disponível da conta e informações de cobrança
       let balanceError: string | undefined
       try {
-        const accInfo = await metaRequest<any>(
+        const accInfo = await metaRequest<MetaAccountBilling>(
           `${GRAPH}/act_${a.account_id}?fields=amount_spent,spend_cap,balance,is_prepay_account,funding_source_details&access_token=${encodeURIComponent(token)}`,
         )
-        if (accInfo && !accInfo.error) {
+        if (accInfo) {
           const isPrepay = Boolean(accInfo.is_prepay_account)
           let balanceCents = 0
           const fs = accInfo.funding_source_details
@@ -108,7 +116,7 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
 
       // Status primeiro: e rapido e e o que marca as campanhas como ativas na tela.
       // Uma etapa com erro nao impede a outra de atualizar.
-      const target = { dashboardId: a.dashboard_id, accountId: a.account_id, accessToken: token }
+      const target = { dashboardId: String(a.dashboard_id), accountId: String(a.account_id), accessToken: token }
       const errors: string[] = []
       const statuses = await syncMetaStatuses(target).catch((e) => {
         errors.push(`status: ${e?.message || 'falha'}`)
@@ -138,7 +146,7 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
     }
   }
   // Tres contas por vez: mais rapido sem estourar o limite de consultas da Meta.
-  const queue = [...accounts.rows]
+  const queue = [...typedRows<SyncAccount>(accounts)]
   await Promise.all(Array.from({ length: 3 }, async () => { for (let a; (a = queue.shift()); ) await syncAccount(a) }))
 
   return {
