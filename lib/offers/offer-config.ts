@@ -20,7 +20,7 @@ export const parseOffer = (r: any): Offer => ({
 
 export async function listOffers(dashboardId: string): Promise<Offer[]> {
   const r = await db.execute({ sql: `SELECT * FROM offers WHERE dashboard_id = ? ORDER BY created_at DESC`, args: [dashboardId] })
-  return foldMergedr.rows
+  return foldMerged(r.rows)
 }
 
 /** Ofertas juntadas ficam dentro da principal. Se a principal sumiu, voltam a ser independentes. */

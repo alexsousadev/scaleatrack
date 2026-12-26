@@ -57,7 +57,7 @@ export async function audienceInsights(dashboardId: string, range: Range, tzOffs
       args: [...base, ...scope.args],
     }) : null,
   ])
-  if (!scope) return { ...empty, devices: groupDevicesdevices.rows }
+  if (!scope) return { ...empty, devices: groupDevices(devices.rows) }
 
   const parcels = (installments!.rows).map((r) => ({ parcels: n(r.parcels), sales: n(r.sales), gross: n(r.gross) }))
   const total = parcels.reduce((s, p) => s + p.sales, 0)
@@ -67,7 +67,7 @@ export async function audienceInsights(dashboardId: string, range: Range, tzOffs
   })
   const bucket = new Map((ttp!.rows).map((r) => [n(r.bucket), n(r.sales)]))
   return {
-    devices: groupDevicesdevices.rows,
+    devices: groupDevices(devices.rows),
     installments: parcels.map((p) => ({ ...p, share: total ? p.sales / total : 0 })),
     pix: { generated: hours.reduce((s, h) => s + h.generated, 0), paid: hours.reduce((s, h) => s + h.paid, 0), hours },
     timeToPurchase: BUCKETS.map(([id, label], i) => ({ id, label, sales: bucket.get(i) ?? 0 })),
