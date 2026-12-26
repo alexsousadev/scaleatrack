@@ -1,5 +1,3 @@
-import { randomBytes } from 'node:crypto'
-
 export const CHANNELS = ['instagram', 'whatsapp', 'tiktok', 'outro'] as const
 export type Channel = (typeof CHANNELS)[number]
 export const CHANNEL_LABEL: Record<Channel, string> = { instagram: 'Instagram', whatsapp: 'WhatsApp', tiktok: 'TikTok', outro: 'Outro' }
@@ -18,7 +16,7 @@ const ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789'
 /** Slug do link curto: sem so-digitos (viraria "id" de anuncio nas UTMs) e sem letras ambiguas. */
 export function newSlug(len = 7): string {
   for (;;) {
-    const bytes = randomBytes(len)
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(len))
     const slug = Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('')
     if (/[a-z]/.test(slug)) return slug
   }
