@@ -7,7 +7,7 @@ import Icon from '../ui/icons'
 import { Field, Modal, usePanel } from '../ui/ui'
 
 export const COLORS = ['#4d8dff', '#22c3a6', '#f0b429', '#f0627a', '#a67cf5', '#f58a42']
-export const colorOf = (d: any) => d?.color || COLORS[0]
+export const colorOf = (d?: { color?: string | null } | null) => d?.color || COLORS[0]
 const Dot = ({ color }: { color: string }) => <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />
 
 export function ColorPicker({ value, onChange }: { value: string; onChange: (color: string) => void }) {

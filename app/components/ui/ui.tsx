@@ -1,5 +1,6 @@
 'use client'
 
+import type { DashboardListRow } from '@/lib/repo/dashboards'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import DateRangePicker from './date-range-picker'
 import Icon from './icons'
@@ -37,7 +38,7 @@ type Ctx = {
   from: string
   to: string
   setRange: (from: string, to: string) => void
-  dashboards: any[]
+  dashboards: DashboardListRow[]
   reloadDashboards: () => Promise<void>
   currency: string
 }
@@ -52,7 +53,7 @@ export const usePanel = () => {
 export const todayLocal = (tz = -3) => new Date(Date.now() + tz * 3600 * 1000).toISOString().slice(0, 10)
 
 export function PanelProvider({ children }: { children: React.ReactNode }) {
-  const [dashboards, setDashboards] = useState<any[]>([])
+  const [dashboards, setDashboards] = useState<DashboardListRow[]>([])
   const [dashboardId, setDashboardId] = useState('')
   const [dashboardError, setDashboardError] = useState('')
   const [from, setFrom] = useState(todayLocal())
@@ -75,7 +76,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
         try { localStorage.setItem('rt_dashboards', JSON.stringify(j.dashboards || [])) } catch {}
         const saved = localStorage.getItem('rt_dashboard')
         const first = j.dashboards?.[0]?.id
-        const has = (id: string | null) => !!id && j.dashboards?.some((d: any) => d.id === id)
+        const has = (id: string | null) => !!id && (j.dashboards as DashboardListRow[] | undefined)?.some((d) => d.id === id)
         setDashboardId((current) => (has(current) ? current : has(saved) ? saved! : first || ''))
       })
       .catch((e) => setDashboardError(e?.message || 'Não foi possível carregar as operações.'))
@@ -85,7 +86,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
     try {
       const list = JSON.parse(localStorage.getItem('rt_dashboards') || '[]')
       const saved = localStorage.getItem('rt_dashboard')
-      if (list.some((d: any) => d.id === saved)) { setDashboards(list); setDashboardId(saved!) }
+      if ((list as DashboardListRow[]).some((d) => d.id === saved)) { setDashboards(list); setDashboardId(saved!) }
     } catch {}
     void reloadDashboards()
   }, [])
