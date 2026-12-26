@@ -56,3 +56,6 @@ export function errorResponse(e: unknown) {
     headers: { 'Content-Type': 'application/json' },
   })
 }
+
+/** Resposta de erro simples `{ error }`, com a mensagem que vai para a tela. */
+export const bad = (error: string, status = 400) => Response.json({ error }, { status })
