@@ -2,7 +2,7 @@
 
 import { toCsv } from '@/lib/csv'
 import { useEffect, useMemo, useState } from 'react'
-import { cachedJson, clearCachedJson } from '../../components/ui/cached-json'
+import { cachedJson, clearCachedJson, onRefresh } from '../../components/ui/cached-json'
 import Icon from '../../components/ui/icons'
 import LinkSale, { undoSaleLink, type Sale } from '../../components/features/link-sale'
 import LinkOffer from '../../components/features/link-offer'
@@ -82,25 +82,25 @@ export default function PedidosPage() {
     params.set('limit', '300')
 
     let active = true
-    const load = () => cachedJson(`/api/orders?${params.toString()}`, (j) => {
+    const load = (force = false) => cachedJson(`/api/orders?${params.toString()}`, (j) => {
         if (!active) return
         setLoading(false)
         setRows(j.orders || [])
         setOptions(j.options || { products: [], platforms: [], campaigns: [], origins: [] })
-      })
+      }, { force })
       .catch(() => {})
       .finally(() => { if (active) setLoading(false) })
     setLoading(true)
-    void load()
-    const refresh = () => { if (document.visibilityState === 'visible') void load() }
-    const timer = window.setInterval(refresh, 30000)
-    window.addEventListener('scaletrack:meta-sync', refresh)
-    window.addEventListener('focus', refresh)
+    void load(true)
+    const stop = onRefresh(() => void load())
+    const sync = () => void load(true)
+    window.addEventListener('scaletrack:meta-sync', sync)
+    window.addEventListener('scaletrack:sale', sync)
     return () => {
       active = false
-      window.clearInterval(timer)
-      window.removeEventListener('scaletrack:meta-sync', refresh)
-      window.removeEventListener('focus', refresh)
+      stop()
+      window.removeEventListener('scaletrack:meta-sync', sync)
+      window.removeEventListener('scaletrack:sale', sync)
     }
   }, [query, status, origin, product, platform, campaign, term])
 

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { finder } from '../../../lib/mask-names'
 import Icon from '../ui/icons'
+import { onRefresh } from '../ui/cached-json'
 import { usePanel } from '../ui/ui'
 
 const KEY = 'rt_private', NAMES = 'rt_private_list', CHANGE = 'scaletrack:private'
@@ -144,10 +145,10 @@ export default function PrivateMode() {
       apply(j.names)
     }
     void load()
-    const timer = window.setInterval(() => { if (isPrivate() && document.visibilityState === 'visible') void load() }, 30000)
+    const stopRefresh = onRefresh(() => { if (isPrivate()) void load() })
     const events = [CHANGE, 'storage', 'scaletrack:meta-sync']
     events.forEach((e) => window.addEventListener(e, load))
-    return () => { active = false; off(); window.removeEventListener(CHANGE, onToggle); window.clearInterval(timer); events.forEach((e) => window.removeEventListener(e, load)) }
+    return () => { active = false; off(); window.removeEventListener(CHANGE, onToggle); stopRefresh(); events.forEach((e) => window.removeEventListener(e, load)) }
   }, [dashboardId])
   return null
 }
