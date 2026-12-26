@@ -10,7 +10,7 @@ export type OrderListRow = {
   gross_cents: number; net_cents: number; gateway_fee_cents: number; tax_cents: number; cost_cents: number
   original_currency: string | null; original_net_cents: number | null
   src: string | null; sck: string | null; utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; utm_content: string | null; utm_term: string | null
-  traffic_source: string | null; account_id: string | null; campaign_id: string | null; adset_id: string | null; ad_id: string | null; manual: number
+  traffic_source: string | null; organic_channel: string | null; account_id: string | null; campaign_id: string | null; adset_id: string | null; ad_id: string | null; manual: number
   campaign_name: string | null; adset_name: string | null; ad_name: string | null; main_product: string | null
   visitor_id: string | null; fbp: string | null; fbc: string | null; created_at: string; approved_at: string | null; refunded_at: string | null
   products: string | null; bumps: number | null; bump_only: number | null
@@ -24,7 +24,7 @@ export function listOrders(dashboardId: string, fromUtc: string, toUtc: string, 
                     o.customer_name, o.customer_email, o.customer_phone, o.customer_country, o.customer_ip,
                     o.gross_cents, o.net_cents, o.gateway_fee_cents, o.tax_cents, o.cost_cents, o.original_currency, o.original_net_cents,
                     o.src, o.sck, o.utm_source, o.utm_medium, o.utm_campaign, o.utm_content, o.utm_term,
-                    o.traffic_source, o.account_id, o.campaign_id, o.adset_id, o.ad_id, o.manual_link IS NOT NULL AS manual,
+                    o.traffic_source, o.organic_channel, o.account_id, o.campaign_id, o.adset_id, o.ad_id, o.manual_link IS NOT NULL AS manual,
                     (SELECT name FROM ad_objects c WHERE c.dashboard_id = o.dashboard_id AND c.object_id = o.campaign_id LIMIT 1) AS campaign_name,
                     (SELECT name FROM ad_objects c WHERE c.dashboard_id = o.dashboard_id AND c.object_id = o.adset_id LIMIT 1) AS adset_name,
                     (SELECT name FROM ad_objects c WHERE c.dashboard_id = o.dashboard_id AND c.object_id = o.ad_id LIMIT 1) AS ad_name,

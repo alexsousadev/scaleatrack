@@ -4,11 +4,13 @@ import { useEffect, useState } from 'react'
 import { errMessage } from '@/lib/errors'
 import Thumb, { type Media } from './ad-thumb'
 import { clearCachedJson } from '../ui/cached-json'
+import { CHANNEL_LABEL, type Channel } from '@/lib/organic/organic-links'
 import Icon from '../ui/icons'
 import { Modal, money, usePanel } from '../ui/ui'
 
 type Campaign = { id: string; name: string; account: string; active: boolean; spend: number; offer: string | null; same: boolean }
 type Adset = { id: string; name: string; status: string | null; ads: { id: string; name: string; status: string | null }[] }
+type OrganicOption = { id: string; channel: Channel; placement: string; campaign: string; slug: string; offer: string | null }
 export type Sale = { id: string; product: string; value: number }
 
 async function api(url: string, body?: object) {
@@ -33,12 +35,20 @@ export default function LinkSale({ sale, onClose }: { sale: Sale; onClose: () =>
   const [media, setMedia] = useState<Record<string, Media>>({})
   const [picked, setPicked] = useState<{ adsetId?: string; adId?: string }>({})
   const [search, setSearch] = useState('')
+  const [kind, setKind] = useState<'ad' | 'organic'>('ad')
+  const [links, setLinks] = useState<OrganicOption[] | null>(null)
+  const [linkId, setLinkId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
     api(`/api/orders/link?${new URLSearchParams({ dashboardId, orderId: sale.id })}`).then((j) => setCampaigns(j.campaigns)).catch((e) => setError(e.message))
   }, [dashboardId, sale.id])
+
+  useEffect(() => {
+    if (kind !== 'organic' || links) return
+    api(`/api/organic?${new URLSearchParams({ dashboardId })}`).then((j) => setLinks(j.links)).catch((e) => setError(e.message))
+  }, [kind, links, dashboardId])
 
   useEffect(() => {
     if (!campaign) return
@@ -57,7 +67,7 @@ export default function LinkSale({ sale, onClose }: { sale: Sale; onClose: () =>
     setBusy(true)
     setError('')
     try {
-      await api('/api/orders/link', { dashboardId, orderId: sale.id, campaignId: campaign!.id, ...picked })
+      await api('/api/orders/link', { dashboardId, orderId: sale.id, ...(kind === 'organic' ? { organicLinkId: linkId } : { campaignId: campaign!.id, ...picked }) })
       clearCachedJson()
       window.dispatchEvent(new Event('scaletrack:meta-sync'))
       onClose()
@@ -71,9 +81,30 @@ export default function LinkSale({ sale, onClose }: { sale: Sale; onClose: () =>
 
   return (
     <Modal wide title="Vincular venda a um anúncio" description={`${sale.product} · ${money(sale.value, currency)}`} onClose={onClose}
-           footer={campaign && <button type="button" onClick={save} disabled={busy} className="btn btn-primary w-full sm:w-auto">{busy ? 'Vinculando...' : picked.adId ? 'Vincular a este anúncio' : picked.adsetId ? 'Vincular só ao conjunto' : 'Vincular só à campanha'}</button>}>
+           footer={(kind === 'organic' ? !!linkId : campaign) && <button type="button" onClick={save} disabled={busy} className="btn btn-primary w-full sm:w-auto">{busy ? 'Vinculando...' : kind === 'organic' ? 'Vincular a este link' : picked.adId ? 'Vincular a este anúncio' : picked.adsetId ? 'Vincular só ao conjunto' : 'Vincular só à campanha'}</button>}>
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-      {!campaign ? <>
+      <div className="segmented" role="tablist" aria-label="Origem da venda">
+        <button type="button" role="tab" aria-selected={kind === 'ad'} onClick={() => { setKind('ad'); setError('') }} className="segment">Anúncio</button>
+        <button type="button" role="tab" aria-selected={kind === 'organic'} onClick={() => { setKind('organic'); setError('') }} className="segment">Link orgânico</button>
+      </div>
+      {kind === 'organic' ? (
+        !links ? !error && <p role="status" className="py-8 text-center text-sm text-muted">Carregando links...</p> : (
+          <ul className="max-h-[50dvh] divide-y divide-line/60 overflow-y-auto rounded-lg border border-line text-sm">
+            {links.map((l) => (
+              <li key={l.id}>
+                <label className={row}>
+                  <input type="radio" name="link-organico" checked={linkId === l.id} onChange={() => setLinkId(l.id)} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{CHANNEL_LABEL[l.channel] ?? l.channel} · {l.placement}</span>
+                    <span className="block truncate text-xs text-muted">{l.campaign}{l.offer && ` · ${l.offer}`}</span>
+                  </span>
+                </label>
+              </li>
+            ))}
+            {links.length === 0 && <li className="px-4 py-8 text-center text-muted">Nenhum link orgânico criado. Crie em Ofertas, Configuração.</li>}
+          </ul>
+        )
+      ) : !campaign ? <>
         <div className="relative">
           <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
           <input type="search" aria-label="Buscar campanha" placeholder="Buscar campanha, oferta ou conta" value={search} onChange={(e) => setSearch(e.target.value)} className="field w-full pl-9" />

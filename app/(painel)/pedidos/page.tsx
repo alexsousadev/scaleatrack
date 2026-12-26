@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { cachedJson, clearCachedJson, onRefresh } from '../../components/ui/cached-json'
 import Icon from '../../components/ui/icons'
 import LinkSale, { undoSaleLink, type Sale } from '../../components/features/link-sale'
+import { CHANNEL_LABEL, type Channel } from '@/lib/organic/organic-links'
 import LinkOffer from '../../components/features/link-offer'
 import ManualOrderModal from '../../components/features/manual-order-modal'
 import { Empty, Loading, money, num, usePanel, useQuery } from '../../components/ui/ui'
@@ -238,7 +239,7 @@ export default function PedidosPage() {
                   </Cell>
                   <Cell className="hidden lg:block">{r.platform}</Cell>
                   <Cell className="order-5 lg:order-none">
-                    <div>{SOURCE_LABEL[r.traffic_source || r.utm_source] || r.traffic_source || r.utm_source || '-'}</div>
+                    <div>{SOURCE_LABEL[r.traffic_source || r.utm_source] || r.traffic_source || r.utm_source || '-'}{r.organic_channel && r.traffic_source === 'organic' ? ` · ${CHANNEL_LABEL[r.organic_channel as Channel] ?? r.organic_channel}` : ''}</div>
                     <div className="truncate text-xs text-muted" title={r.utm_campaign}>{r.utm_campaign?.replace(/\|\d+$/, '') || r.campaign_name || 'Sem campanha'}</div>
                   </Cell>
                   <Cell className="hidden lg:block">
@@ -340,7 +341,7 @@ function SaleDetails({ row, currency, onLink }: { row: any; currency: string; on
       </div>
       <div className="space-y-2">
         <div className="font-medium">Rastreamento</div>
-        <Detail label="Origem" value={row.traffic_source || row.utm_source || '-'} />
+        <Detail label="Origem" value={`${row.traffic_source || row.utm_source || '-'}${row.organic_channel ? ` · ${CHANNEL_LABEL[row.organic_channel as Channel] ?? row.organic_channel}` : ''}`} />
         <Detail label="Campanha" value={row.campaign_name || row.utm_campaign || '-'} />
         <Detail label="Conjunto" value={row.adset_name || row.utm_medium || '-'} />
         <Detail label="Anúncio" value={row.ad_name || row.utm_content || '-'} />
