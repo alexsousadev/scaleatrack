@@ -40,6 +40,12 @@ function fmtDate(iso?: string | null) {
   return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
+function paidLater(r: { status?: string | null; created_at?: string | null; approved_at?: string | null }) {
+  if (r.status !== 'paid' || !r.approved_at || !r.created_at) return null
+  const day = (iso: string) => new Date(iso).toLocaleDateString('pt-BR')
+  return day(r.approved_at) === day(r.created_at) ? null : new Date(r.approved_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+}
+
 function short(v?: string | null, n = 26) {
   if (!v) return '-'
   return v.length > n ? `${v.slice(0, n)}...` : v
@@ -244,7 +250,7 @@ export default function PedidosPage() {
                       <div className="text-[11px] text-bad">IC falhou</div>
                     )}
                   </Cell>
-                  <Cell className="order-4 text-right tabular-nums text-muted lg:order-none">{fmtDate(r.created_at)}</Cell>
+                  <Cell className="order-4 text-right tabular-nums text-muted lg:order-none">{fmtDate(r.created_at)}{paidLater(r) && <div className="text-[11px] text-good">pago em {paidLater(r)}</div>}</Cell>
                 </button>
                 {r.status === 'waiting_payment' && String(r.customer_phone || '').replace(/\D/g, '').length >= 8 && <WhatsAppButton orderId={r.id} />}
                 {isOpen && !r.offer && r.main_product && (
