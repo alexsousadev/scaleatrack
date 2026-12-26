@@ -60,6 +60,41 @@ function apiError(json: any, status: number) {
   })
 }
 
+/** Maior uso (%) dos limites informados pela Meta nos cabecalhos da ultima hora de chamadas. */
+const usage = { pct: 0, at: 0 }
+const regainAt = new Map<string, number>()
+const USAGE_TTL_MS = 60_000
+
+export const metaUsagePct = () => (Date.now() - usage.at < USAGE_TTL_MS ? usage.pct : 0)
+export const metaUnderPressure = () => metaUsagePct() >= 80
+
+/** Quando a Meta liberou de novo a conta (ms), se ela bloqueou desde a ultima leitura. */
+export function takeRegainAt(accountId: string) {
+  const at = regainAt.get(accountId)
+  regainAt.delete(accountId)
+  return at
+}
+
+function header(v: string | null): any {
+  try { return v ? JSON.parse(v) : null } catch { return null }
+}
+
+function trackUsage(headers: Headers, url: string | URL) {
+  const pcts: number[] = []
+  const grab = (o: any) => { for (const k of ['call_count', 'total_cputime', 'total_time', 'acc_id_util_pct']) if (Number.isFinite(Number(o?.[k]))) pcts.push(Number(o[k])) }
+  grab(header(headers.get('x-app-usage')))
+  grab(header(headers.get('x-ad-account-usage')))
+  let regain = 0
+  const buc = header(headers.get('x-business-use-case-usage'))
+  for (const list of Object.values<any>(buc || {})) for (const e of Array.isArray(list) ? list : []) {
+    grab(e)
+    regain = Math.max(regain, Number(e?.estimated_time_to_regain_access) || 0)
+  }
+  if (pcts.length) { usage.pct = Math.max(...pcts); usage.at = Date.now() }
+  const account = String(url).match(/act_(\d+)/)?.[1]
+  if (account && regain > 0) regainAt.set(account, Date.now() + regain * 60_000)
+}
+
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /**
@@ -76,6 +111,7 @@ export async function metaRequest<T>(url: string | URL, init: MetaRequestInit = 
     let err: MetaApiError
     try {
       const res = await fetch(url, { method, body: init.body, headers: init.headers, cache: 'no-store', signal: AbortSignal.timeout(init.timeoutMs ?? 30000) })
+      if (res.headers) trackUsage(res.headers, url)
       const json: any = await res.json().catch(() => null)
       if (res.ok && json && !json.error) return json as T
       err = apiError(json, res.status)

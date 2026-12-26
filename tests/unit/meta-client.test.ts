@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MetaApiError, metaBatch, metaRequest } from '@/lib/meta/client'
+import { MetaApiError, metaBatch, metaRequest, metaUnderPressure, takeRegainAt } from '@/lib/meta/client'
 import { rejection, stubFetch } from './helpers'
 
 const sleeps: number[] = []
@@ -86,5 +86,25 @@ describe('metaBatch', () => {
     const r = await metaBatch('tok', Array.from({ length: 120 }, (_, i) => ({ relative_url: `r${i}` })))
     expect(f).toHaveBeenCalledTimes(3)
     expect(r).toHaveLength(120)
+  })
+})
+
+describe('uso da Meta nos cabecalhos', () => {
+  it('acima de 80% sinaliza pressao e guarda o tempo de liberacao da conta', async () => {
+    stubFetch(() => Response.json({ ok: 1 }, { headers: {
+      'x-app-usage': JSON.stringify({ call_count: 30, total_cputime: 10, total_time: 12 }),
+      'x-business-use-case-usage': JSON.stringify({ 1: [{ type: 'ads_insights', call_count: 85, total_cputime: 1, total_time: 1, estimated_time_to_regain_access: 5 }] }),
+    } }))
+    await metaRequest('https://graph.facebook.com/v21.0/act_777/insights')
+    expect(metaUnderPressure()).toBe(true)
+    const at = takeRegainAt('777')!
+    expect(at).toBeGreaterThan(Date.now() + 4 * 60_000)
+    expect(takeRegainAt('777')).toBeUndefined()
+  })
+
+  it('x-ad-account-usage tambem conta e uso baixo nao sinaliza pressao', async () => {
+    stubFetch(() => Response.json({ ok: 1 }, { headers: { 'x-ad-account-usage': JSON.stringify({ acc_id_util_pct: 12 }) } }))
+    await metaRequest('https://graph.facebook.com/v21.0/act_1/insights')
+    expect(metaUnderPressure()).toBe(false)
   })
 })
