@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { dashboardExists, db, initDb } from '@/lib/db'
+import { dashboardExists, initDb } from '@/lib/db'
+import { saveTrackingDomain, trackingDomain } from '@/lib/repo/settings'
 import { cleanTrackingDomain } from '@/lib/tracking/first-party'
 import { readContext } from '@/lib/request'
 import { getTracking } from '@/lib/tracking/tracking'
@@ -12,12 +13,8 @@ export const dynamic = 'force-dynamic'
 export const GET = route({ auth: 'panel' }, async ({ req }) => {
   const { dashboardId, range } = await readContext(req)
   await initDb()
-  const [data, domainRow] = await Promise.all([
-    getTracking(dashboardId, range),
-    db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [`tracking_domain:${dashboardId}`] }),
-  ])
-  const trackingDomain = String((domainRow.rows[0] as any)?.value || '')
-  return NextResponse.json({ ...data, trackingDomain, urlTemplate: urlParamsTemplate('meta') })
+  const [data, domain] = await Promise.all([getTracking(dashboardId, range), trackingDomain(dashboardId)])
+  return NextResponse.json({ ...data, trackingDomain: domain, urlTemplate: urlParamsTemplate('meta') })
 })
 
 export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.any(), trackingDomain: z.any() }) }, async ({ body }) => {
@@ -27,11 +24,6 @@ export const PATCH = route({ auth: 'panel', body: z.looseObject({ dashboardId: z
   }
   const { value, error } = cleanTrackingDomain(body?.trackingDomain)
   if (error) return NextResponse.json({ error }, { status: 400 })
-  const key = `tracking_domain:${dashboardId}`
-  if (!value) {
-    await db.execute({ sql: `DELETE FROM settings WHERE key = ?`, args: [key] })
-  } else {
-    await db.execute({ sql: `INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)`, args: [key, value] })
-  }
+  await saveTrackingDomain(dashboardId, value || null)
   return NextResponse.json({ ok: true, trackingDomain: value || '' })
 })

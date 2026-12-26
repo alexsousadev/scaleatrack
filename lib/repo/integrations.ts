@@ -1,11 +1,6 @@
 import { queryOne, queryRows, run } from '../db/query'
 import type { Args } from '../db/query'
 
-export async function trackingDomainSetting(dashboardId: string) {
-  const r = await queryOne<{ value: string }>(`SELECT value FROM settings WHERE key = ?`, [`tracking_domain:${dashboardId}`])
-  return String(r?.value || '')
-}
-
 /* ---------- api_tokens ---------- */
 
 export type ApiTokenListRow = { id: string; name: string; platform: string; currency: string; token: string; enabled: number; last_used_at: string | null; created_at: string }

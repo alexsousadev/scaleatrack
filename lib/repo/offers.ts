@@ -40,11 +40,6 @@ export function adLandings(dashboardId: string) {
   )
 }
 
-export async function trackingDomain(dashboardId: string) {
-  const r = await queryOne<{ value: string }>(`SELECT value FROM settings WHERE key = ?`, [`tracking_domain:${dashboardId}`])
-  return String(r?.value || '')
-}
-
 export async function insertOffer(id: string, dashboardId: string, name: string, products: string[], pageUrl: string | null) {
   await run(`INSERT INTO offers (id, dashboard_id, name, products, page_url) VALUES (?,?,?,?,?)`, [id, dashboardId, name, JSON.stringify(products), pageUrl])
 }

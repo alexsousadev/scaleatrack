@@ -2,7 +2,7 @@ import { seal, secretSuffix } from '@/lib/auth/secret-box'
 import { NextResponse } from 'next/server'
 import { initDb, newId } from '@/lib/db'
 import { countStandalonePixels, deletePixel, insertPixel, insertPixelTarget, listPixelTargets, listStandalonePixels, setPixelEnabled, updateOwnedPixelTarget, updatePixel } from '@/lib/repo/pixels'
-import { trackingDomainSetting } from '@/lib/repo/integrations'
+import { trackingDomain } from '@/lib/repo/settings'
 import { route, z } from '@/lib/http/route'
 
 const validPixelId = (v: unknown) => /^\d{10,20}$/.test(String(v ?? '').trim())
@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic'
 export const GET = route({ auth: 'panel' }, async ({ req }) => {
   const dashboardId = req.nextUrl.searchParams.get('dashboardId') || ''
   await initDb()
-  const [pixels, domain] = await Promise.all([listStandalonePixels(dashboardId), trackingDomainSetting(dashboardId)])
+  const [pixels, domain] = await Promise.all([listStandalonePixels(dashboardId), trackingDomain(dashboardId)])
   const out = []
   for (const p of pixels) {
     const targets = (await listPixelTargets(p.id)).map(({ capi_token, ...rest }) => ({ ...rest, capi_token_suffix: secretSuffix(capi_token, 6) }))
