@@ -5,6 +5,7 @@ import { db, initDb, newId } from '../db'
 import { getDre, isMonth, monthRange, type Dre } from '../dre'
 import { findOffer } from '../offers/offer-config'
 import { offerDetail } from '../offers/offer-detail'
+import { asObject } from '../json'
 
 export const SHARE_DAYS = [1, 7, 30] as const
 const MAX_ACTIVE = 50
@@ -16,7 +17,8 @@ export const validTokenShape = (token: string) => TOKEN.test(token)
 export type ShareInput = { kind: 'dre' | 'offer'; month: string; offerId?: string; days: number; hideName?: boolean }
 
 /** Valida e grava. O token so existe aqui, na resposta: no banco fica o hash. */
-export async function createShare(dashboardId: string, input: any): Promise<{ token: string; id: string; expiresAt: string } | string> {
+export async function createShare(dashboardId: string, rawInput: unknown): Promise<{ token: string; id: string; expiresAt: string } | string> {
+  const input = asObject(rawInput)
   const kind = input?.kind
   if (kind !== 'dre' && kind !== 'offer') return 'Tipo de link inválido.'
   if (!isMonth(input?.month)) return 'Mês inválido.'

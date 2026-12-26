@@ -1,3 +1,4 @@
+import { asObject } from '../json'
 /** Regras puras da moderacao de comentarios: valem no servidor, na tela e nos testes. */
 
 export const REQUIRED_COMMENT_PERMS = [
@@ -65,7 +66,8 @@ export const DEFAULT_COMMENTS: CommentSettings = {
 const list = (v: unknown, max: number, size: number) =>
   Array.isArray(v) ? Array.from(new Set(v.map((x) => String(x ?? '').trim().toLowerCase().slice(0, size)).filter(Boolean))).slice(0, max) : null
 
-export function cleanComments(input: any): CommentSettings {
+export function cleanComments(rawInput: unknown): CommentSettings {
+  const input = asObject(rawInput)
   const s = input && typeof input === 'object' ? input : {}
   return {
     enabled: s.enabled === true,

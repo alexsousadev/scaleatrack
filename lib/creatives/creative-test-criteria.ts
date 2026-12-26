@@ -1,5 +1,6 @@
 import { db, initDb } from '../db'
 import { typedRows, type DbRow } from '../db/query'
+import { asObject } from '../json'
 
 /** Criterios do teste 1-3-1. Participacoes do ticket em fracao (0,05 = 5%). */
 export type Criteria = { matureDays: number; pauseBelow: number; scaleAbove: number; cpvShare: number; checkoutShare: number }
@@ -13,7 +14,8 @@ const num = (v: unknown, min: number, max: number, fallback: number) => {
   return v === '' || v == null || !Number.isFinite(x) ? fallback : Math.min(Math.max(x, min), max)
 }
 
-export function cleanCriteria(input: any, fallback: Criteria = DEFAULT_CRITERIA): Criteria {
+export function cleanCriteria(rawInput: unknown, fallback: Criteria = DEFAULT_CRITERIA): Criteria {
+  const input = asObject(rawInput)
   const c = input ?? {}
   const pauseBelow = num(c.pauseBelow, 0, 20, fallback.pauseBelow)
   return {
@@ -25,7 +27,8 @@ export function cleanCriteria(input: any, fallback: Criteria = DEFAULT_CRITERIA)
   }
 }
 
-export function cleanSettings(input: any): CriteriaSettings {
+export function cleanSettings(rawInput: unknown): CriteriaSettings {
+  const input = asObject(rawInput)
   const base = cleanCriteria(input?.base)
   const offers: Record<string, Criteria> = {}
   for (const [name, v] of Object.entries(input?.offers && typeof input.offers === 'object' ? input.offers : {}).slice(0, 100)) {
@@ -40,7 +43,8 @@ export async function getCriteria(dashboardId: string): Promise<CriteriaSettings
   try { return cleanSettings(r ? JSON.parse(String(r.value)) : null) } catch { return cleanSettings(null) }
 }
 
-export async function saveCriteria(dashboardId: string, input: any): Promise<CriteriaSettings> {
+export async function saveCriteria(dashboardId: string, rawInput: unknown): Promise<CriteriaSettings> {
+  const input = asObject(rawInput)
   await initDb()
   const clean = cleanSettings(input)
   await db.execute({ sql: `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, args: [key(dashboardId), JSON.stringify(clean)] })

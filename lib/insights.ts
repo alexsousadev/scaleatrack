@@ -1,6 +1,7 @@
 import { db, initDb } from './db'
 import type { Args, DbRow } from './db/query'
 import { buildRange, getSummary, type Filters, type Range } from './metrics'
+import { asObject } from './json'
 
 const dayMs = 86400000
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * dayMs).toISOString().slice(0, 10)
@@ -24,7 +25,8 @@ export async function getGoal(dashboardId: string): Promise<Goal> {
   } catch { return { dailyCents: 0, monthlyCents: 0 } }
 }
 
-export async function saveGoal(dashboardId: string, input: any): Promise<Goal> {
+export async function saveGoal(dashboardId: string, rawInput: unknown): Promise<Goal> {
+  const input = asObject(rawInput)
   const clean = (v: unknown) => {
     const c = Math.round(Number(v ?? 0))
     if (!Number.isFinite(c) || c < 0 || c > 1e13) throw new Response(JSON.stringify({ error: 'Meta inválida.' }), { status: 400, headers: { 'Content-Type': 'application/json' } })

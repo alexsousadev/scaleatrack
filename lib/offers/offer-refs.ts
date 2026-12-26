@@ -1,10 +1,13 @@
+import { asObject } from '../json'
+
 export const REF_KINDS = { page: 'Página concorrente', ads_library: 'Biblioteca de anúncios', hook: 'Hook', idea: 'Ideia' } as const
 export type RefKind = keyof typeof REF_KINDS
 
 export type RefInput = { kind: RefKind; url: string | null; body: string; tags: string[] }
 
 /** Valida o corpo; devolve a mensagem de erro ou os campos prontos. So http(s) vira link. */
-export function cleanRef(input: any): string | RefInput {
+export function cleanRef(rawInput: unknown): string | RefInput {
+  const input = asObject(rawInput)
   const kind = input?.kind
   if (typeof kind !== 'string' || !Object.hasOwn(REF_KINDS, kind)) return 'Tipo de referência inválido.'
   const rawUrl = typeof input?.url === 'string' ? input.url.trim() : ''

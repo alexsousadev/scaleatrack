@@ -5,6 +5,7 @@ import { isIP } from 'node:net'
 import { db, initDb, newId } from './db'
 import { privateIp } from './recovery/recovery'
 import { seal, unseal } from './auth/secret-box'
+import { asObject } from './json'
 
 export const HOOK_KINDS = ['telegram', 'discord', 'slack', 'webhook'] as const
 export const HOOK_EVENTS = ['venda_aprovada', 'reembolso', 'regra_executada', 'stop_loss'] as const
@@ -111,7 +112,8 @@ export async function listHooks(dashboardId: string) {
   })
 }
 
-export async function saveHook(dashboardId: string, input: any) {
+export async function saveHook(dashboardId: string, rawInput: unknown) {
+  const input = asObject(rawInput)
   const kind = HOOK_KINDS.find((k) => k === input?.kind)
   if (!kind) throw new Error('Tipo inválido.')
   const events = HOOK_EVENTS.filter((e) => Array.isArray(input.events) && input.events.includes(e))

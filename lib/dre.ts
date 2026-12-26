@@ -1,6 +1,7 @@
 import { db, initDb } from './db'
 import { typedRows, type DbRow } from './db/query'
 import { expensesTotal } from './expenses'
+import { asObject } from './json'
 import { buildRange } from './metrics'
 
 const n = (v: unknown) => Number(v || 0)
@@ -58,13 +59,15 @@ export type PartnerSettings = { partners: Partner[]; proLaboreCents: number }
 const key = (dashboardId: string) => `partners:${dashboardId}`
 
 /** Valida de forma estrita: devolve a mensagem de erro ou a configuracao limpa. */
-export function cleanPartners(input: any): string | PartnerSettings {
-  if (!input || typeof input !== 'object' || !Array.isArray(input.partners)) return 'Configuração de sócios inválida.'
+export function cleanPartners(raw: unknown): string | PartnerSettings {
+  const input = asObject(raw)
+  if (!Array.isArray(input.partners)) return 'Configuração de sócios inválida.'
   if (input.partners.length > 10) return 'No máximo 10 sócios.'
   const partners: Partner[] = []
-  for (const p of input.partners) {
-    const name = typeof p?.name === 'string' ? p.name.trim().slice(0, 60) : ''
-    const percent = Math.round(Number(p?.percent) * 100) / 100
+  for (const raw of input.partners) {
+    const p = asObject(raw)
+    const name = typeof p.name === 'string' ? p.name.trim().slice(0, 60) : ''
+    const percent = Math.round(Number(p.percent) * 100) / 100
     if (!name) return 'Dê um nome para cada sócio.'
     if (!Number.isFinite(percent) || percent <= 0 || percent > 100) return `Percentual inválido para ${name}.`
     partners.push({ name, percent })
@@ -84,7 +87,7 @@ export async function getPartners(dashboardId: string): Promise<PartnerSettings>
   } catch { return { partners: [], proLaboreCents: 0 } }
 }
 
-export async function savePartners(dashboardId: string, input: any): Promise<PartnerSettings | string> {
+export async function savePartners(dashboardId: string, input: unknown): Promise<PartnerSettings | string> {
   const clean = cleanPartners(input)
   if (typeof clean === 'string') return clean
   await initDb()
