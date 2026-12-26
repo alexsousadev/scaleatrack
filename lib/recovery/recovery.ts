@@ -124,13 +124,13 @@ async function sendEmail(s: RecoverySettings, to: string, key: string, mail: { s
       headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
     }),
   })
-  const j: any = await res.json().catch(() => ({}))
+  const j = (await res.json().catch(() => ({}))) as { message?: string; name?: string; id?: string }
   if (!res.ok) throw new Error(`Resend ${res.status}: ${j?.message || j?.name || 'erro'}`)
   return String(j?.id || '')
 }
 
 /** Reserva o passo antes de mandar: duas execucoes ao mesmo tempo nao mandam o mesmo e-mail. */
-async function sendOnce(o: any, step: number, s: RecoverySettings, mail: { subject: string; html: string; text: string }, unsubscribe: string, variant: 'A' | 'B' = 'A') {
+async function sendOnce(o: RecoveryOrder, step: number, s: RecoverySettings, mail: { subject: string; html: string; text: string }, unsubscribe: string, variant: 'A' | 'B' = 'A') {
   const reserved = await db.execute({
     sql: `INSERT INTO recovery_emails (order_id, step, dashboard_id, email, variant) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
     args: [o.id, step, o.dashboard_id, o.email, variant],
@@ -148,7 +148,7 @@ async function sendOnce(o: any, step: number, s: RecoverySettings, mail: { subje
 }
 
 /** Reenvio pedido no painel: manda de novo um passo ja enviado e atualiza a data dele. */
-async function resend(o: any, step: number, s: RecoverySettings, mail: { subject: string; html: string; text: string }, unsubscribe: string, variant: 'A' | 'B' = 'A') {
+async function resend(o: RecoveryOrder, step: number, s: RecoverySettings, mail: { subject: string; html: string; text: string }, unsubscribe: string, variant: 'A' | 'B' = 'A') {
   // Chave nova a cada reenvio: com a mesma, a Resend descartaria o e-mail como repetido.
   const id = await sendEmail(s, o.email, `${o.id}-${step}-${Date.now()}`, mail, unsubscribe)
   await db.execute({
@@ -163,7 +163,7 @@ const ORDER_FIELDS = `o.id, o.dashboard_id, o.payment_method, o.customer_name, l
   (SELECT group_concat(step) FROM recovery_emails r WHERE r.order_id = o.id) AS sent,
   (SELECT product_name FROM order_items i WHERE i.order_id = o.id ORDER BY i.is_bump LIMIT 1) AS product`
 
-type RecoveryOrder = { id: string; dashboard_id: string; payment_method: string | null; customer_name: string | null; email: string; customer_country: string | null; currency: string; created_at: string; raw: string | null; sent: string | null; product: string | null }
+type RecoveryOrder = { status?: string; gross_cents?: number; phone?: string | null; id: string; dashboard_id: string; payment_method: string | null; customer_name: string | null; email: string; customer_country: string | null; currency: string; created_at: string; raw: string | null; sent: string | null; product: string | null }
 
 const offerCache = () => {
   const cache = new Map<string, Promise<Offer[]>>()
@@ -172,7 +172,7 @@ const offerCache = () => {
 
 
 /** Ja comprou (por este ou outro pedido) ou gerou um pedido mais novo: so o mais recente recebe lembrete. */
-async function supersededBy(o: any) {
+async function supersededBy(o: RecoveryOrder) {
   const r = await db.execute({
     sql: `SELECT x.status FROM orders x WHERE x.dashboard_id = ? AND lower(trim(x.customer_email)) = ? AND x.id <> ?
             AND ((x.status = 'paid' AND x.created_at >= ?) OR (x.status = 'waiting_payment' AND x.created_at > ?)) LIMIT 1`,
@@ -182,7 +182,7 @@ async function supersededBy(o: any) {
 }
 
 /** Texto e link de um lembrete. Nulo quando nao ha para onde mandar a pessoa pagar. */
-function reminderFor(o: any, step: number, s: RecoverySettings, offer: Offer | undefined, origin: string) {
+function reminderFor(o: RecoveryOrder, step: number, s: RecoverySettings, offer: Offer | undefined, origin: string) {
   const cfg = offer ? s.offers[offer.id] : undefined
   const pay = paymentInfo(o.raw)
   const checkout = offer?.checkoutLinks.find((l) => /^https?:\/\//i.test(l)) || ''
@@ -208,11 +208,11 @@ export type ManualPlan = { step: number | null; resend?: boolean; to: string; su
  * Envio manual pelo painel: o proximo lembrete do pedido, agora, sem esperar o horario nem a data de inicio.
  * Continua respeitando quem pediu para sair e pedido ja pago.
  */
-export async function manualPlan(orderId: string, origin: string, wanted?: number): Promise<ManualPlan & { order?: any; s?: RecoverySettings }> {
+export async function manualPlan(orderId: string, origin: string, wanted?: number): Promise<ManualPlan & { order?: RecoveryOrder; s?: RecoverySettings }> {
   await initDb()
   const s = await getRecovery()
   const r = await db.execute({ sql: `SELECT ${ORDER_FIELDS}, o.status FROM orders o WHERE o.id = ?`, args: [orderId] })
-  const o = r.rows[0] as any
+  const o = typedRows<RecoveryOrder>(r)[0]
   const none = (reason: string, to = ''): ManualPlan => ({ step: null, to, subject: '', link: '', reason })
   if (!o) return none('Pedido não encontrado.')
   if (o.status !== 'waiting_payment') return none('Só pedidos pendentes recebem lembrete.')
@@ -346,7 +346,7 @@ export async function recoveryByVariant(dashboardId: string, days = 30) {
       args: [dashboardId, since],
     }),
   ])
-  const by = (rows: any[], f: string) => new Map(rows.map((x) => [String(x.variant), Number(x[f] || 0)]))
+  const by = (rows: DbRow[], f: string) => new Map(rows.map((x) => [String(x.variant), Number(x[f] || 0)]))
   const s = by(sent.rows, 'n'), c = by(clicks.rows, 'n'), v = by(paid.rows, 'recovered'), n = by(paid.rows, 'net_cents')
   return (['A', 'B'] as const).map((variant) => ({ variant, sent: s.get(variant) ?? 0, clicks: c.get(variant) ?? 0, recovered: v.get(variant) ?? 0, netCents: n.get(variant) ?? 0 }))
 }
@@ -384,7 +384,7 @@ export async function resolveClick(token: string, step: number): Promise<ClickRe
   if (!orderId) return { type: 'invalid' }
   await initDb()
   const r = await db.execute({ sql: `SELECT ${ORDER_FIELDS}, o.status, o.gross_cents, o.original_currency FROM orders o WHERE o.id = ?`, args: [orderId] })
-  const o = r.rows[0] as any
+  const o = typedRows<RecoveryOrder>(r)[0]
   if (!o) return { type: 'invalid' }
   if (![1, 2, 3].includes(step)) step = 1
   await db.execute({ sql: `INSERT INTO recovery_clicks (order_id, step) VALUES (?, ?)`, args: [orderId, step] }).catch(() => {})
@@ -466,7 +466,7 @@ export async function whatsappPlan(dashboardId: string, orderId: string, origin:
     sql: `SELECT ${ORDER_FIELDS}, o.status, o.customer_phone AS phone FROM orders o WHERE o.id = ? AND o.dashboard_id = ?`,
     args: [orderId, dashboardId],
   })
-  const o = r.rows[0] as any
+  const o = typedRows<RecoveryOrder>(r)[0]
   if (!o) return { error: 'Pedido não encontrado.' }
   if (o.status !== 'waiting_payment') return { error: 'Só pedidos pendentes podem ser recuperados.' }
   const number = whatsappNumber(o.phone, o.customer_country)

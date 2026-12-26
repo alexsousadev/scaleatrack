@@ -110,7 +110,7 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
       // Uma etapa com erro nao impede a outra de atualizar.
       const target = { dashboardId: a.dashboard_id, accountId: a.account_id, accessToken: token }
       const errors: string[] = []
-      const statuses = await syncMetaStatuses(target).catch((e: any) => {
+      const statuses = await syncMetaStatuses(target).catch((e) => {
         errors.push(`status: ${e?.message || 'falha'}`)
         return 0
       })
@@ -120,11 +120,11 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
         const convert = (cents: number, date: string) => Math.round(toCurrency(cents, date) * tax)
         const done = await syncMetaInsights({ ...target, since, until, convert })
         const recent = new Date(now.getTime() - 2 * 864e5).toISOString().slice(0, 10)
-        await syncMetaHourly({ ...target, since: recent, until, convert }).catch((e: any) => console.warn('Gasto por hora:', e?.message))
-        await syncMetaCountry({ ...target, since, until, convert }).catch((e: any) => console.warn('Gasto por pais:', e?.message))
+        await syncMetaHourly({ ...target, since: recent, until, convert }).catch((e) => console.warn('Gasto por hora:', e?.message))
+        await syncMetaCountry({ ...target, since, until, convert }).catch((e) => console.warn('Gasto por pais:', e?.message))
         return done
       }
-      const r = await insights().catch((e: any) => {
+      const r = await insights().catch((e) => {
         errors.push(`gasto: ${e?.message || 'falha'}`)
         return null
       })
