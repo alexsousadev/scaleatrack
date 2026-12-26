@@ -1,4 +1,5 @@
 import { db, initDb } from './db'
+import { errMessage } from './errors'
 
 /** Teto de paginas distintas por operacao: o endereco vem de fora e nao pode encher o banco. */
 const MAX_ROWS = 200
@@ -20,8 +21,8 @@ export async function recordClone(dashboardId: string, offerId: string | null, p
             ON CONFLICT (dashboard_id, domain, url) DO UPDATE SET hits = hits + 1, last_at = excluded.last_at`,
       args: [dashboardId, offerId ?? '', pixelId, domain, url, now],
     })
-  } catch (e: any) {
-    console.warn('Clone:', e?.message)
+  } catch (e) {
+    console.warn('Clone:', errMessage(e))
   }
 }
 

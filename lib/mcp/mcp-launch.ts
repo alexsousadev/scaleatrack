@@ -1,4 +1,5 @@
 import { checkLaunchBudgetCap } from '../rules/budget-cap'
+import { errHelp, errMessage } from '../errors'
 import { db, initDb, newId } from '../db'
 import { PRESETS, dailyTotal, emptyLaunch, launchPlan, launchProblems, normalizeLaunch, type LaunchConfig } from '../launch/launch'
 import { duplicateLaunchDrafts } from '../launch/launch-drafts'
@@ -379,8 +380,8 @@ export const LAUNCH_TOOLS: McpTool[] = [
             ...(out.waiting ? { aguardando: out.waiting } : {}),
             ...(!out.done ? { proxima_acao: 'Chame publicar_campanha novamente com este id para concluir o restante.' } : {}),
           })
-        } catch (e: any) {
-          resultados.push({ id: launchId, status: 'erro', erro: e?.message || 'Falha ao publicar.', ...(e?.help ? { ajuda: e.help } : {}) })
+        } catch (e) {
+          resultados.push({ id: launchId, status: 'erro', erro: errMessage(e) || 'Falha ao publicar.', ...(errHelp(e) ? { ajuda: errHelp(e) } : {}) })
         }
       }
       return { resultados }

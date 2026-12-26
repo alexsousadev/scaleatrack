@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { errMessage } from '@/lib/errors'
 import { releaseRuleRuns } from '@/lib/repo/rules'
 import { launchErrorResponse, setAdStatus } from '@/lib/launch/launch-meta'
 import { route, z } from '@/lib/http/route'
@@ -26,8 +27,8 @@ export const POST = route({ auth: 'panel', onError: launchErrorResponse, body: z
           const done = await setAdStatus(String(dashboardId || ''), x, on)
           await release(x)
           return { id: x, ok: true, ...done }
-        } catch (e: any) {
-          return { id: x, ok: false, error: String(e?.message || 'A Meta não respondeu.') }
+        } catch (e) {
+          return { id: x, ok: false, error: String(errMessage(e) || 'A Meta não respondeu.') }
         }
       })))
     }

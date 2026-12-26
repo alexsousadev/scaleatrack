@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'crypto'
+import { errMessage } from '../errors'
 import { typedRows } from '../db/query'
 import { lookup } from 'dns/promises'
 import { isIP } from 'net'
@@ -300,7 +301,7 @@ export async function runRecovery(origin: string, now = new Date()): Promise<Rec
 
     try {
       if (await sendOnce(o, step, s, mail, unsubscribe, variant)) { out.reminders++; sends++; await wait(600) }
-    } catch (e: any) { out.errors.push(String(e?.message || e)); if (out.errors.length > 5) break }
+    } catch (e) { out.errors.push(String(errMessage(e) || e)); if (out.errors.length > 5) break }
   }
 
   return out

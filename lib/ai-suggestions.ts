@@ -1,4 +1,5 @@
 import { db, initDb, newId } from './db'
+import { errMessage } from './errors'
 import { changeAmount, LaunchError, setAdStatus } from './launch/launch-meta'
 import { normalizeLaunch } from './launch/launch'
 import { notifyRule } from './notifications/notifications'
@@ -63,8 +64,8 @@ export async function decideSuggestion(dashboardId: string, id: string, approve:
       await db.execute({ sql: `INSERT INTO launches (id, dashboard_id, name, status, config) VALUES (?,?,?,?,?)`, args: [newId(), dashboardId, name, 'draft', JSON.stringify({ ...c, name })] })
     }
     return { status: 'approved' }
-  } catch (e: any) {
-    const error = String(e?.message || 'A Meta recusou.')
+  } catch (e) {
+    const error = String(errMessage(e) || 'A Meta recusou.')
     await db.execute({ sql: `UPDATE ai_suggestions SET status = 'failed', payload = ? WHERE id = ?`, args: [JSON.stringify({ ...s.payload, error }), id] })
     return { status: 'failed', error }
   }

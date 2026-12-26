@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import { previewDuplicateNames, stripCopySuffix } from '@/lib/launch/launch'
 import { Field, Modal } from '../../components/ui'
 
@@ -40,8 +41,8 @@ export default function DuplicateDraftModal({
       }
       await onCreated(j.created, openFirst)
       onClose()
-    } catch (e: any) {
-      setError(e?.message || 'Não foi possível duplicar o rascunho.')
+    } catch (e) {
+      setError(errMessage(e) || 'Não foi possível duplicar o rascunho.')
       setBusy(false)
     }
   }

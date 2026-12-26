@@ -1,4 +1,5 @@
 import { unseal } from '../auth/secret-box'
+import { errMessage } from '../errors'
 import { db, initDb } from '../db'
 import {
   adsetBody, campaignBody, cleanSavedLaunchPages, creativeBody, launchFromAdset, launchPlan, launchProblems, mergeLaunchPages, normalizeLaunch, removeSavedLaunchPage, startTimeOf, upsertSavedLaunchPage, videosOf, EXTRAS,
@@ -85,8 +86,8 @@ export async function saveLaunchPage(dashboardId: string, input: { id: string; n
   let updated: { pages: SavedLaunchPage[]; page: SavedLaunchPage }
   try {
     updated = upsertSavedLaunchPage(current, input)
-  } catch (e: any) {
-    throw new LaunchError(e?.message || 'Dados da página inválidos.')
+  } catch (e) {
+    throw new LaunchError(errMessage(e) || 'Dados da página inválidos.')
   }
   await db.execute({
     sql: `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
@@ -384,7 +385,7 @@ async function preflight(c: LaunchConfig, accountId: string, token: string, star
     const check = async (ad: LaunchConfig['ads'][number]) => {
       try {
         await post(`${act}/ads`, token, { name: ad.name, adset_id: adset, status: 'PAUSED', creative: creativeBody(c, ad, covers), ...VALIDATE })
-      } catch (e: any) {
+      } catch (e) {
         if (e instanceof LaunchError && !e.help) throw new LaunchError(`Anúncio ${ad.name}: ${e.message}`)
         throw e
       }
@@ -483,8 +484,8 @@ export async function publishLaunch(dashboardId: string, id: string, activate: b
     }
     await save('done')
     return { done: true, result }
-  } catch (e: any) {
-    result.error = e?.message
+  } catch (e) {
+    result.error = errMessage(e)
     await save(idle())
     throw e
   }

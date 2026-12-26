@@ -1,4 +1,5 @@
 import { db, initDb } from './db'
+import { errMessage, errProp } from './errors'
 import { getFatigue } from './creatives/fatigue'
 import { buildRange } from './metrics'
 import { getSettings, sendPush } from './notifications/notifications'
@@ -44,8 +45,8 @@ export async function probe(url: string): Promise<{ ok: boolean; status?: number
       return { ok: res.status >= 200 && res.status < 300, status: res.status, ms: Date.now() - started }
     }
     return { ok: false, error: 'redirecionamentos demais', ms: Date.now() - started }
-  } catch (e: any) {
-    return { ok: false, error: e?.name === 'TimeoutError' ? 'sem resposta em 8s' : e?.cause?.code || e?.message || 'falha de rede', ms: Date.now() - started }
+  } catch (e) {
+    return { ok: false, error: errProp(e, 'name') === 'TimeoutError' ? 'sem resposta em 8s' : String(errProp(errProp(e, 'cause'), 'code') || '') || errMessage(e) || 'falha de rede', ms: Date.now() - started }
   }
 }
 
@@ -177,7 +178,7 @@ export async function runSentinel() {
     ]
     for (const [flag, run] of checks) {
       if (!settings[flag]) continue
-      try { found.push(...await run()) } catch (e: any) { errors.push(`${flag}: ${e?.message || 'falha'}`) }
+      try { found.push(...await run()) } catch (e) { errors.push(`${flag}: ${errMessage(e) || 'falha'}`) }
     }
   }
   let sent = 0

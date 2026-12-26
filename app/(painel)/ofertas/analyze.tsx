@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import { usePanel } from '../../components/ui'
 import Icon from '../../components/icons'
 import type { OfferRow } from './shared'
@@ -95,9 +96,9 @@ function AiButtons({ build, label, hint }: { build: () => Promise<string>; label
       const url = base + encodeURIComponent(prompt)
       if (tab) tab.location.href = url
       else window.location.href = url
-    } catch (e: any) {
+    } catch (e) {
       tab?.close()
-      setError(e?.message || 'Não foi possível montar a análise.')
+      setError(errMessage(e) || 'Não foi possível montar a análise.')
     } finally {
       setBusy('')
     }

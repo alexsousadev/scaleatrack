@@ -1,6 +1,7 @@
 'use client'
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import { cachedJson } from '../../components/cached-json'
 import Thumb, { type Media } from '../../components/ad-thumb'
 import Icon from '../../components/icons'
@@ -107,8 +108,8 @@ export default function CreativesPage() {
           if (m) setData((d) => d && { ...d, ads: d.ads.map((a) => (m.media[a.id] ? { ...a, media: m.media[a.id] } : a)) })
           if (!m || m.failed) { setMediaError(true); break }
         }
-      } catch (e: any) {
-        if (mine === run) { setError(e?.message || 'Não foi possível carregar os criativos.'); setLoading(false) }
+      } catch (e) {
+        if (mine === run) { setError(errMessage(e) || 'Não foi possível carregar os criativos.'); setLoading(false) }
       }
     }
     void load()

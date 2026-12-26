@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import Icon from '../../components/icons'
 import { Field, Loading, Modal, usePanel } from '../../components/ui'
 import { prepStatus, type CalendarItem } from '@/lib/offers/opportunity-calendar'
@@ -126,7 +127,7 @@ function EventForm({ initial, dashboardId, onClose, onSaved }: { initial: any; d
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true); setError('')
-    try { await fn(); onSaved() } catch (err: any) { setError(err.message); setBusy(false) }
+    try { await fn(); onSaved() } catch (err) { setError(errMessage(err)); setBusy(false) }
   }
 
   return (

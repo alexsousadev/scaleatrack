@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import Icon from '../../components/icons'
 import { Modal, num } from '../../components/ui'
 import { sendOffer, type OfferRow, type OffersData } from './shared'
@@ -46,7 +47,7 @@ export default function JoinOffers({ offer, data, dashboardId, onClose, onSaved 
       await onSaved()
       window.dispatchEvent(new Event('scaletrack:meta-sync'))
       if (close) return onClose()
-    } catch (e: any) { setError(e.message) }
+    } catch (e) { setError(errMessage(e)) }
     setBusy(false)
   }
   const toggle = (key: string) => setMarked((m) => { const next = new Set(m); if (!next.delete(key)) next.add(key); return next })

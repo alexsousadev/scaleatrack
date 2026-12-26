@@ -1,4 +1,5 @@
 import { db, initDb, linkBumps, newId } from '../db'
+import { errMessage } from '../errors'
 import { typedRows } from '../db/query'
 import { dropMacros, parseAdRef, splitNameId, type Utms } from '../tracking/utm'
 import { fbclidFromFbc } from '../tracking/attribution'
@@ -150,7 +151,7 @@ export async function repairCurrency(dashboardId?: string) {
         { sql: `UPDATE order_items SET price_cents = ? WHERE order_id = ?`, args: [order.grossCents, r.id] },
       ], 'write')
       fixed++
-    } catch (e: any) { console.error('Moeda do pedido:', e?.message) }
+    } catch (e) { console.error('Moeda do pedido:', errMessage(e)) }
   }
   return fixed
 }

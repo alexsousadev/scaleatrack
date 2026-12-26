@@ -1,6 +1,7 @@
 'use client'
 
 import { useRouter, useSearchParams } from 'next/navigation'
+import { errMessage } from '@/lib/errors'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import Icon, { type IconName } from '../../components/icons'
 import { ColorPicker, NewOperation, colorOf } from '../../components/operations'
@@ -205,7 +206,7 @@ function Push({ publicKey }: { publicKey: string }) {
   async function run(action: () => Promise<void>) {
     setBusy(true)
     setMsg(null)
-    try { await action() } catch (e: any) { setMsg({ text: e?.message || 'Não foi possível concluir.', bad: true }) } finally { setBusy(false) }
+    try { await action() } catch (e) { setMsg({ text: errMessage(e) || 'Não foi possível concluir.', bad: true }) } finally { setBusy(false) }
   }
   const enable = () => run(async () => {
     const permission = await Notification.requestPermission()

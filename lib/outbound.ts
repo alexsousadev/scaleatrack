@@ -1,4 +1,5 @@
 import { lookup } from 'node:dns/promises'
+import { errMessage } from './errors'
 import { isIP } from 'node:net'
 import { db, initDb, newId } from './db'
 import { privateIp } from './recovery/recovery'
@@ -90,10 +91,10 @@ export async function dispatchOutbound(dashboardId: string, event: HookEvent, pa
     const text = hookText(event, payload)
     await Promise.all(r.rows.filter((h) => { try { return JSON.parse(String(h.events)).includes(event) } catch { return false } }).map(async (h) => {
       try { await sendHook({ kind: String(h.kind), url: unseal(String(h.url)), chat_id: h.chat_id ? String(h.chat_id) : null }, event, payload, text) }
-      catch (e: any) { console.warn('Webhook de saída:', e?.message) }
+      catch (e) { console.warn('Webhook de saída:', errMessage(e)) }
     }))
-  } catch (e: any) {
-    console.warn('Webhook de saída:', e?.message)
+  } catch (e) {
+    console.warn('Webhook de saída:', errMessage(e))
   }
 }
 

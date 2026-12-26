@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import { PRESETS, emptyLaunch, type LaunchConfig } from '@/lib/launch/launch'
 import { cachedJson } from '../../components/cached-json'
 import Icon from '../../components/icons'
@@ -117,8 +118,8 @@ export default function LaunchPage() {
           }
           if (!finished) throw new Error('A Meta ainda está processando o vídeo. Tente continuar depois.')
           ok.push(item.name)
-        } catch (e: any) {
-          fail.push(`${item.name}: ${e?.message || 'falha'}`)
+        } catch (e) {
+          fail.push(`${item.name}: ${errMessage(e) || 'falha'}`)
         }
       }
       setSelected(new Set())

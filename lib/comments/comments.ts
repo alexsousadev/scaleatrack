@@ -1,4 +1,5 @@
 import { db, initDb } from '../db'
+import { errMessage } from '../errors'
 import {
   classifyComment,
   cleanComments,
@@ -264,9 +265,9 @@ export async function fetchStoryComments(
         `${GRAPH}/${encodeURIComponent(story)}/comments?fields=${fields}&filter=stream&order=reverse_chronological&limit=50&${auth}`,
       )
       return res?.data || []
-    } catch (e: any) {
+    } catch (e) {
       firstError ??= e
-      if (isFatalCommentError(String(e?.message || e || ''))) throw e
+      if (isFatalCommentError(String(errMessage(e) || e || ''))) throw e
     }
   }
   throw firstError ?? new Error('Não foi possível ler os comentários da publicação.')
@@ -483,7 +484,7 @@ export async function runComments() {
   const out: Record<string, CommentStatus> = {}
   for (const r of rows) {
     const id = String(r.key).slice('comments:'.length)
-    try { const s = await runCommentsFor(id); if (s) out[id] = s } catch (e: any) { console.warn('Comentarios:', e?.message) }
+    try { const s = await runCommentsFor(id); if (s) out[id] = s } catch (e) { console.warn('Comentarios:', errMessage(e)) }
   }
   return out
 }

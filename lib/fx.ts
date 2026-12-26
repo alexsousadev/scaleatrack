@@ -1,4 +1,5 @@
 import { db, initDb } from './db'
+import { errMessage } from './errors'
 
 /** Cotacoes de fechamento do Banco Central Europeu. So manda o par de moedas e as datas. */
 const API = 'https://api.frankfurter.dev/v1'
@@ -48,8 +49,8 @@ export async function converter(from: string, to: string, since: string, until: 
         })), 'write')
         rates = await read()
       }
-    } catch (e: any) {
-      console.warn('Cotacao:', e?.message)
+    } catch (e) {
+      console.warn('Cotacao:', errMessage(e))
     }
   }
   if (!rates.length) {
@@ -57,8 +58,8 @@ export async function converter(from: string, to: string, since: string, until: 
       const rate = await latestRate(from, to)
       await db.execute({ sql: `INSERT INTO fx_rates (base, quote, date, rate) VALUES (?,?,?,?) ON CONFLICT (base, quote, date) DO UPDATE SET rate = excluded.rate`, args: [from, to, until, rate] })
       rates = [{ date: until, rate }]
-    } catch (e: any) {
-      console.warn('Cotacao reserva:', e?.message)
+    } catch (e) {
+      console.warn('Cotacao reserva:', errMessage(e))
       // Cotacao antiga erra pouco; perder a venda erra tudo.
       const last = (await db.execute({ sql: `SELECT date, rate FROM fx_rates WHERE base = ? AND quote = ? ORDER BY date DESC LIMIT 1`, args: [from, to] })).rows[0] as any
       if (last) rates = [{ date: String(last.date), rate: Number(last.rate) }]

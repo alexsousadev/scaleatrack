@@ -1,4 +1,5 @@
 import { db, initDb, newId } from '../db'
+import { errMessage } from '../errors'
 import { typedRows } from '../db/query'
 import type { RuleRow, StopLossRow } from '../db/types'
 import { converter } from '../fx'
@@ -206,9 +207,9 @@ export async function runRule(rule: Rule, opts: { manual?: boolean } = {}): Prom
       } else await setAdStatus(dashboardId, v.id, c.action === 'activate')
       await log(v, 'done', detail)
       acted++
-    } catch (e: any) {
+    } catch (e) {
       failed++
-      reason = String(e?.message || 'A Meta recusou.')
+      reason = String(errMessage(e) || 'A Meta recusou.')
       await log(v, 'failed', reason)
     }
   }
@@ -304,9 +305,9 @@ export async function resumePausedToday(now = Date.now()): Promise<number> {
         args: [row.rule_id, row.rule_name, dash, '', obj, row.object_name, 'activate', 'done', 'Religado à 00:00 (pausa só por hoje).', new Date().toISOString()],
       })
       resumed++
-    } catch (e: any) {
-      if (/arquivado|não encontrada/.test(String(e?.message))) await release()
-      else console.warn('Religar:', e?.message)
+    } catch (e) {
+      if (/arquivado|não encontrada/.test(String(errMessage(e)))) await release()
+      else console.warn('Religar:', errMessage(e))
     }
   }
   return resumed
@@ -392,7 +393,7 @@ export async function runStopLosses(): Promise<number> {
     let paused = 0, failed = 0, reason = ''
     if (s.action === 'pause') {
       for (const c of (await campaignsOf(dashboardId, s)).slice(0, MAX_ITEMS)) {
-        try { await setAdStatus(dashboardId, c.id, false); paused++ } catch (e: any) { failed++; reason = String(e?.message || 'A Meta recusou.') }
+        try { await setAdStatus(dashboardId, c.id, false); paused++ } catch (e) { failed++; reason = String(errMessage(e) || 'A Meta recusou.') }
       }
     }
     const what = s.action === 'pause' ? `${paused} ${paused === 1 ? 'campanha pausada' : 'campanhas pausadas'}${failed ? `, ${failed} ${failed === 1 ? 'falhou' : 'falharam'}${reason ? ` (${reason})` : ''}` : ''}` : 'Só avisou'
@@ -437,8 +438,8 @@ export async function tickRules(now = Date.now()): Promise<{ ran: number }> {
     }
     await runStopLosses().catch((e) => console.warn('Stop-loss:', e?.message))
     if (ran) await db.execute({ sql: `DELETE FROM rule_runs WHERE result <> 'done' AND created_at < ?`, args: [new Date(Date.now() - 30 * 864e5).toISOString()] })
-  } catch (e: any) {
-    console.warn('Regras:', e?.message)
+  } catch (e) {
+    console.warn('Regras:', errMessage(e))
   }
   return { ran }
 }

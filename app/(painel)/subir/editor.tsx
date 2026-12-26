@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { errHelp, errMessage } from '@/lib/errors'
 import { CTAS, EVENTS, EXTRAS, PLACEMENTS, PRESETS, STEPS, adHeadline, adMessage, dailyTotal, duplicateCampaignInConfig, removeAdInConfig, removeCampaignInConfig, startChoices, launchIssues, launchPlan, withPreset, type LaunchAd, type LaunchCard, type LaunchConfig, type LaunchPageOption, type StepId } from '@/lib/launch/launch'
 import Icon from '../../components/icons'
 import { Field, Modal, Switch, money, usePanel } from '../../components/ui'
@@ -84,8 +85,8 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
     setRefreshingOptions(true)
     try {
       await fetchOptions(c.accountId, false)
-    } catch (e: any) {
-      setNotice({ tone: 'bad', text: `Não foi possível atualizar as páginas. ${e?.message || ''}`.trim() })
+    } catch (e) {
+      setNotice({ tone: 'bad', text: `Não foi possível atualizar as páginas. ${errMessage(e) || ''}`.trim() })
     } finally {
       setRefreshingOptions(false)
     }
@@ -214,8 +215,8 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
           return { ...old, ads: [...old.ads, { id: up.id, name: nextCtName(old.ads), ...media }] }
         })
         setShown(up.id)
-      } catch (e: any) {
-        patch({ error: e.message })
+      } catch (e) {
+        patch({ error: errMessage(e) })
       }
     }
   }
@@ -249,8 +250,8 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
         return { ...old, ads: [...old.ads, { id: up.id, name: nextCtName(old.ads), kind: 'carousel', thumb: cards[0].thumb, cards }] }
       })
       setShown(up.id)
-    } catch (e: any) {
-      patch({ error: e.message })
+    } catch (e) {
+      patch({ error: errMessage(e) })
     }
   }
   const duplicateCampaign = (campaignKey: string) => {
@@ -284,7 +285,7 @@ export default function Editor({ opened, data, reload, onClose }: { opened: Open
   async function run(label: string, work: () => Promise<void>) {
     setBusy(label)
     setNotice(null)
-    try { await work() } catch (e: any) { setNotice({ tone: 'bad', text: e.message, help: e.help }) }
+    try { await work() } catch (e) { setNotice({ tone: 'bad', text: errMessage(e), help: errHelp(e) }) }
     setBusy('')
   }
   const saveDraft = () => run('save', async () => { await save(); await reload(); setNotice({ tone: 'good', text: 'Rascunho salvo no painel. Nada foi criado na Meta.' }) })
@@ -995,7 +996,7 @@ function PixelDialog({ business, account, suggestion, onClose, onCreate }: { bus
     e.preventDefault()
     setBusy(true)
     setError('')
-    try { await onCreate(name.trim()) } catch (err: any) { setError([err.message, err.help].filter(Boolean).join(' ')); setBusy(false) }
+    try { await onCreate(name.trim()) } catch (err) { setError([errMessage(err), errHelp(err)].filter(Boolean).join(' ')); setBusy(false) }
   }
   return (
     <Modal title="Criar pixel na Meta" description={business ? `Ele é criado na BM ${business} e liberado para a conta ${account}.` : `Ele é criado na conta ${account}.`} onClose={onClose}>

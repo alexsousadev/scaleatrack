@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import Thumb, { type Media } from './ad-thumb'
 import { clearCachedJson } from './cached-json'
 import Icon from './icons'
@@ -60,7 +61,7 @@ export default function LinkSale({ sale, onClose }: { sale: Sale; onClose: () =>
       clearCachedJson()
       window.dispatchEvent(new Event('scaletrack:meta-sync'))
       onClose()
-    } catch (e: any) { setError(e.message); setBusy(false) }
+    } catch (e) { setError(errMessage(e)); setBusy(false) }
   }
 
   const q = search.trim().toLowerCase()

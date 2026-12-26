@@ -1,4 +1,5 @@
 import { generateVAPIDKeys, sendNotification } from 'web-push'
+import { errMessage, errProp } from '../errors'
 import { typedRows } from '../db/query'
 import type { NormalizedOrder } from '../orders/adapters'
 import { db, initDb } from '../db'
@@ -60,11 +61,11 @@ export async function sendPush(message: Message, endpoint?: string) {
         vapidDetails: { subject, ...keys }, TTL: 3600, urgency: 'high', timeout: 8000,
       })
       sent++
-    } catch (e: any) {
+    } catch (e) {
       failed++
-      if (e?.statusCode === 404 || e?.statusCode === 410) {
+      if (errProp(e, 'statusCode') === 404 || errProp(e, 'statusCode') === 410) {
         await db.execute({ sql: `DELETE FROM push_subscriptions WHERE endpoint = ?`, args: [s.endpoint] })
-      } else console.warn('Push:', e?.statusCode || e?.message)
+      } else console.warn('Push:', errProp(e, 'statusCode') || errMessage(e))
     }
   }))
   return { sent, failed }

@@ -1,4 +1,5 @@
 import { unseal } from '../auth/secret-box'
+import { errMessage } from '../errors'
 import { typedRows } from '../db/query'
 import { db, initDb } from '../db'
 import { GRAPH, metaRequest } from './client'
@@ -27,8 +28,8 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
   for (const t of accountId ? [] : typedRows<{ dashboard_id: string; access_token: string }>(tokens)) {
     try {
       await discoverMetaAccounts(t.dashboard_id, unseal(t.access_token))
-    } catch (e: any) {
-      warnings.push(`Buscar contas novas: ${e?.message || 'falha'}`)
+    } catch (e) {
+      warnings.push(`Buscar contas novas: ${errMessage(e) || 'falha'}`)
     }
   }
 
@@ -101,8 +102,8 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
             args: [balanceCents, display, isPrepay ? 1 : 0, spendCap, amountSpent, a.id],
           })
         }
-      } catch (e: any) {
-        balanceError = e?.message || 'Falha ao atualizar saldo'
+      } catch (e) {
+        balanceError = errMessage(e) || 'Falha ao atualizar saldo'
       }
 
       // Status primeiro: e rapido e e o que marca as campanhas como ativas na tela.
@@ -132,8 +133,8 @@ export async function syncEnabledMetaAccounts(daysInput = 3, dashboardId?: strin
       }
 
       results.push({ account: a.account_id, name: a.name, ...r, statuses, balanceError, error: errors.join(' | ') || undefined })
-    } catch (e: any) {
-      results.push({ account: a.account_id, name: a.name, error: e?.message || 'falha' })
+    } catch (e) {
+      results.push({ account: a.account_id, name: a.name, error: errMessage(e) || 'falha' })
     }
   }
   // Tres contas por vez: mais rapido sem estourar o limite de consultas da Meta.

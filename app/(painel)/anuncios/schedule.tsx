@@ -1,6 +1,7 @@
 'use client'
 
 import { buildHourlySchedule, buildScheduleRules, isOutsideActiveWindow, localHourNow, suggestScheduleRule, type DaypartId, type DaypartVerdict, type HourBucket, type ScheduleRuleSuggestion } from '@/lib/rules/hourly-schedule'
+import { errMessage } from '@/lib/errors'
 import { LEVELS, ruleSentence, type Level } from '@/lib/rules/rule-config'
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
@@ -562,9 +563,9 @@ function ScheduleRuleModal({
       let activateId: string
       try {
         activateId = await createOne(built.activateRule)
-      } catch (e: any) {
+      } catch (e) {
         clearCachedJson('/api/rules')
-        throw new Error(`A regra "${built.pauseRule.name}" foi criada, mas falhou ao criar a de ligar: ${e?.message || 'erro inesperado'}`)
+        throw new Error(`A regra "${built.pauseRule.name}" foi criada, mas falhou ao criar a de ligar: ${errMessage(e) || 'erro inesperado'}`)
       }
 
       if (goLive) {
@@ -593,8 +594,8 @@ function ScheduleRuleModal({
       clearCachedJson()
       window.dispatchEvent(new Event('scaletrack:meta-sync'))
       setDone(true)
-    } catch (err: any) {
-      setError(err?.message || 'Não foi possível criar as regras.')
+    } catch (err) {
+      setError(errMessage(err) || 'Não foi possível criar as regras.')
     } finally {
       setBusy(false)
     }

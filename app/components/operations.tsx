@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { errMessage } from '@/lib/errors'
 import { useEffect, useRef, useState } from 'react'
 import Icon from './icons'
 import { Field, Modal, usePanel } from './ui'
@@ -42,8 +43,8 @@ export function NewOperation({ onClose }: { onClose: () => void }) {
       await reloadDashboards()
       setDashboardId(j.id)
       onClose()
-    } catch (err: any) {
-      setError(err?.message || 'Não foi possível criar a operação.')
+    } catch (err) {
+      setError(errMessage(err) || 'Não foi possível criar a operação.')
       setBusy(false)
     }
   }

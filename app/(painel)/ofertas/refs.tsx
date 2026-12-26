@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import Icon from '../../components/icons'
 import { Empty, Field, Loading, Modal, usePanel } from '../../components/ui'
 import { REF_KINDS } from '@/lib/offers/offer-refs'
@@ -37,7 +38,7 @@ export default function Refs({ offer }: { offer: OfferRow }) {
     try {
       await send(form.id ? 'PATCH' : 'POST', { dashboardId, offerId: offer.id, id: form.id, kind: form.kind, url: form.url, body: form.body, tags: form.tags })
       setForm(null); await load()
-    } catch (err: any) { setError(err.message) }
+    } catch (err) { setError(errMessage(err)) }
   }
 
   if (!refs) return error ? <p role="alert" className="text-sm text-bad">{error}</p> : <Loading rows={2} />

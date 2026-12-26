@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import { Field, Modal, usePanel } from './ui'
 
 async function call(method: string, body: object) {
@@ -30,7 +31,7 @@ export default function LinkOffer({ product, onClose, onDone }: { product: strin
       // Dashboard, Campanhas, Vendas e Ofertas recalculam com este aviso.
       window.dispatchEvent(new Event('scaletrack:meta-sync'))
       onClose()
-    } catch (e: any) { setError(e.message); setBusy('') }
+    } catch (e) { setError(errMessage(e)); setBusy('') }
   }
 
   return (

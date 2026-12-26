@@ -3,6 +3,7 @@
  * cada POST traz uma mensagem JSON-RPC e recebe a resposta em JSON. Autenticacao: OAuth (lib/mcp-oauth.ts).
  */
 import { creativeTests } from '../creatives/creative-tests'
+import { errMessage } from '../errors'
 import { getCreatives } from '../creatives/creatives'
 import { db, newId } from '../db'
 import type { McpAuth } from './mcp-oauth'
@@ -331,9 +332,9 @@ export async function handleRpc(ctx: Ctx, msg: RpcMessage) {
         const data = await tool.run(ctx, msg.params?.arguments ?? {})
         await log(true)
         return ok(msg.id, { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data })
-      } catch (e: any) {
+      } catch (e) {
         await log(false)
-        return ok(msg.id, { content: [{ type: 'text', text: e?.message || 'Erro ao consultar o ScaleTrack.' }], isError: true })
+        return ok(msg.id, { content: [{ type: 'text', text: errMessage(e) || 'Erro ao consultar o ScaleTrack.' }], isError: true })
       }
     }
     default:

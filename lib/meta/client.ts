@@ -1,3 +1,4 @@
+import { errMessage } from '../errors'
 export const META_API_VERSION = process.env.META_API_VERSION || 'v21.0'
 export const GRAPH = `https://graph.facebook.com/${META_API_VERSION}`
 export const VIDEO_GRAPH = `https://graph-video.facebook.com/${META_API_VERSION}`
@@ -74,8 +75,8 @@ export async function metaRequest<T>(url: string | URL, init: MetaRequestInit = 
         userTitle: e?.error_user_title,
         isTransient: Boolean(e?.is_transient),
       })
-    } catch (e: any) {
-      err = new MetaApiError(e?.message || 'falha de rede', { network: true })
+    } catch (e) {
+      err = new MetaApiError(errMessage(e) || 'falha de rede', { network: true })
       err.cause = e
     }
 

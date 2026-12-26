@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import { Field, Modal, money, num, usePanel, useQuery } from './ui'
 
 type Campaign = { id: string; name: string; account: string; active: boolean; spend: number }
@@ -54,7 +55,7 @@ export default function LinkLoose({ onClose }: { onClose: () => void }) {
       if (all) return onClose()
       // Sobrou campanha: segue aberta para a proxima oferta.
       setMarked(new Set()); setOffer(''); setName(''); setReload((v) => v + 1)
-    } catch (e: any) { setError(e.message) }
+    } catch (e) { setError(errMessage(e)) }
     setBusy(false)
   }
   const toggle = (id: string) => setMarked((m) => { const next = new Set(m); if (!next.delete(id)) next.add(id); return next })

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import { extractFacebookPageId, filterLaunchPages, type LaunchPageOption } from '@/lib/launch/launch'
 import Icon from '../../components/icons'
 
@@ -107,8 +108,8 @@ export default function PagePicker({
       setQuery('')
       setOpen(false)
       triggerRef.current?.focus()
-    } catch (err: any) {
-      setSaveError(err?.message || 'Não foi possível salvar a página.')
+    } catch (err) {
+      setSaveError(errMessage(err) || 'Não foi possível salvar a página.')
     } finally {
       setSaving(false)
     }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import Icon from '../../components/icons'
 import { Field, Modal, Switch, decimal, num } from '../../components/ui'
 
@@ -141,7 +142,7 @@ function AccountForm({ account: a, onClose, onSaved }: { account: Account; onClo
     try {
       await patch({ id: a.id, enabled: true, spendCurrency: currency, taxPercent: percent })
       await onSaved(a, isNew || currency !== currencyOf(a) || percent !== saved)
-    } catch (err: any) { setError(err.message); setBusy(false) }
+    } catch (err) { setError(errMessage(err)); setBusy(false) }
   }
 
   return (

@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { errMessage } from '@/lib/errors'
 import { useEffect, useState } from 'react'
 import { cachedJson, clearCachedJson } from '../../components/cached-json'
 import LinkOffer from '../../components/link-offer'
@@ -80,7 +81,7 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
       await sendOffer('PATCH', { dashboardId, id: o.id, status: next })
       clearCachedJson()
       await reload()
-    } catch (e: any) { setError(e.message) }
+    } catch (e) { setError(errMessage(e)) }
     setChanged(({ [o.id]: _, ...rest }) => rest)
   }
   const show = (v: string) => { setView(v); try { localStorage.setItem(VIEW_KEY, v) } catch {} }

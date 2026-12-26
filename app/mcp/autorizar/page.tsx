@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import Logo from '../../components/logo'
 
 /** Tela "Permitir" do OAuth do MCP. O proxy ja exigiu o login do painel antes de chegar aqui. */
@@ -34,8 +35,8 @@ export default function AuthorizePage() {
       const j = await r.json()
       if (!r.ok) throw new Error(j.error)
       window.location.href = j.redirect
-    } catch (e: any) {
-      setError(e?.message || 'Não foi possível concluir.')
+    } catch (e) {
+      setError(errMessage(e) || 'Não foi possível concluir.')
       setBusy(false)
     }
   }

@@ -1,4 +1,5 @@
 import { unseal } from '../auth/secret-box'
+import { errMessage } from '../errors'
 import { createHash } from 'crypto'
 import { db, initDb, newId } from '../db'
 import { GRAPH, MetaApiError, metaRequest } from './client'
@@ -234,8 +235,8 @@ async function sendEvent(row: any, pixels: Pixels): Promise<string | null> {
         }),
         headers: { 'Content-Type': 'application/json' },
       })
-    } catch (e: any) {
-      error = (e instanceof MetaApiError && e.userMessage) || e?.message || 'falha de rede'
+    } catch (e) {
+      error = (e instanceof MetaApiError && e.userMessage) || errMessage(e) || 'falha de rede'
     }
   }
   return error

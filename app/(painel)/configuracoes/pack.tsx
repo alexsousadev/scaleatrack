@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { errMessage } from '@/lib/errors'
 import Icon from '../../components/icons'
 import { usePanel } from '../../components/ui'
 
@@ -42,8 +43,8 @@ export default function ConfigPack() {
       const parsed = JSON.parse(await f.text())
       const j = await call({ pack: parsed, sections: ['rules', 'recovery', 'launchTemplates', 'criteria', 'goal'], apply: false })
       setPack(parsed); setPlan(j.plan); setChosen(j.plan.map((p: Plan) => p.section))
-    } catch (e: any) {
-      setError(e instanceof SyntaxError ? 'Arquivo não é um JSON válido.' : e.message)
+    } catch (e) {
+      setError(e instanceof SyntaxError ? 'Arquivo não é um JSON válido.' : errMessage(e))
     } finally { setBusy(false); if (file.current) file.current.value = '' }
   }
 
@@ -53,7 +54,7 @@ export default function ConfigPack() {
       const j = await call({ pack, sections: chosen, apply: true })
       setDone(`Importado: ${j.plan.map((p: Plan) => `${p.label} (${p.count})`).join(', ') || 'nada'}.`)
       setPlan(null); setPack(null)
-    } catch (e: any) { setError(e.message) } finally { setBusy(false) }
+    } catch (e) { setError(errMessage(e)) } finally { setBusy(false) }
   }
 
   return (

@@ -1,4 +1,5 @@
 import { db, initDb } from '../db'
+import { errMessage } from '../errors'
 import { buildDraft } from './launch-from-ad'
 import { LaunchError } from './launch-meta'
 import { buildRange, getAdObjects } from '../metrics'
@@ -38,8 +39,8 @@ export async function migrateWinners(input: MigrateInput): Promise<MigrateResult
       if (!best) throw new LaunchError('Nenhum anúncio com gasto nesta campanha.')
       const r = await buildDraft(dashboardId, best.id, { accountId, pageId, instagramId: input.instagramId, pixelId })
       out.push({ campaignId: id, name: w.name, launchId: r.id, warning: r.warning })
-    } catch (e: any) {
-      out.push({ campaignId: id, name: w.name, error: e?.message || 'Falha ao criar o rascunho.' })
+    } catch (e) {
+      out.push({ campaignId: id, name: w.name, error: errMessage(e) || 'Falha ao criar o rascunho.' })
     }
   }
   return out

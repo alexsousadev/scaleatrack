@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { errMessage } from '@/lib/errors'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import Icon from '../../components/icons'
@@ -169,7 +170,7 @@ function useSave(save: StepProps['save']) {
   const run = async (patch: Record<string, unknown>) => {
     setBusy(true)
     setError('')
-    try { await save(patch); return true } catch (e: any) { setError(e.message); return false } finally { setBusy(false) }
+    try { await save(patch); return true } catch (e) { setError(errMessage(e)); return false } finally { setBusy(false) }
   }
   return { busy, run, setError, message: error && <p role="alert" className="text-sm text-bad">{error}</p> }
 }
