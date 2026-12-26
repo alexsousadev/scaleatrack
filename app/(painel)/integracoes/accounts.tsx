@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import Icon from '../../components/icons'
-import { Field, Modal, Switch, decimal, num } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { Field, Modal, Switch, decimal, num } from '../../components/ui/ui'
 
 export type Account = {
   id: string; account_id: string; name: string | null; profile_name: string | null; business_name: string | null; currency: string; spend_currency_set: string | null; tax_percent: number

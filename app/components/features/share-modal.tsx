@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { isPrivate } from './private-mode'
-import { CopyBox, Field, Modal, usePanel } from './ui'
+import { CopyBox, Field, Modal, usePanel } from '../ui/ui'
 
 const DAYS: [number, string][] = [[1, '1 dia'], [7, '7 dias'], [30, '30 dias']]
 const KIND: Record<string, string> = { dre: 'Fechamento', offer: 'Oferta' }

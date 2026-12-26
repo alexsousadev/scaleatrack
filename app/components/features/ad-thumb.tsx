@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import Icon from './icons'
+import Icon from '../ui/icons'
 
 export type Media = { total?: number; kind: 'video' | 'image' | null; key: string | null; image: string | null; title: string | null; body: string | null }
 

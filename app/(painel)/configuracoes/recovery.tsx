@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Icon from '../../components/icons'
-import { Loading, Switch, money, usePanel } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { Loading, Switch, money, usePanel } from '../../components/ui/ui'
 import type { Lang, OfferLang, OfferRecovery, RecoveryMode, RecoverySettings, Template, VariantB } from '@/lib/recovery/recovery-plan'
 
 type MethodSeen = { platform: string; method: string; kind: string; label: string; orders: number; voucherLink: number; pixCode: number; pixPage: number; barcode: number; countries: string[] }

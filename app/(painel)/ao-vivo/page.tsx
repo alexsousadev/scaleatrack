@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Card, CardGroup, Loading, money, num, usePanel } from '../../components/ui'
+import { Card, CardGroup, Loading, money, num, usePanel } from '../../components/ui/ui'
 
 const EVERY = 15000
 

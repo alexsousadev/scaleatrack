@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { cachedJson } from '../../components/cached-json'
-import { Loading, Table, money, num, ratio, usePanel, useQuery } from '../../components/ui'
+import { cachedJson } from '../../components/ui/cached-json'
+import { Loading, Table, money, num, ratio, usePanel, useQuery } from '../../components/ui/ui'
 
 const GROUPS = [
   { id: 'utmCampaign', label: 'Campanha' },

@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import Icon from '../../components/icons'
-import { Field, Loading, Switch, usePanel } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { Field, Loading, Switch, usePanel } from '../../components/ui/ui'
 
 type Hook = { id: string; kind: string; name: string; host: string; chatId: string; events: string[]; active: boolean }
 

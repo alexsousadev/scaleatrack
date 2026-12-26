@@ -1,9 +1,9 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { cachedJson, clearCachedJson } from '../../components/cached-json'
-import Icon from '../../components/icons'
-import { Empty, Loading, Modal, Switch, usePanel } from '../../components/ui'
+import { cachedJson, clearCachedJson } from '../../components/ui/cached-json'
+import Icon from '../../components/ui/icons'
+import { Empty, Loading, Modal, Switch, usePanel } from '../../components/ui/ui'
 import { actionText, conditionsText, LEVELS, PERIODS, ruleSentence, whenText } from '@/lib/rules/rule-config'
 import BudgetCap from './cap'
 import RuleForm, { Preview, usePreview } from './form'

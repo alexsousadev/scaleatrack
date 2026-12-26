@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { errMessage } from '@/lib/errors'
 import { previewDuplicateNames, stripCopySuffix } from '@/lib/launch/launch'
-import { Field, Modal } from '../../components/ui'
+import { Field, Modal } from '../../components/ui/ui'
 
 export default function DuplicateDraftModal({
   dashboardId,

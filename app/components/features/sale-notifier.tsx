@@ -4,9 +4,9 @@ import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_SETTINGS, type NotificationSettings } from '@/lib/notifications/notification-settings'
 import { playSound, unlockAudio } from '@/lib/notifications/sale-sound'
-import Icon from './icons'
+import Icon from '../ui/icons'
 import { isPrivate } from './private-mode'
-import { usePanel } from './ui'
+import { usePanel } from '../ui/ui'
 
 type Notice = { id: number; dashboard_id: string; kind: string; title: string; body: string }
 

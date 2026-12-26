@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import Icon from '../../components/icons'
-import { Card, CardGroup, Empty, Field, Loading, Modal, Table, money, usePanel, useQuery } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { Card, CardGroup, Empty, Field, Loading, Modal, Table, money, usePanel, useQuery } from '../../components/ui/ui'
 
 const CATEGORIES: [string, string][] = [['ferramentas', 'Ferramentas'], ['proxy', 'Proxy / contingência'], ['dominio', 'Domínio'], ['equipe', 'Equipe'], ['iof', 'IOF'], ['outros', 'Outros']]
 const KINDS: [string, string][] = [['monthly', 'Mensal (rateio diário)'], ['one_time', 'Avulsa (uma vez)'], ['fixed', 'Fixa por dia']]

@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import { Field, Modal, usePanel } from '../../components/ui'
+import { Field, Modal, usePanel } from '../../components/ui/ui'
 
 export type OfferRow = {
   status: 'active' | 'paused'; id: string; name: string; products: string[]; pageUrl: string; checkoutPlatform: string; checkoutLinks: string[]; doneSteps: string[]; createdAt: string

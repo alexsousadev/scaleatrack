@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import Logo from '../../components/logo'
+import Logo from '../../components/ui/logo'
 
 /** Tela "Permitir" do OAuth do MCP. O proxy ja exigiu o login do painel antes de chegar aqui. */
 export default function AuthorizePage() {

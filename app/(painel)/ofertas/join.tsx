@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import Icon from '../../components/icons'
-import { Modal, num } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { Modal, num } from '../../components/ui/ui'
 import { sendOffer, type OfferRow, type OffersData } from './shared'
 
 const SMALL = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'en', 'em', 'para', 'por', 'con', 'com', 'sin', 'sem', 'bono', 'bonos', 'bonus', 'pacote', 'paquete', 'completo', 'visual'])

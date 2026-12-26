@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import Icon from './icons'
-import { usePanel } from './ui'
+import Icon from '../ui/icons'
+import { usePanel } from '../ui/ui'
 
 const lastRunKey = (dashboardId: string) => `scaletrack_meta_sync_${dashboardId}`
 function readLastRun(dashboardId: string) {

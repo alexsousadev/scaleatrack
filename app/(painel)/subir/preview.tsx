@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { CTAS, adHeadline, adMessage, type LaunchAd, type LaunchConfig } from '@/lib/launch/launch'
-import Icon from '../../components/icons'
+import Icon from '../../components/ui/icons'
 
 const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return 'seusite.com' } }
 

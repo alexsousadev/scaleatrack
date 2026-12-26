@@ -3,8 +3,8 @@
 import { extractAdTargetsFromDraft, parseCheckoutUrl, parsePastedSaleText } from '@/lib/orders/manual-order-parse'
 import type { Utms } from '@/lib/tracking/utm'
 import { useEffect, useMemo, useState } from 'react'
-import { clearCachedJson } from './cached-json'
-import { Field, Modal, usePanel } from './ui'
+import { clearCachedJson } from '../ui/cached-json'
+import { Field, Modal, usePanel } from '../ui/ui'
 
 type CampaignOption = {
   id: string

@@ -5,9 +5,9 @@ import { errMessage } from '@/lib/errors'
 import { LEVELS, ruleSentence, type Level } from '@/lib/rules/rule-config'
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
-import { cachedJson, clearCachedJson } from '../../components/cached-json'
-import Icon from '../../components/icons'
-import { Field, Modal, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui'
+import { cachedJson, clearCachedJson } from '../../components/ui/cached-json'
+import Icon from '../../components/ui/icons'
+import { Field, Modal, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui/ui'
 
 type ViewMode = 'profit' | 'compare' | 'sales' | 'heatmap'
 

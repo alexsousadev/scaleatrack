@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import ScaleButton from '../../components/scale-button'
-import { Empty, Loading, Modal, Switch, money, num, pct, ratio, usePanel } from '../../components/ui'
+import ScaleButton from '../../components/ui/scale-button'
+import { Empty, Loading, Modal, Switch, money, num, pct, ratio, usePanel } from '../../components/ui/ui'
 import Criteria from './criteria'
 
 type Creative = {

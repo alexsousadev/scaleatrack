@@ -4,8 +4,8 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import Breakdown from './breakdown'
 import OfferSchedule from './schedule'
-import Icon from '../../components/icons'
-import { decimal, money, num, pct, ratio } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { decimal, money, num, pct, ratio } from '../../components/ui/ui'
 
 const METHODS: Record<string, string> = { credit_card: 'Cartão', pix: 'Pix', boleto: 'Boleto', bank_slip: 'Boleto', billet: 'Boleto', paypal: 'PayPal', outro: 'Outro' }
 const SOURCES: Record<string, string> = { meta: 'Meta Ads', google: 'Google Ads', tiktok: 'TikTok Ads', kwai: 'Kwai Ads', organic: 'Orgânico', other: 'Outros' }

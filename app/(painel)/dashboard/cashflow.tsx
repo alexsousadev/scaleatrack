@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Loading, money, usePanel } from '../../components/ui'
+import { Loading, money, usePanel } from '../../components/ui/ui'
 
 const METHODS: [string, string][] = [['*', 'Qualquer'], ['pix', 'Pix'], ['credit_card', 'Cartão'], ['boleto', 'Boleto'], ['paypal', 'PayPal']]
 const methodName = (m: string) => METHODS.find(([k]) => k === m)?.[1] ?? m

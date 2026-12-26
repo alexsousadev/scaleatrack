@@ -1,9 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { cachedJson } from '../../components/cached-json'
-import Icon from '../../components/icons'
-import { Modal, Switch, money, usePanel } from '../../components/ui'
+import { cachedJson } from '../../components/ui/cached-json'
+import Icon from '../../components/ui/icons'
+import { Modal, Switch, money, usePanel } from '../../components/ui/ui'
 import type { Offer } from './types'
 
 type Item = { id: string; scope: 'offer' | 'account'; targetId: string; targetName: string; maxLossCents: number; action: 'pause' | 'notify'; active: boolean; lastFiredOn: string | null }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import { Field, Modal, money, num, usePanel, useQuery } from './ui'
+import { Field, Modal, money, num, usePanel, useQuery } from '../ui/ui'
 
 type Campaign = { id: string; name: string; account: string; active: boolean; spend: number }
 const NEW = 'new'

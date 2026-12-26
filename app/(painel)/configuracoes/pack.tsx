@@ -2,8 +2,8 @@
 
 import { useRef, useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import Icon from '../../components/icons'
-import { usePanel } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { usePanel } from '../../components/ui/ui'
 
 type Plan = { section: string; label: string; count: number; notes: string[] }
 

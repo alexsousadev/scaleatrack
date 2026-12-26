@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import Icon from '../../components/icons'
-import { Field, Loading, Modal, usePanel } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { Field, Loading, Modal, usePanel } from '../../components/ui/ui'
 import { prepStatus, type CalendarItem } from '@/lib/offers/opportunity-calendar'
 
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']

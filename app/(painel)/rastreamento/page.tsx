@@ -1,10 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { cachedJson, clearCachedJson } from '../../components/cached-json'
-import Icon from '../../components/icons'
-import ManualOrderModal from '../../components/manual-order-modal'
-import { Card, CardGroup, Field, Loading, Modal, Table, money, num, pct, usePanel, useQuery } from '../../components/ui'
+import { cachedJson, clearCachedJson } from '../../components/ui/cached-json'
+import Icon from '../../components/ui/icons'
+import ManualOrderModal from '../../components/features/manual-order-modal'
+import { Card, CardGroup, Field, Loading, Modal, Table, money, num, pct, usePanel, useQuery } from '../../components/ui/ui'
 
 const EVENT_LABELS: Record<string, string> = {
   PageView: 'Visita',

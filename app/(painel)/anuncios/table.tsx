@@ -2,14 +2,14 @@
 
 import { toCsv } from '@/lib/csv'
 import Link from 'next/link'
-import { cachedJson, clearCachedJson } from '../../components/cached-json'
-import Thumb, { type Media } from '../../components/ad-thumb'
-import Icon from '../../components/icons'
-import MetricGuide from '../../components/metric-guide'
+import { cachedJson, clearCachedJson } from '../../components/ui/cached-json'
+import Thumb, { type Media } from '../../components/features/ad-thumb'
+import Icon from '../../components/ui/icons'
+import MetricGuide from '../../components/ui/metric-guide'
 import { matchesMetricFilter, metricClass, metricValue, type MetricFilter } from '../../../lib/metric-thresholds'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AdPreview, { type PreviewTarget } from './preview'
-import { decimal, Empty, Loading, Modal, money, num, ratio, usePanel, useQuery } from '../../components/ui'
+import { decimal, Empty, Loading, Modal, money, num, ratio, usePanel, useQuery } from '../../components/ui/ui'
 
 type LevelId = 'account' | 'campaign' | 'adset' | 'ad'
 

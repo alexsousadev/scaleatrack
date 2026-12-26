@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import Icon from '../../components/icons'
-import { Empty, Field, Loading, Modal, usePanel } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { Empty, Field, Loading, Modal, usePanel } from '../../components/ui/ui'
 import { REF_KINDS } from '@/lib/offers/offer-refs'
 import type { OfferRow } from './shared'
 

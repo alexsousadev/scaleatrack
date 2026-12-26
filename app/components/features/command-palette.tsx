@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { usePanel } from './ui'
+import { usePanel } from '../ui/ui'
 
 type Item = { id: string; group: string; label: string; hint?: string; run: () => void }
 export type PaletteLink = { href: string; label: string }

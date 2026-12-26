@@ -1,9 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { finder } from '../../lib/mask-names'
-import Icon from './icons'
-import { usePanel } from './ui'
+import { finder } from '../../../lib/mask-names'
+import Icon from '../ui/icons'
+import { usePanel } from '../ui/ui'
 
 const KEY = 'rt_private', NAMES = 'rt_private_list', CHANGE = 'scaletrack:private'
 export const isPrivate = () => { try { return localStorage.getItem(KEY) === '1' } catch { return false } }

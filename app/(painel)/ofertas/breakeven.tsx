@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Field, Loading, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui'
+import { Field, Loading, money, num, pct, ratio, usePanel, useQuery } from '../../components/ui/ui'
 
 const parse = (v: string) => { const n = parseFloat(v.replace(',', '.')); return Number.isFinite(n) ? n : 0 }
 

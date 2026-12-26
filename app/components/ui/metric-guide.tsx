@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import Icon from './icons'
 import { money, pct } from './ui'
-import { metricClass, metricValue, BAND_CLASSES, BAND_LABELS, METRIC_RULES, type MetricFilter } from '../../lib/metric-thresholds'
+import { metricClass, metricValue, BAND_CLASSES, BAND_LABELS, METRIC_RULES, type MetricFilter } from '../../../lib/metric-thresholds'
 
 export default function MetricGuide({ onApply, current, currency = 'BRL' }: { onApply?: (filter: MetricFilter) => void; current?: any; currency?: string }) {
   const [metric, setMetric] = useState<MetricFilter['metric']>('')

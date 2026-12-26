@@ -3,14 +3,14 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
-import CommandPalette from '../components/command-palette'
-import MetaRefresh from '../components/meta-refresh'
-import Logo from '../components/logo'
-import Icon, { type IconName } from '../components/icons'
-import { OperationSwitcher } from '../components/operations'
-import PrivateMode, { PrivateButton } from '../components/private-mode'
-import SaleNotifier from '../components/sale-notifier'
-import { PanelProvider, RangePicker, usePanel } from '../components/ui'
+import CommandPalette from '../components/features/command-palette'
+import MetaRefresh from '../components/features/meta-refresh'
+import Logo from '../components/ui/logo'
+import Icon, { type IconName } from '../components/ui/icons'
+import { OperationSwitcher } from '../components/features/operations'
+import PrivateMode, { PrivateButton } from '../components/features/private-mode'
+import SaleNotifier from '../components/features/sale-notifier'
+import { PanelProvider, RangePicker, usePanel } from '../components/ui/ui'
 
 type NavChild = { href: string; tab: string; title: string; hint: string; icon?: IconName }
 type NavItem = { href: string; label: string; hint: string; short?: string; icon: IconName; children?: NavChild[] }

@@ -2,8 +2,8 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
-import Icon from '../../components/icons'
-import { Loading, num, usePanel } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { Loading, num, usePanel } from '../../components/ui/ui'
 
 type Level = 'account' | 'campaign'
 type Account = { id: string; name: string; enabled: number; linkedTo: string | null }

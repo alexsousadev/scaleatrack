@@ -1,9 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Icon, { type IconName } from '../../components/icons'
+import Icon, { type IconName } from '../../components/ui/icons'
 import AccountList, { type Account } from './accounts'
-import { Field, Loading, Modal, Switch, usePanel } from '../../components/ui'
+import { Field, Loading, Modal, Switch, usePanel } from '../../components/ui/ui'
 
 const URL_TEMPLATE =
   'utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}&utm_term={{placement}}&src={{site_source_name}}'

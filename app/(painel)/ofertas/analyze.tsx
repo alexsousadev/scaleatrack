@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import { usePanel } from '../../components/ui'
-import Icon from '../../components/icons'
+import { usePanel } from '../../components/ui/ui'
+import Icon from '../../components/ui/icons'
 import type { OfferRow } from './shared'
 
 const DAYS = 3

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { CopyBox, Loading, money, num, pct, ratio, useQuery } from '../../components/ui'
+import { CopyBox, Loading, money, num, pct, ratio, useQuery } from '../../components/ui/ui'
 
 const METHODS: Record<string, string> = { credit_card: 'Cartão', pix: 'Pix', boleto: 'Boleto', bank_slip: 'Boleto', billet: 'Boleto', paypal: 'PayPal', outro: 'Outro' }
 let regions: Intl.DisplayNames | null = null

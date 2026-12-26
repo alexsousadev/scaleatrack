@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import { Field, Modal, usePanel } from './ui'
+import { Field, Modal, usePanel } from '../ui/ui'
 
 async function call(method: string, body: object) {
   const res = await fetch('/api/offers', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)

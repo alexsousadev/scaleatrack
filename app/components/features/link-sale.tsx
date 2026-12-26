@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react'
 import { errMessage } from '@/lib/errors'
 import Thumb, { type Media } from './ad-thumb'
-import { clearCachedJson } from './cached-json'
-import Icon from './icons'
-import { Modal, money, usePanel } from './ui'
+import { clearCachedJson } from '../ui/cached-json'
+import Icon from '../ui/icons'
+import { Modal, money, usePanel } from '../ui/ui'
 
 type Campaign = { id: string; name: string; account: string; active: boolean; spend: number; offer: string | null; same: boolean }
 type Adset = { id: string; name: string; status: string | null; ads: { id: string; name: string; status: string | null }[] }

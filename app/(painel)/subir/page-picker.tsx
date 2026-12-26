@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { errMessage } from '@/lib/errors'
 import { extractFacebookPageId, filterLaunchPages, type LaunchPageOption } from '@/lib/launch/launch'
-import Icon from '../../components/icons'
+import Icon from '../../components/ui/icons'
 
 export default function PagePicker({
   value,

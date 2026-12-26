@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Loading, Table, num, pct, useQuery } from './ui'
+import { Loading, Table, num, pct, useQuery } from '../ui/ui'
 
 /** Dispositivo, parcelamento, Pix por hora e tempo ate a compra. Sem offer, mostra a operacao toda. */
 export default function AudiencePanel({ offer }: { offer?: string }) {

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { errMessage } from '@/lib/errors'
-import { Loading, Switch, usePanel } from '../../components/ui'
+import { Loading, Switch, usePanel } from '../../components/ui/ui'
 
 type LaunchPolicy = { enabled: boolean; allowActivate: boolean }
 type Data = {

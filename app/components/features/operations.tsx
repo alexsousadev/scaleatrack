@@ -3,8 +3,8 @@
 import Link from 'next/link'
 import { errMessage } from '@/lib/errors'
 import { useEffect, useRef, useState } from 'react'
-import Icon from './icons'
-import { Field, Modal, usePanel } from './ui'
+import Icon from '../ui/icons'
+import { Field, Modal, usePanel } from '../ui/ui'
 
 export const COLORS = ['#4d8dff', '#22c3a6', '#f0b429', '#f0627a', '#a67cf5', '#f58a42']
 export const colorOf = (d: any) => d?.color || COLORS[0]
