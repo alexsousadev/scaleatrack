@@ -25,7 +25,7 @@ export const SUGGEST_TOOLS: McpTool[] = [
     async run(ctx, a) {
       const o = await target(ctx.dashboardId, a.id, ['campaign', 'adset', 'ad'])
       if (o.effective_status !== 'ACTIVE') throw new Error('Este item não está no ar.')
-      const { id } = await createSuggestion(ctx.dashboardId, 'pause', { objectId: o.object_id, payload: { name: o.name, level: o.level }, reason: a.motivo })
+      const { id } = await createSuggestion(ctx.dashboardId, 'pause', { objectId: o.object_id, payload: { name: o.name, level: o.level }, reason: String(a.motivo ?? '') })
       return { sugestao: id, status: 'pendente', aviso: 'Aguardando aprovação na tela Sugestões da IA.' }
     },
   },
@@ -39,7 +39,7 @@ export const SUGGEST_TOOLS: McpTool[] = [
       if (!(Number(o.budget_cents) > 0)) throw new Error('O orçamento não fica neste nível. Tente a campanha ou o conjunto.')
       const valueCents = Math.round(Number(a.valor) * 100)
       if (!Number.isInteger(valueCents) || valueCents <= 0 || valueCents > 1e10) throw new Error('Informe um valor maior que zero.')
-      const { id } = await createSuggestion(ctx.dashboardId, 'budget', { objectId: o.object_id, payload: { name: o.name, level: o.level, fromCents: Number(o.budget_cents), valueCents }, reason: a.motivo })
+      const { id } = await createSuggestion(ctx.dashboardId, 'budget', { objectId: o.object_id, payload: { name: o.name, level: o.level, fromCents: Number(o.budget_cents), valueCents }, reason: String(a.motivo ?? '') })
       return { sugestao: id, status: 'pendente', aviso: 'Aguardando aprovação na tela Sugestões da IA.' }
     },
   },
@@ -51,7 +51,7 @@ export const SUGGEST_TOOLS: McpTool[] = [
       const name = String(a.nome ?? '').trim().slice(0, 120)
       if (!name) throw new Error('Informe o nome do rascunho.')
       const config = normalizeLaunch({ ...(a.config && typeof a.config === 'object' ? a.config : {}), name })
-      const { id } = await createSuggestion(ctx.dashboardId, 'draft', { payload: { name, config }, reason: a.motivo })
+      const { id } = await createSuggestion(ctx.dashboardId, 'draft', { payload: { name, config }, reason: String(a.motivo ?? '') })
       return { sugestao: id, status: 'pendente', aviso: 'Aguardando aprovação na tela Sugestões da IA.' }
     },
   },

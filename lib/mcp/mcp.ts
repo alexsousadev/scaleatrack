@@ -18,10 +18,11 @@ import { LAUNCH_TOOLS } from './mcp-launch'
 import { SUGGEST_TOOLS } from './mcp-suggest'
 import { listRules } from '../rules/rules'
 import { getTracking } from '../tracking/tracking'
+import { asObject } from '../json'
 
 const PROTOCOL = '2025-06-18'
 type Ctx = McpAuth
-type Args = Record<string, any>
+type Args = Record<string, unknown>
 
 /** Dinheiro sai em unidades (o banco guarda centavos). */
 const money = (cents: unknown) => (cents == null ? null : Math.round(Number(cents)) / 100)
@@ -30,11 +31,12 @@ const ratio = (v: unknown) => (v == null ? null : Math.round(Number(v) * 100) / 
 /* ---------------- periodo e oferta ---------------- */
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
+const dateArg = (v: unknown) => (typeof v === 'string' && DATE.test(v) ? v : undefined)
 const localDay = (tz: number, back = 0) => new Date(Date.now() + tz * 3600e3 - back * 864e5).toISOString().slice(0, 10)
 
 function period(ctx: Ctx, a: Args): { range: Range; from: string; to: string } {
-  const to = DATE.test(a.ate ?? '') ? a.ate : localDay(ctx.tzOffset)
-  const from = DATE.test(a.de ?? '') ? a.de : localDay(ctx.tzOffset, 2)
+  const to = dateArg(a.ate) ?? localDay(ctx.tzOffset)
+  const from = dateArg(a.de) ?? localDay(ctx.tzOffset, 2)
   if (from > to) throw new Error('"de" precisa ser antes de "ate".')
   return { range: buildRange(from, to, ctx.tzOffset), from, to }
 }
@@ -55,7 +57,7 @@ async function findOffer(ctx: Ctx, ref: unknown): Promise<Offer> {
   return hit
 }
 
-const offerRow = (r: any) => ({
+const offerRow = (r: { revenue?: number; spend?: number; profit?: number; sales?: number; pending?: number; refused?: number; roas?: number | null; campaigns?: number }) => ({
   receita: money(r.revenue ?? 0), gasto: money(r.spend ?? 0), lucro: money(r.profit ?? 0), vendas: r.sales ?? 0, pendentes: r.pending ?? 0, recusadas: r.refused ?? 0, roas: ratio(r.roas), campanhas: r.campaigns ?? 0,
 })
 
@@ -68,7 +70,7 @@ const PERIOD_PROPS = {
 const OFFER_PROP = { oferta: { type: 'string', description: 'Id ou nome da oferta (veja listar_ofertas).' } }
 
 /** write: modifica dados/sugestoes ou publica na Meta (conforme permissao em /conectar-ia). */
-export type McpTool = { name: string; description: string; inputSchema: any; write?: boolean; openWorld?: boolean; run: (ctx: Ctx, a: Args) => Promise<unknown> }
+export type McpTool = { name: string; description: string; inputSchema: Record<string, unknown>; write?: boolean; openWorld?: boolean; run: (ctx: Ctx, a: Args) => Promise<unknown> }
 type Tool = McpTool
 
 const TOOLS: Tool[] = [
@@ -116,7 +118,7 @@ const TOOLS: Tool[] = [
         periodo: { de: from, ate: to }, moeda: ctx.currency,
         total: funnel(total),
         por_dia: list.map((d, i) => ({ dia: d, ...funnel(perDay[i]) })),
-        eventos_meta: total.events.map((e: any) => ({ evento: e.event_name, enviados: Number(e.sent), na_fila: Number(e.pending), falharam: Number(e.failed), ultimo: e.last })),
+        eventos_meta: total.events.map((e) => ({ evento: e.event_name, enviados: Number(e.sent), na_fila: Number(e.pending), falharam: Number(e.failed), ultimo: e.last })),
         erros_meta: total.errors,
       }
     },
@@ -127,7 +129,7 @@ const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { ...OFFER_PROP, ...PERIOD_PROPS } },
     async run(ctx, a) {
       const offer = await findOffer(ctx, a.oferta)
-      const notes = await getOfferNotes(ctx.dashboardId, offer.id, DATE.test(a.de ?? '') ? a.de : undefined, DATE.test(a.ate ?? '') ? a.ate : undefined)
+      const notes = await getOfferNotes(ctx.dashboardId, offer.id, dateArg(a.de), dateArg(a.ate))
       return { oferta: offer.name, anotacoes: notes.map((n) => ({ data: n.date, texto: n.text })) }
     },
   },
@@ -146,8 +148,8 @@ const TOOLS: Tool[] = [
         custos: money(s.cost + s.tax + s.otherExpenses), pendente: money(s.pendingRevenue), recusado: money(s.refusedRevenue), reembolsado: money(s.refundedRevenue),
         ticket_medio: money(s.averageTicket), cpa: money(s.cpa), pedidos: s.ordersCount,
         funil_meta: s.metaFunnel,
-        produtos: (s.byProduct as any[]).map((p) => ({ ...p, revenue: money(p.revenue) })),
-        aprovacao_por_meio: (s.approvalByMethod as any[]).map((m) => ({ ...m, revenue: money(m.revenue) })),
+        produtos: s.byProduct.map((p) => ({ ...p, revenue: money(p.revenue) })),
+        aprovacao_por_meio: s.approvalByMethod.map((m) => ({ ...m, revenue: money(m.revenue) })),
       }
     },
   },
@@ -164,14 +166,14 @@ const TOOLS: Tool[] = [
     },
     async run(ctx, a) {
       const { range, from, to } = period(ctx, a)
-      const level = ['campaign', 'adset', 'ad'].includes(a.nivel) ? a.nivel : 'campaign'
+      const level = a.nivel === 'adset' || a.nivel === 'ad' ? a.nivel : 'campaign'
       const offer = a.oferta ? await findOffer(ctx, a.oferta) : null
       const scope = offer ? await offerScope(ctx.dashboardId, range, offer.name) : {}
       const rows = await getAdObjects(ctx.dashboardId, level, range, scope)
       const limit = Math.min(Math.max(Number(a.limite) || 30, 1), 100)
       return {
         periodo: { de: from, ate: to }, moeda: ctx.currency, nivel: level, oferta: offer?.name ?? 'todas', total_linhas: rows.length,
-        linhas: rows.slice(0, limit).map((r: any) => ({
+        linhas: rows.slice(0, limit).map((r) => ({
           id: r.id, nome: r.name, conta: r.accountName ?? null, status: r.status, gasto: money(r.spend), vendas: r.approvedOrders, pendentes: r.pendingOrders ?? 0, recusadas: r.refusedOrders ?? 0, valor_recusado: money(r.refusedRevenue ?? 0), checkouts: r.ic ?? 0, receita: money(r.revenue), lucro: money(r.profit),
           roas: ratio(r.roas), cpa: money(r.cpa), ctr: r.ctr ?? null, cpm: money(r.cpm), impressoes: r.impressions ?? null, cliques: r.clicks ?? null,
         })),
@@ -187,7 +189,7 @@ const TOOLS: Tool[] = [
       const offer = a.oferta ? await findOffer(ctx, a.oferta) : null
       const r = await getCreatives(ctx.dashboardId, range, ctx.tzOffset, {}, offer?.name ?? null)
       const limit = Math.min(Math.max(Number(a.limite) || 30, 1), 100)
-      const rows = r.ads.map((x: any) => ({ x, profit: x.revenue - x.cost - x.spend })).sort((p, q) => q.profit - p.profit)
+      const rows = r.ads.map((x) => ({ x, profit: x.revenue - x.cost - x.spend })).sort((p, q) => q.profit - p.profit)
       return {
         periodo: { de: from, ate: to }, moeda: ctx.currency, oferta: offer?.name ?? 'todas', total_linhas: rows.length,
         anuncios: rows.slice(0, limit).map(({ x, profit }) => ({
@@ -230,8 +232,8 @@ const TOOLS: Tool[] = [
         cobertura_vendas: t.coverage.map((c) => ({ origem: c.source, vendas: c.total, com_campanha: c.campaign, com_anuncio: c.ad, com_visitante: c.visitor })),
         visitas: { total: t.visits.total, visitantes: t.visits.visitors, com_fbp: t.visits.withFbp, com_fbclid: t.visits.clicks, com_fbc: t.visits.withFbc },
         anuncios_ativos: { total: t.adsTotal, verificados: t.adsChecked, sem_parametro: t.adIssues.length, lista: t.adIssues.slice(0, 30).map((x) => ({ id: x.id, nome: x.name, problema: x.problem })) },
-        eventos_capi: (t.queue as any[]).map((e) => ({ evento: e.event_name, enviados: Number(e.sent), na_fila: Number(e.pending), falharam: Number(e.failed) })),
-        erros_capi: (t.errors as any[]).map((e) => ({ erro: String(e.error).slice(0, 300), vezes: Number(e.total) })),
+        eventos_capi: t.queue.map((e) => ({ evento: e.event_name, enviados: Number(e.sent), na_fila: Number(e.pending), falharam: Number(e.failed) })),
+        erros_capi: t.errors.map((e) => ({ erro: String(e.error).slice(0, 300), vezes: Number(e.total) })),
       }
     },
   },
@@ -272,7 +274,7 @@ const TOOLS: Tool[] = [
       const scope = offer ? await offerScope(ctx.dashboardId, range, offer.name) : {}
       const args: SqlArgs = [ctx.dashboardId, range.fromUtc, range.toUtc]
       let where = `o.dashboard_id = ? AND o.created_at BETWEEN ? AND ?`
-      if (['paid', 'waiting_payment', 'refused', 'refunded', 'chargedback'].includes(a.status)) { where += ` AND o.status = ?`; args.push(a.status) }
+      if (typeof a.status === 'string' && ['paid', 'waiting_payment', 'refused', 'refunded', 'chargedback'].includes(a.status)) { where += ` AND o.status = ?`; args.push(a.status) }
       if (scope.orderIds) { where += ` AND o.id IN (SELECT value FROM json_each(?))`; args.push(JSON.stringify(scope.orderIds)) }
       args.push(Math.min(Math.max(Number(a.limite) || 50, 1), 200))
       const r = await db.execute({
@@ -299,7 +301,7 @@ const TOOLS: Tool[] = [
 
 /* ---------------- JSON-RPC ---------------- */
 
-type RpcMessage = { jsonrpc: '2.0'; id?: string | number | null; method?: string; params?: any }
+type RpcMessage = { jsonrpc: '2.0'; id?: string | number | null; method?: string; params?: unknown }
 
 const ok = (id: RpcMessage['id'], result: unknown) => ({ jsonrpc: '2.0', id, result })
 const fail = (id: RpcMessage['id'], code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } })
@@ -308,10 +310,11 @@ const fail = (id: RpcMessage['id'], code: number, message: string) => ({ jsonrpc
 export async function handleRpc(ctx: Ctx, msg: RpcMessage) {
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(msg?.id, -32600, 'Requisição inválida')
   if (msg.id === undefined) return null
+  const params = asObject(msg.params)
   switch (msg.method) {
     case 'initialize':
       return ok(msg.id, {
-        protocolVersion: typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : PROTOCOL,
+        protocolVersion: typeof params.protocolVersion === 'string' ? params.protocolVersion : PROTOCOL,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'scaletrack', title: 'ScaleTrack', version: '1.0.0' },
         instructions: 'Dados de vendas e tráfego pago do ScaleTrack. Pedidos recusados (recusadas / status "refused") e pendentes não entram na receita nem no lucro, mas sinalizam interesse real naquele anúncio/criativo/campanha. As ferramentas sugerir_* só criam sugestões pendentes em Sugestões da IA. As ferramentas de subida (opcoes_subida, midias_conta, subir_midia, criar_rascunho, duplicar_rascunho, publicar_campanha) exigem permissão ativada em Conectar IA e publicam pausadas por padrão; estrutura "single" cria 1-1-X (1 campanha, 1 conjunto, vários anúncios) em CBO ou ABO. Datas no fuso do painel; padrão: últimos 3 dias. Dinheiro em unidades da moeda informada. Comece por listar_ofertas ou opcoes_subida.',
@@ -321,8 +324,8 @@ export async function handleRpc(ctx: Ctx, msg: RpcMessage) {
     case 'tools/list':
       return ok(msg.id, { tools: TOOLS.map(({ name, description, inputSchema, write, openWorld }) => ({ name, description, inputSchema, annotations: write ? { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: Boolean(openWorld) } : { readOnlyHint: true, openWorldHint: Boolean(openWorld) } })) })
     case 'tools/call': {
-      const tool = TOOLS.find((t) => t.name === msg.params?.name)
-      if (!tool) return fail(msg.id, -32602, `Ferramenta desconhecida: ${msg.params?.name}`)
+      const tool = TOOLS.find((t) => t.name === params.name)
+      if (!tool) return fail(msg.id, -32602, `Ferramenta desconhecida: ${String(params.name)}`)
       const started = Date.now()
       // Atividade: so quando, quem, qual ferramenta e se deu certo. Nunca os argumentos nem a resposta.
       const log = (success: boolean) => db.execute({
@@ -330,7 +333,7 @@ export async function handleRpc(ctx: Ctx, msg: RpcMessage) {
         args: [newId(), ctx.dashboardId, ctx.tokenId, ctx.clientName, tool.name, success ? 1 : 0, Date.now() - started],
       }).catch(() => {})
       try {
-        const data = await tool.run(ctx, msg.params?.arguments ?? {})
+        const data = await tool.run(ctx, asObject(params.arguments))
         await log(true)
         return ok(msg.id, { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data })
       } catch (e) {

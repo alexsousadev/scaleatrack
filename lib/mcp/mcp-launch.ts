@@ -1,6 +1,7 @@
 import { checkLaunchBudgetCap } from '../rules/budget-cap'
 import { typedRows, type DbRow } from '../db/query'
 import { errHelp, errMessage } from '../errors'
+import { asObject } from '../json'
 import { db, initDb, newId } from '../db'
 import { PRESETS, dailyTotal, emptyLaunch, launchPlan, launchProblems, normalizeLaunch, type LaunchConfig } from '../launch/launch'
 import { duplicateLaunchDrafts } from '../launch/launch-drafts'
@@ -240,7 +241,7 @@ export const LAUNCH_TOOLS: McpTool[] = [
 
       const offer = a.oferta ? await resolveOffer(ctx.dashboardId, a.oferta) : null
       let accountCurrency = ctx.currency
-      const wantedAccount = String(a.conta ?? a.config?.accountId ?? baseConfig.accountId ?? '').trim()
+      const wantedAccount = String(a.conta ?? asObject(a.config).accountId ?? baseConfig.accountId ?? '').trim()
       if (wantedAccount) {
         const accRow = typedRows<DbRow>(await db.execute({
           sql: `SELECT currency FROM ad_accounts WHERE dashboard_id = ? AND account_id = ? AND platform = 'meta'`,
@@ -364,7 +365,7 @@ export const LAUNCH_TOOLS: McpTool[] = [
       }
 
       const deadline = Date.now() + 38000
-      const resultados: any[] = []
+      const resultados: Record<string, unknown>[] = []
       for (const launchId of list) {
         if (Date.now() > deadline) {
           resultados.push({ id: launchId, status: 'pendente', mensagem: 'Tempo limite da chamada atingido. Chame publicar_campanha novamente para continuar.' })
