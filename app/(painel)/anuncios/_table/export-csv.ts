@@ -1,11 +1,12 @@
+import type { AdRow } from './types'
 import { toCsv } from '@/lib/csv'
 import { LevelId, ColumnKey } from './columns'
 import { verdict } from './helpers'
 
-export function exportCsvFile(level: LevelId, visibleColumns: ColumnKey[], filtered: any[]) {
+export function exportCsvFile(level: LevelId, visibleColumns: ColumnKey[], filtered: AdRow[]) {
     const headers = ['nome', ...(level !== 'account' ? ['conta'] : []), 'status', ...visibleColumns]
     const body = filtered.map((r) => {
-      const line: any[] = [r.name, ...(level !== 'account' ? [r.accountName || ''] : []), r.status || '']
+      const line: (string | number)[] = [r.name, ...(level !== 'account' ? [r.accountName || ''] : []), r.status || '']
       visibleColumns.forEach((k) => {
         switch (k) {
           case 'bid':

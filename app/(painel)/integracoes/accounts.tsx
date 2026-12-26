@@ -7,7 +7,7 @@ import { Field, Modal, Switch, decimal, num } from '../../components/ui/ui'
 
 export type Account = {
   id: string; account_id: string; name: string | null; profile_name: string | null; business_name: string | null; currency: string; spend_currency_set: string | null; tax_percent: number
-  account_status: number | null; enabled: number; active_campaigns: number; offers: string[]
+  account_status: number | null; enabled: number; active_campaigns: number; offers: string[]; token_expires_at?: string | null
 }
 const usable = (a: Account) => a.account_status == null || Number(a.account_status) === 1
 const currencyOf = (a: Account) => a.spend_currency_set || a.currency

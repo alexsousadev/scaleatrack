@@ -2,14 +2,14 @@
 
 import { money } from '../../components/ui/ui'
 import { MODES } from './_schedule/constants'
-import { useSchedule } from './_schedule/use-schedule'
+import { useSchedule, type ScheduleData } from './_schedule/use-schedule'
 import ScheduleRuleModal from './_schedule/rule-modal'
 import ShiftCards from './_schedule/shift-cards'
 import HeatmapView from './_schedule/heatmap-view'
 import HoursChart from './_schedule/hours-chart'
 import Insights from './_schedule/insights'
 
-export default function OfferSchedule(props: { data: any; offer: string }) {
+export default function OfferSchedule(props: { data: ScheduleData; offer: string }) {
   const s = useSchedule(props)
   const { data, offer, currency, suggestion, selectedOfferId, setUserMode, ruleModalOpen, setRuleModalOpen, mode, missing, hasAnyActivity } = s
   return (

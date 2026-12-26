@@ -61,7 +61,7 @@ export default function ListView({ t }: { t: TableCtx }) {
                     <div className="flex min-w-[220px] max-w-[260px] items-center gap-2 sm:min-w-[300px] sm:max-w-[360px] md:min-w-[420px] md:max-w-[520px] md:gap-2.5 lg:min-w-[460px] lg:max-w-[560px]">
                       {level !== 'account' && <input type="checkbox" checked={selected.has(r.id)} onClick={(e) => e.stopPropagation()} onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n })} aria-label={`Selecionar ${r.name}`} className="h-4 w-4 shrink-0" />}
                       {level === 'account' ? <span className={`h-2 w-2 shrink-0 rounded-full ${r.status === 'ACTIVE' ? 'bg-good' : 'bg-line'}`} /> : (
-                        <Power on={on} live={live} busy={switching.has(r.id)} locked={['ARCHIVED', 'DELETED'].includes(r.status) || !r.ownStatus} name={r.name} onToggle={() => (on ? void turn(r, false) : setAsking(r))} />
+                        <Power on={on} live={live} busy={switching.has(r.id)} locked={['ARCHIVED', 'DELETED'].includes(r.status ?? '') || !r.ownStatus} name={r.name} onToggle={() => (on ? void turn(r, false) : setAsking(r))} />
                       )}
                       <div className="min-w-0 flex-1">
                         {childLevel(level)
@@ -89,7 +89,7 @@ export default function ListView({ t }: { t: TableCtx }) {
                       )}
                       {level !== 'account' && (
                         <div className="hidden shrink-0 items-center gap-0.5 md:flex">
-                          {(level === 'campaign' || level === 'adset') && <button type="button" onClick={(e) => { e.stopPropagation(); setCopying(r) }} aria-label={`Duplicar ${r.name}`} title="Duplicar" disabled={['ARCHIVED', 'DELETED'].includes(r.status)} className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg disabled:opacity-40"><Icon name="copy" /></button>}
+                          {(level === 'campaign' || level === 'adset') && <button type="button" onClick={(e) => { e.stopPropagation(); setCopying(r) }} aria-label={`Duplicar ${r.name}`} title="Duplicar" disabled={['ARCHIVED', 'DELETED'].includes(r.status ?? '')} className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg disabled:opacity-40"><Icon name="copy" /></button>}
                           <button type="button" onClick={(e) => { e.stopPropagation(); open(r) }} aria-label={`Ver anúncio de ${r.name}`} title="Ver anúncio" className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-ink hover:text-fg"><Icon name="eye" /></button>
                         </div>
                       )}
@@ -118,7 +118,7 @@ export default function ListView({ t }: { t: TableCtx }) {
                   {isCol('ctr') && <Td cls={metricClass('ctr', r.ctr)}>{pct(r.ctr)}</Td>}
                   {isCol('cpm') && <Td>{r.cpm == null ? '-' : money(r.cpm, currency)}</Td>}
                   {isCol('impressions') && <Td>{num(r.impressions)}</Td>}
-                  {isCol('frequency') && <Td cls={r.frequency > 2.5 ? 'font-semibold text-bad' : ''}>{r.frequency == null ? '-' : decimal(r.frequency, 2)}</Td>}
+                  {isCol('frequency') && <Td cls={(r.frequency ?? 0) > 2.5 ? 'font-semibold text-bad' : ''}>{r.frequency == null ? '-' : decimal(r.frequency, 2)}</Td>}
                   {isCol('assisted') && <Td muted={!r.assisted}>{num(r.assisted)}</Td>}
                   {isCol('clicks') && <Td>{num(r.clicks)}</Td>}
                   {isCol('visits') && <Td>{num(r.visits)}</Td>}

@@ -1,3 +1,4 @@
+import type { AdRow } from './types'
 import { useEffect, useState } from 'react'
 import type { PreviewTarget } from '../preview'
 import { usePanel } from '../../../components/ui/ui'
@@ -28,7 +29,7 @@ export function useMetaTable({ offer, onStatusChange }: { offer: string; onStatu
     } catch {}
   }, [visibleColumns])
 
-  const open = (row: any) => { if (level !== 'account') setPreview({ id: String(row.id), level, name: row.name }) }
+  const open = (row: AdRow) => { if (level !== 'account') setPreview({ id: String(row.id), level, name: row.name }) }
 
   function openCustomizeModal() {
     setTempColumns([...visibleColumns])

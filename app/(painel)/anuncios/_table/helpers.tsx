@@ -1,3 +1,4 @@
+import type { AdRow } from './types'
 import Icon from '../../../components/ui/icons'
 import { useState } from 'react'
 import { decimal, Modal, money } from '../../../components/ui/ui'
@@ -8,7 +9,7 @@ export function pct(v: number | null | undefined) {
   return `${decimal(v * 100, 2)}%`
 }
 
-export function verdict(r: any) {
+export function verdict(r: AdRow) {
   if (r.decision) {
     const d = String(r.decision).toLowerCase()
     let cls = 'text-muted'
@@ -34,7 +35,7 @@ export function childLevel(level: LevelId): LevelId | null {
   return null
 }
 
-export function bidOrBudgetLabel(r: any, currency: string, edit?: (kind: 'budget' | 'bid') => void) {
+export function bidOrBudgetLabel(r: AdRow, currency: string, edit?: (kind: 'budget' | 'bid') => void) {
   const budget = Number(r.budget || r.dailyBudget || r.lifetimeBudget || 0)
   const bid = Number(r.bidAmount || 0)
   const editable = (kind: 'budget' | 'bid', value: number, children: React.ReactNode) => edit
@@ -73,7 +74,7 @@ export function Power({ on, live, busy, locked, name, onToggle }: { on: boolean;
   )
 }
 
-export function DuplicateModal({ row, level, currency, onClose, onSubmit }: { row: any; level: string; currency: string; onClose: () => void; onSubmit: (row: any, budget: string, mode: 'paused' | 'tomorrow') => void }) {
+export function DuplicateModal({ row, level, currency, onClose, onSubmit }: { row: AdRow; level: string; currency: string; onClose: () => void; onSubmit: (row: AdRow, budget: string, mode: 'paused' | 'tomorrow') => void }) {
   const [budget, setBudget] = useState('')
   const [mode, setMode] = useState<'paused' | 'tomorrow'>('paused')
   return (

@@ -1,3 +1,5 @@
+import type { Rule } from '@/lib/rules/rules'
+import type { RuleConfig } from '@/lib/rules/rule-config'
 import { buildScheduleRules, isOutsideActiveWindow, localHourNow, type ScheduleRuleSuggestion } from '@/lib/rules/hourly-schedule'
 import { errMessage } from '@/lib/errors'
 import { LEVELS, ruleSentence, type Level } from '@/lib/rules/rule-config'
@@ -6,6 +8,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { clearCachedJson } from '../../../components/ui/cached-json'
 import { Field, Modal, money, num, pct, ratio, usePanel } from '../../../components/ui/ui'
 import { padHour } from './constants'
+
+type ExistingRule = Pick<Rule, 'enabled' | 'offerId' | 'name' | 'config'> & { offerIds?: string[] }
 
 export default function ScheduleRuleModal({
   suggestion,
@@ -24,7 +28,7 @@ export default function ScheduleRuleModal({
 }) {
   const { dashboardId } = usePanel()
   const [offers, setOffers] = useState<{ id: string; name: string }[]>([])
-  const [existingRules, setExistingRules] = useState<any[]>([])
+  const [existingRules, setExistingRules] = useState<ExistingRule[]>([])
   const [loading, setLoading] = useState(true)
   const [offerId, setOfferId] = useState(initialOfferId ?? '')
   const [level, setLevel] = useState<Level>('campaign')
@@ -82,7 +86,7 @@ export default function ScheduleRuleModal({
     setBusy(true)
     setError('')
     try {
-      const createOne = async (payload: { name: string; config: any }) => {
+      const createOne = async (payload: { name: string; config: RuleConfig }) => {
         const res = await fetch('/api/rules', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

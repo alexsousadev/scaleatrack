@@ -6,6 +6,7 @@ import type { TableCtx } from './use-meta-table'
 
 export default function TableToolbar({ t }: { t: TableCtx }) {
   const { level, trail, status, setStatus, search, setSearch, setMetricFilter, rows, selected, setSelected, filtered, current, parent, goToLevel, backTo, resetToCampaigns, picked, notice, setNotice, setPausing, turn, view, pickView, setVisibleColumns, openCustomizeModal, exportCsv } = t
+  const undo = notice?.undo
   return (
         <>
           <div className="tabs" role="tablist" aria-label="Nível">
@@ -62,7 +63,7 @@ export default function TableToolbar({ t }: { t: TableCtx }) {
           {notice && (
             <div role={notice.bad ? 'alert' : 'status'} className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-2.5 text-sm ${notice.bad ? 'border-bad/40 bg-bad/10 text-bad' : 'border-line bg-panel-2'}`}>
               <span className="min-w-0 flex-1">{notice.text}</span>
-              {notice.undo && <button type="button" onClick={() => turn(notice.undo, true)} className="btn">Desfazer</button>}
+              {undo && <button type="button" onClick={() => turn(undo, true)} className="btn">Desfazer</button>}
               <button type="button" onClick={() => setNotice(null)} aria-label="Fechar aviso" className="rounded-md p-1 text-muted hover:text-fg"><Icon name="close" className="h-4 w-4" /></button>
             </div>
           )}

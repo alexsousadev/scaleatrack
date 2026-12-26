@@ -1,16 +1,27 @@
+import type { RawHourRow } from '@/lib/rules/hourly-schedule'
 import { buildHourlySchedule, suggestScheduleRule, type DaypartId, type HourBucket } from '@/lib/rules/hourly-schedule'
 import { useEffect, useMemo, useState } from 'react'
 import { cachedJson } from '../../../components/ui/cached-json'
 import { useQuery } from '../../../components/ui/ui'
 import type { ViewMode } from './constants'
 
-export function useSchedule({ data, offer }: { data: any; offer: string }) {
+export type HeatCell = { dow: number; hour: number; profit?: number; sales?: number; revenue?: number; spend?: number }
+export type ScheduleData = {
+  currency?: string
+  hours?: RawHourRow[]
+  offers?: { id: string; name: string }[]
+  summary?: { spend?: number }
+  hourlySpend?: number
+  tzOffset?: number
+}
+
+export function useSchedule({ data, offer }: { data: ScheduleData; offer: string }) {
   const query = useQuery()
   const currency = data.currency || 'BRL'
   const analysis = useMemo(() => buildHourlySchedule(data.hours || []), [data.hours])
   const suggestion = useMemo(() => suggestScheduleRule(analysis), [analysis])
   const selectedOfferId = useMemo(
-    () => (offer ? (data.offers || []).find((o: any) => o.name === offer)?.id ?? null : null),
+    () => (offer ? (data.offers || []).find((o) => o.name === offer)?.id ?? null : null),
     [data.offers, offer],
   )
   const [userMode, setUserMode] = useState<ViewMode | null>(null)
@@ -21,16 +32,16 @@ export function useSchedule({ data, offer }: { data: any; offer: string }) {
   const mode: ViewMode = userMode ?? (analysis.totalSpend > 0 ? 'profit' : 'sales')
   const missing = Number(data.summary?.spend || 0) - Number(data.hourlySpend || 0)
 
-  const [heatCells, setHeatCells] = useState<{ key: string; cells: any[] } | null>(null)
+  const [heatCells, setHeatCells] = useState<{ key: string; cells: HeatCell[] } | null>(null)
   const [heatError, setHeatError] = useState('')
-  const [activeCell, setActiveCell] = useState<{ name: string; dow: number; hour: number; cell?: any } | null>(null)
+  const [activeCell, setActiveCell] = useState<{ name: string; dow: number; hour: number; cell?: HeatCell } | null>(null)
   const heatKey = `${query}|${offer}`
 
   useEffect(() => {
     if (mode !== 'heatmap' || !query) return
     let active = true
     const url = `/api/metrics/heatmap?${query}${offer ? `&offer=${encodeURIComponent(offer)}` : ''}`
-    cachedJson(url, (j: any) => {
+    cachedJson(url, (j: { cells?: HeatCell[] }) => {
       if (!active) return
       setHeatCells({ key: heatKey, cells: j.cells || [] })
       setHeatError('')
@@ -52,11 +63,11 @@ export function useSchedule({ data, offer }: { data: any; offer: string }) {
   const hasAnyActivity = analysis.totalSales > 0 || analysis.totalRevenue > 0 || analysis.totalSpend > 0
 
   const heatMap = useMemo(
-    () => new Map((heatCells?.key === heatKey ? heatCells.cells : []).map((c: any) => [`${c.dow}:${c.hour}`, c])),
+    () => new Map((heatCells?.key === heatKey ? heatCells.cells : []).map((c) => [`${c.dow}:${c.hour}`, c])),
     [heatCells, heatKey],
   )
   const heatMax = useMemo(
-    () => Math.max(1, ...(heatCells?.key === heatKey ? heatCells.cells : []).map((c: any) => Math.abs(Number(c.profit || 0)))),
+    () => Math.max(1, ...(heatCells?.key === heatKey ? heatCells.cells : []).map((c) => Math.abs(Number(c.profit || 0)))),
     [heatCells, heatKey],
   )
   return { data, offer, query, currency, analysis, suggestion, selectedOfferId, userMode, setUserMode, selectedShift, setSelectedShift, activeHour, setActiveHour, ruleModalOpen, setRuleModalOpen, mode, missing, heatCells, setHeatCells, heatError, setHeatError, activeCell, setActiveCell, heatKey, selectedDef, inSelectedShift, focusedHour, maxPosProfit, maxNegProfit, maxRevenue, maxSpend, maxSales, hasAnyActivity, heatMap, heatMax }

@@ -1,3 +1,4 @@
+import type { AdRow, AdRowPatch } from './types'
 import { cachedJson } from '../../../components/ui/cached-json'
 import type { Media } from '../../../components/features/ad-thumb'
 import { matchesMetricFilter, metricValue, type MetricFilter } from '../../../../lib/metric-thresholds'
@@ -15,11 +16,11 @@ export function useTableData({ offer, dashboardId }: { offer: string; dashboardI
   const [metricFilter, setMetricFilter] = useState<MetricFilter>({ metric: '', band: '' })
   const [sortField, setSortField] = useState<string>('spend')
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
-  const [rows, setRows] = useState<any[]>([])
+  const [rows, setRows] = useState<AdRow[]>([])
   const [loading, setLoading] = useState(true)
   const [media, setMedia] = useState<Record<string, Media>>({})
   /** Trocas feitas aqui, ate a lista vir de novo do servidor. */
-  const [changed, setChanged] = useState<Record<string, Record<string, any>>>({})
+  const [changed, setChanged] = useState<Record<string, AdRowPatch>>({})
   const [selected, setSelected] = useState<Set<string>>(new Set())
 
   useEffect(() => {
@@ -69,21 +70,20 @@ export function useTableData({ offer, dashboardId }: { offer: string; dashboardI
     }
 
     return [...list].sort((a, b) => {
-      let va: any = a[sortField]
-      let vb: any = b[sortField]
-
       if (sortField === 'name') {
-        va = String(a.name || '')
-        vb = String(b.name || '')
-        return sortOrder === 'asc' ? va.localeCompare(vb) : vb.localeCompare(va)
+        const na = String(a.name || '')
+        const nb = String(b.name || '')
+        return sortOrder === 'asc' ? na.localeCompare(nb) : nb.localeCompare(na)
       }
 
+      let va: number
+      let vb: number
       if (sortField === 'bid') {
         va = Number(a.budget || a.bidAmount || 0)
         vb = Number(b.budget || b.bidAmount || 0)
       } else {
-        va = Number(va || 0)
-        vb = Number(vb || 0)
+        va = Number((a as Record<string, unknown>)[sortField] || 0)
+        vb = Number((b as Record<string, unknown>)[sortField] || 0)
       }
 
       return sortOrder === 'asc' ? va - vb : vb - va
@@ -142,7 +142,7 @@ export function useTableData({ offer, dashboardId }: { offer: string; dashboardI
     setTrail([])
   }
 
-  function drill(row: any) {
+  function drill(row: AdRow) {
     const nextLevel = childLevel(level)
     if (!nextLevel) return
     setTrail([...trail, { level, id: row.id, name: row.name }])

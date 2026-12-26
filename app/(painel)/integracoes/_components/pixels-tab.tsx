@@ -1,12 +1,15 @@
+import type { PixelRow, PixelTargetRow } from '@/lib/db/types'
 import { useEffect, useState } from 'react'
 import { Field, Modal } from '../../../components/ui/ui'
 import { Panel, CopyButton, Badge, Info } from './shared'
 
+export type PixelItem = PixelRow & { targets?: (Partial<PixelTargetRow> & { capi_token_suffix?: string })[] }
+
 export function PixelsTab({ dashboardId }: { dashboardId: string }) {
-  const [pixels, setPixels] = useState<any[]>([])
+  const [pixels, setPixels] = useState<PixelItem[]>([])
   const [trackingDomain, setTrackingDomain] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
-  const [editing, setEditing] = useState<any | null>(null)
+  const [editing, setEditing] = useState<PixelItem | null>(null)
   const [msg, setMsg] = useState('')
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
   const scriptOrigin = trackingDomain ? `https://${trackingDomain}` : origin
@@ -52,7 +55,7 @@ export function PixelsTab({ dashboardId }: { dashboardId: string }) {
     setModalOpen(true)
   }
 
-  function openEdit(pixel: any) {
+  function openEdit(pixel: PixelItem) {
     const target = pixel.targets?.[0] || {}
     setEditing(pixel)
     setForm({
@@ -228,7 +231,7 @@ export function PixelsTab({ dashboardId }: { dashboardId: string }) {
   )
 }
 
-export function PixelCard({ pixel, dashboardId, snippet, onToggle, onEdit, onRemove }: { pixel: any; dashboardId: string; snippet: string; onToggle: (enabled: boolean) => void; onEdit: () => void; onRemove: () => void }) {
+export function PixelCard({ pixel, dashboardId, snippet, onToggle, onEdit, onRemove }: { pixel: PixelItem; dashboardId: string; snippet: string; onToggle: (enabled: boolean) => void; onEdit: () => void; onRemove: () => void }) {
   const target = pixel.targets?.[0] || {}
   const [testing, setTesting] = useState(false)
   const ruleLabel = pixel.ic_detection_type === 'button_text_match' ? 'Texto' : pixel.ic_detection_type === 'button_css_match' ? 'CSS' : 'URL'

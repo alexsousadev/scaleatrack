@@ -1,4 +1,4 @@
-import Icon from '../../../components/ui/icons'
+import Icon, { type IconName } from '../../../components/ui/icons'
 import { Field } from '../../../components/ui/ui'
 import { useState } from 'react'
 
@@ -58,10 +58,10 @@ export function PixelKit({ id }: { id: string }) {
   )
 }
 
-export function TreeRow({ depth, icon, thumb, name, meta, action, strong, active, onClick }: { depth: 0 | 1 | 2; icon: string; thumb?: string; name: string; meta?: string; action?: React.ReactNode; strong?: boolean; active?: boolean; onClick?: () => void }) {
+export function TreeRow({ depth, icon, thumb, name, meta, action, strong, active, onClick }: { depth: 0 | 1 | 2; icon: IconName; thumb?: string; name: string; meta?: string; action?: React.ReactNode; strong?: boolean; active?: boolean; onClick?: () => void }) {
   return (
     <div onClick={onClick} className={`group relative flex min-h-10 items-center gap-2 border-b border-line py-1.5 pr-2 transition-colors last:border-b-0 ${onClick ? 'cursor-pointer' : ''} ${active ? 'bg-brand/15 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-brand' : 'hover:bg-panel-2/60'}`} style={{ paddingLeft: 10 + depth * 18 }}>
-      {thumb ? <img src={thumb} alt="" className="h-7 w-7 shrink-0 rounded object-cover" /> : <Icon name={icon as any} className={`h-4 w-4 shrink-0 ${depth === 0 ? 'text-brand' : 'text-muted'}`} />}
+      {thumb ? <img src={thumb} alt="" className="h-7 w-7 shrink-0 rounded object-cover" /> : <Icon name={icon} className={`h-4 w-4 shrink-0 ${depth === 0 ? 'text-brand' : 'text-muted'}`} />}
       {onClick ? <button type="button" onClick={(e) => { e.stopPropagation(); onClick() }} aria-current={active ? 'true' : undefined} className={`min-w-0 flex-1 truncate text-left ${strong ? 'font-medium' : ''}`} title={name}>{name}</button>
                : <span className={`min-w-0 flex-1 truncate ${strong ? 'font-medium' : ''}`} title={name}>{name}</span>}
       {meta && <span className="shrink-0 text-xs tabular-nums text-muted">{meta}</span>}
@@ -91,9 +91,9 @@ export function Node({ name, done, muted }: { name: string; done: boolean; muted
 
 export const list = <T,>(keys: T[], names: [T, string][]) => { const all = keys.map((k) => names.find(([x]) => x === k)?.[1] ?? String(k)); return all.length > 4 ? `${all.slice(0, 3).join(', ')} e mais ${all.length - 3}` : all.join(', ') }
 
-export const LevelTitle = ({ icon, kind, text }: { icon: string; kind: string; text: string }) => (
+export const LevelTitle = ({ icon, kind, text }: { icon: IconName; kind: string; text: string }) => (
   <div className="flex items-center gap-3">
-    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-brand/15 text-brand"><Icon name={icon as any} className="h-[18px] w-[18px]" /></span>
+    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-brand/15 text-brand"><Icon name={icon} className="h-[18px] w-[18px]" /></span>
     <span className="min-w-0"><span className="block text-xs uppercase tracking-wide text-muted">{kind}</span><span className="block truncate text-lg font-semibold">{text}</span></span>
   </div>
 )

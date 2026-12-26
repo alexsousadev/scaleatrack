@@ -1,3 +1,4 @@
+import type { AdRow, AdRowPatch, TableNotice, EditingAmount } from './types'
 import { clearCachedJson } from '../../../components/ui/cached-json'
 import { useState } from 'react'
 import { decimal, money } from '../../../components/ui/ui'
@@ -5,17 +6,17 @@ import { decimal, money } from '../../../components/ui/ui'
 export function useTableActions({ dashboardId, currency, setChanged, setSelected, picked, onStatusChange }: {
   dashboardId: string
   currency: string
-  setChanged: React.Dispatch<React.SetStateAction<Record<string, Record<string, any>>>>
+  setChanged: React.Dispatch<React.SetStateAction<Record<string, AdRowPatch>>>
   setSelected: React.Dispatch<React.SetStateAction<Set<string>>>
-  picked: any[]
+  picked: AdRow[]
   onStatusChange?: () => void
 }) {
   const [switching, setSwitching] = useState<Set<string>>(new Set())
-  const [asking, setAsking] = useState<any>(null)
-  const [copying, setCopying] = useState<any>(null)
-  const [notice, setNotice] = useState<{ text: string; bad?: boolean; undo?: any } | null>(null)
+  const [asking, setAsking] = useState<AdRow | null>(null)
+  const [copying, setCopying] = useState<AdRow | null>(null)
+  const [notice, setNotice] = useState<TableNotice | null>(null)
   const [pausing, setPausing] = useState(false)
-  const [editing, setEditing] = useState<{ row: any; kind: 'budget' | 'bid'; from: number; text: string; saving: boolean; error: string } | null>(null)
+  const [editing, setEditing] = useState<EditingAmount | null>(null)
 
   function notifyStatusChange() {
     clearCachedJson('/api/metrics/campaigns')
@@ -24,7 +25,7 @@ export function useTableActions({ dashboardId, currency, setChanged, setSelected
     onStatusChange?.()
   }
 
-  async function turn(row: any, on: boolean) {
+  async function turn(row: AdRow, on: boolean) {
     setAsking(null)
     setNotice(null)
     setSwitching((s) => new Set(s).add(row.id))
@@ -38,7 +39,7 @@ export function useTableActions({ dashboardId, currency, setChanged, setSelected
     setSwitching((s) => { const next = new Set(s); next.delete(row.id); return next })
   }
 
-  async function duplicate(row: any, budget: string, mode: 'paused' | 'tomorrow') {
+  async function duplicate(row: AdRow, budget: string, mode: 'paused' | 'tomorrow') {
     const cents = budget.trim() ? Math.round(Number(budget.replace(',', '.')) * 100) : null
     if (cents != null && !(cents > 0)) { setNotice({ bad: true, text: 'Orçamento inválido.' }); return }
     setCopying(null)
@@ -54,7 +55,7 @@ export function useTableActions({ dashboardId, currency, setChanged, setSelected
     return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0
   }
 
-  function startEdit(row: any, kind: 'budget' | 'bid') {
+  function startEdit(row: AdRow, kind: 'budget' | 'bid') {
     const from = kind === 'bid' ? Number(row.bidAmount) : Number(row.budget || row.dailyBudget || row.lifetimeBudget)
     setNotice(null)
     setEditing({ row, kind, from, text: decimal(from / 100, 2), saving: false, error: '' })

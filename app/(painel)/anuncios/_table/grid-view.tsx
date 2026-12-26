@@ -21,7 +21,7 @@ export default function GridView({ t }: { t: TableCtx }) {
               </button>
               <div className="flex flex-1 flex-col gap-3 p-3">
                 <div className="flex items-start gap-2">
-                  <Power on={on} live={live} busy={switching.has(r.id)} locked={['ARCHIVED', 'DELETED'].includes(r.status) || !r.ownStatus} name={r.name} onToggle={() => (on ? void turn(r, false) : setAsking(r))} />
+                  <Power on={on} live={live} busy={switching.has(r.id)} locked={['ARCHIVED', 'DELETED'].includes(r.status ?? '') || !r.ownStatus} name={r.name} onToggle={() => (on ? void turn(r, false) : setAsking(r))} />
                   <div className="min-w-0 flex-1">
                     <button type="button" onClick={() => (childLevel(level) ? drill(r) : open(r))} className="block w-full break-words text-left text-sm font-medium leading-snug hover:underline" title={r.name}>{r.name}</button>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">

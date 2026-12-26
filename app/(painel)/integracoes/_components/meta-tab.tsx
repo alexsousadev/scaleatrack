@@ -67,7 +67,7 @@ export function MetaTab({ dashboardId }: { dashboardId: string }) {
 
   const active = accounts.filter((a) => a.enabled).length
   const facebook = () => { window.location.href = `/api/integrations/meta-oauth/start?dashboardId=${encodeURIComponent(dashboardId)}` }
-  const expiries = accounts.map((a: any) => a.token_expires_at).filter(Boolean).sort()
+  const expiries = accounts.map((a) => a.token_expires_at).filter(Boolean).sort()
   const soonest = expiries[0] ? new Date(expiries[0]) : null
   const daysLeft = soonest ? Math.ceil((soonest.getTime() - Date.now()) / 864e5) : null
   return (
