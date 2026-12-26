@@ -14,6 +14,8 @@ export type NormalizedItem = {
 
 export type NormalizedOrder = {
   externalId: string
+  /** Outros ids que a plataforma usa para o mesmo pedido (checkout, transacao...): ligam o aviso pendente ao pago. */
+  aliases?: string[]
   status: OrderStatus
   paymentMethod?: string | null
   installments?: number | null
@@ -189,8 +191,49 @@ export function extractUtms(payload: any, extraRoots: string[] = []): { utms: Ut
   return { utms: utms as Utms, clickIds, visitorId: normalizeVisitorId(visitorId) }
 }
 
+/**
+ * Status que quase todo gateway usa com o mesmo sentido. Cada adaptador espalha isto e acrescenta o que e so dele.
+ * AUTHORIZED fica de fora de proposito: em cartao pode ser so pre-autorizacao, ainda sem captura.
+ */
+export const COMMON_STATUS: Record<string, OrderStatus> = {
+  PAID: 'paid', APPROVED: 'paid', CONFIRMED: 'paid', SUCCEEDED: 'paid', SUCCESS: 'paid', CAPTURED: 'paid',
+  PAYMENT_APPROVED: 'paid', PAID_OUT: 'paid', COMPLETED: 'paid', SETTLED: 'paid',
+  PENDING: 'waiting_payment', WAITING_PAYMENT: 'waiting_payment', AWAITING_PAYMENT: 'waiting_payment', PENDING_PAYMENT: 'waiting_payment', PROCESSING: 'waiting_payment',
+  REFUSED: 'refused', DECLINED: 'refused', FAILED: 'refused', REJECTED: 'refused', EXPIRED: 'refused',
+  CANCELED: 'refused', CANCELLED: 'refused', VOIDED: 'refused',
+  REFUNDED: 'refunded', REVERSED: 'refunded',
+  CHARGEBACK: 'chargedback', CHARGEDBACK: 'chargedback', CHARGED_BACK: 'chargedback',
+}
+
+/** Ids distintos (texto) achados nos caminhos dados, na ordem. */
+export function idsFrom(payload: any, paths: string[]): string[] {
+  const out: string[] = []
+  for (const path of paths) {
+    const v = pick(payload, [path])
+    if (v == null || typeof v === 'object') continue
+    const id = String(v).trim()
+    if (id && !out.includes(id)) out.push(id)
+  }
+  return out
+}
+
 export function mapStatus(raw: string | undefined | null, table: Record<string, OrderStatus>): OrderStatus | null {
   if (!raw) return null
-  const key = String(raw).toUpperCase().replace(/[\s-]/g, '_')
+  const key = String(raw).trim().toUpperCase().replace(/[\s-]+/g, '_')
   return table[key] ?? null
+}
+
+const STATUS_PATHS = ['event', 'status', 'type', 'order_status', 'webhook_event_type', 'data.status', 'data.event', 'order.status', 'payment.status', 'data.purchase.status', 'data.payment.status']
+
+/** Textos que parecem status/evento no payload, para registrar o que o painel nao soube ler. */
+export function rawStatuses(payload: any): string[] {
+  const out: string[] = []
+  for (const path of STATUS_PATHS) {
+    const v = pick(payload, [path])
+    if (typeof v === 'string' || typeof v === 'number') {
+      const t = String(v).trim()
+      if (t && !out.includes(t)) out.push(t)
+    }
+  }
+  return out
 }

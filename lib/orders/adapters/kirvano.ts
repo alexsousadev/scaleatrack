@@ -1,6 +1,7 @@
-import { NormalizedOrder, OrderStatus, currencyIn, extractUtms, mapStatus, pick, toCents, toIso } from './base'
+import { COMMON_STATUS, NormalizedOrder, OrderStatus, currencyIn, idsFrom, extractUtms, mapStatus, pick, toCents, toIso } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
+  ...COMMON_STATUS,
   SALE_APPROVED: 'paid',
   APPROVED: 'paid',
   SALE_REFUSED: 'refused',
@@ -12,6 +13,9 @@ const STATUS: Record<string, OrderStatus> = {
   PIX_GENERATED: 'waiting_payment',
   BANK_SLIP_GENERATED: 'waiting_payment',
   PENDING: 'waiting_payment',
+  PIX_EXPIRED: 'refused',
+  BANK_SLIP_EXPIRED: 'refused',
+  SALE_CANCELED: 'refused',
   // Carrinho abandonado nao e pedido: sem boleto/Pix gerado, nao entra como pendente nem vira Purchase.
 }
 
@@ -33,6 +37,7 @@ export function normalizeKirvano(payload: any): NormalizedOrder | null {
 
   return {
     externalId: String(externalId),
+    aliases: idsFrom(payload, ['sale_id', 'checkout_id', 'id']),
     status,
     paymentMethod: normalizeMethod(pick(payload, ['payment.method', 'payment_method'])),
     installments: Number(pick(payload, ['payment.installments'])) || null,
@@ -58,7 +63,7 @@ export function normalizeKirvano(payload: any): NormalizedOrder | null {
     visitorId,
 
     createdAt: toIso(pick(payload, ['created_at'])),
-    approvedAt: status === 'paid' ? toIso(pick(payload, ['payment.finished_at', 'finished_at', 'created_at'])) : null,
+    approvedAt: status === 'paid' ? toIso(pick(payload, ['payment.finished_at', 'finished_at', 'approved_at'])) : null,
     refundedAt: status === 'refunded' || status === 'chargedback' ? toIso(pick(payload, ['updated_at', 'created_at'])) : null,
 
     items: products.length

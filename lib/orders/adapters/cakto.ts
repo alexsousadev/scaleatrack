@@ -1,7 +1,8 @@
 import { normalizeVisitorId } from '../../tracking/attribution'
-import { NormalizedOrder, OrderStatus, currencyIn, extractUtms, mapStatus, pick, toCents, toIso } from './base'
+import { COMMON_STATUS, NormalizedOrder, OrderStatus, currencyIn, idsFrom, extractUtms, mapStatus, pick, toCents, toIso } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
+  ...COMMON_STATUS,
   PURCHASE_APPROVED: 'paid',
   PAID: 'paid',
   APPROVED: 'paid',
@@ -17,6 +18,13 @@ const STATUS: Record<string, OrderStatus> = {
   BOLETO_GERADO: 'waiting_payment',
   PICPAY_GERADO: 'waiting_payment',
   OPENFINANCE_NUBANK_GERADO: 'waiting_payment',
+  PIX_EXPIRADO: 'refused',
+  BOLETO_VENCIDO: 'refused',
+  BOLETO_EXPIRADO: 'refused',
+  PICPAY_EXPIRADO: 'refused',
+  OPENFINANCE_NUBANK_EXPIRADO: 'refused',
+  PURCHASE_CANCELED: 'refused',
+  SUBSCRIPTION_RENEWAL_REFUSED: 'refused',
 }
 
 function mergeCheckoutUrl(
@@ -97,6 +105,7 @@ export function normalizeCakto(payload: any): NormalizedOrder | null {
 
   return {
     externalId: String(externalId),
+    aliases: idsFrom(data, ['id', 'transaction_id', 'order_id', 'refId']),
     status,
     paymentMethod: normalizeMethod(pick(data, ['paymentMethod', 'payment_method'])),
     installments: Number(pick(data, ['installments'])) || null,
@@ -123,7 +132,7 @@ export function normalizeCakto(payload: any): NormalizedOrder | null {
     visitorId,
 
     createdAt: toIso(pick(data, ['createdAt', 'created_at'])),
-    approvedAt: status === 'paid' ? toIso(pick(data, ['paidAt', 'approvedAt', 'createdAt'])) : null,
+    approvedAt: status === 'paid' ? toIso(pick(data, ['paidAt', 'approvedAt', 'updatedAt'])) : null,
     refundedAt: status === 'refunded' || status === 'chargedback' ? toIso(pick(data, ['refundedAt', 'updatedAt'])) : null,
 
     items,

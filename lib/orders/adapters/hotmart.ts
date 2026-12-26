@@ -1,6 +1,7 @@
-import { NormalizedOrder, OrderStatus, extractUtms, mapStatus, pick, toCents, toIso } from './base'
+import { COMMON_STATUS, NormalizedOrder, OrderStatus, extractUtms, idsFrom, mapStatus, pick, toCents, toIso } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
+  ...COMMON_STATUS,
   PURCHASE_APPROVED: 'paid',
   PURCHASE_COMPLETE: 'paid',
   APPROVED: 'paid',
@@ -23,6 +24,10 @@ const STATUS: Record<string, OrderStatus> = {
   PRE_ORDER: 'waiting_payment',
   PROCESSING_TRANSACTION: 'waiting_payment',
   UNDER_ANALISYS: 'waiting_payment',
+  UNDER_ANALYSIS: 'waiting_payment',
+  DELAYED: 'waiting_payment',
+  BLOCKED: 'refused',
+  PURCHASE_BLOCKED: 'refused',
   WAITING_PAYMENT: 'waiting_payment',
   STARTED: 'waiting_payment',
 }
@@ -88,6 +93,7 @@ export function normalizeHotmart(payload: any): NormalizedOrder | null {
 
   return {
     externalId: String(externalId),
+    aliases: idsFrom(purchase, ['transaction', 'order_ref']),
     status,
     paymentMethod: normalizeMethod(pick(purchase, ['payment.type'])),
     installments: Number(pick(purchase, ['payment.installments_number'])) || null,

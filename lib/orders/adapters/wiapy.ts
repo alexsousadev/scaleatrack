@@ -1,6 +1,7 @@
-import { currencyIn, extractUtms, mapStatus, toIso, type NormalizedOrder, type OrderStatus } from './base'
+import { COMMON_STATUS, currencyIn, extractUtms, mapStatus, toIso, type NormalizedOrder, type OrderStatus } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
+  ...COMMON_STATUS,
   UNPAID: 'waiting_payment',
   PAID: 'paid',
   CREDIT_CARD_DECLINED: 'refused',
@@ -24,6 +25,7 @@ export function normalizeWiapy(payload: any): NormalizedOrder | null {
 
   return {
     externalId: payment.id,
+    aliases: [payment.id],
     status,
     paymentMethod: payment.payment_method ?? null,
     installments: Number(payment.installments) || null,
@@ -47,7 +49,7 @@ export function normalizeWiapy(payload: any): NormalizedOrder | null {
     fbc: payload.tracking?.fbc ?? null,
     utms, clickIds, visitorId,
     createdAt,
-    approvedAt: status === 'paid' ? toIso(payment.dt_update || payment.dt_create) : null,
+    approvedAt: status === 'paid' ? toIso(payment.dt_update) : null,
     refundedAt: status === 'refunded' || status === 'chargedback' ? toIso(payment.dt_update) : null,
     items: [
       {

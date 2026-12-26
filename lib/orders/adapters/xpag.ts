@@ -1,6 +1,7 @@
-import { currencyIn, extractUtms, mapStatus, toCents, toIso, type NormalizedOrder, type OrderStatus } from './base'
+import { COMMON_STATUS, currencyIn, idsFrom, extractUtms, mapStatus, toCents, toIso, type NormalizedOrder, type OrderStatus } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
+  ...COMMON_STATUS,
   PAID: 'paid',
   CONFIRMED: 'paid',
   APPROVED: 'paid',
@@ -19,6 +20,9 @@ const EVENT: Record<string, OrderStatus> = {
   'checkout.paid': 'paid',
   'checkout.refunded': 'refunded',
   'checkout.chargeback': 'chargedback',
+  'checkout.expired': 'refused',
+  'checkout.failed': 'refused',
+  'checkout.canceled': 'refused',
 }
 
 /**
@@ -55,6 +59,7 @@ export function normalizeXpag(payload: any): NormalizedOrder | null {
 
   return {
     externalId: String(externalId),
+    aliases: idsFrom(order, ['reference', 'id']),
     status,
     paymentMethod: order.method ? String(order.method).toLowerCase() : null,
     installments: Number(order.installments) || null,
@@ -75,7 +80,7 @@ export function normalizeXpag(payload: any): NormalizedOrder | null {
     fbc: tracking.fbc || null,
     utms, clickIds, visitorId,
     createdAt: xpagTime(order.created_at, payload.sent_at),
-    approvedAt: status === 'paid' ? xpagTime(order.paid_at || order.created_at, payload.sent_at) : null,
+    approvedAt: status === 'paid' ? xpagTime(order.paid_at, payload.sent_at) : null,
     refundedAt: status === 'refunded' || status === 'chargedback' ? xpagTime(order.refunded_at || payload.sent_at, payload.sent_at) : null,
     items: [
       {

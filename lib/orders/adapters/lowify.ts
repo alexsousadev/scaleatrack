@@ -1,7 +1,10 @@
-import { currencyIn, extractUtms, mapStatus, toCents, toIso, type NormalizedOrder, type OrderStatus } from './base'
+import { COMMON_STATUS, currencyIn, extractUtms, mapStatus, toCents, toIso, type NormalizedOrder, type OrderStatus } from './base'
 
 // Formato dos exemplos de webhook fornecidos pela Lowify no painel.
 const STATUS: Record<string, OrderStatus> = {
+  ...COMMON_STATUS,
+  'SALE.EXPIRED': 'refused', 'SALE.CANCELED': 'refused', 'SALE.CANCELLED': 'refused', 'SALE.REFUSED': 'refused',
+  'SALE.APPROVED': 'paid', 'SALE.CHARGEBACK': 'chargedback', 'SALE.CHARGEDBACK': 'chargedback',
   'SALE.PENDING': 'waiting_payment', PENDING: 'waiting_payment',
   'SALE.PAID': 'paid', PAID: 'paid',
   'SALE.REFUNDED': 'refunded', REFUNDED: 'refunded',

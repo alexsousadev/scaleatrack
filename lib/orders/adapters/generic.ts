@@ -4,19 +4,35 @@ import { normalizeWiapy } from './wiapy'
 import { normalizeKiwify } from './kiwify'
 import { normalizeCakto } from './cakto'
 import { normalizeXpag } from './xpag'
-import { NormalizedOrder, OrderStatus, currencyIn, extractUtms, mapStatus, pick, toCents, toIso } from './base'
+import { COMMON_STATUS, NormalizedOrder, OrderStatus, currencyIn, extractUtms, idsFrom, mapStatus, pick, toCents, toIso } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
-  PAID: 'paid',
-  APPROVED: 'paid',
-  COMPLETED: 'paid',
-  REFUSED: 'refused',
-  DECLINED: 'refused',
-  REFUNDED: 'refunded',
-  CHARGEBACK: 'chargedback',
-  CHARGEDBACK: 'chargedback',
-  WAITING_PAYMENT: 'waiting_payment',
-  PENDING: 'waiting_payment',
+  ...COMMON_STATUS,
+  PIX_GENERATED: 'waiting_payment',
+  BOLETO_GENERATED: 'waiting_payment',
+  PIX_EXPIRED: 'refused',
+  BOLETO_EXPIRED: 'refused',
+}
+
+/**
+ * AUTHORIZED e ambiguo: em cartao e so pre-autorizacao. O adaptador aberto nao ve a captura,
+ * entao conta como paga, salvo se o aviso disser que ainda nao foi capturada (captured/capture = false).
+ */
+function genericStatus(payload: any): OrderStatus | null {
+  const raws = [pick(payload, ['status']), pick(payload, ['event']), pick(payload, ['data.status']), pick(payload, ['data.event'])]
+  for (const raw of raws) {
+    if (typeof raw !== 'string') continue
+    // "order.paid", "payment.approved": o que vem depois do ultimo ponto.
+    for (const text of [raw, raw.split('.').pop() as string]) {
+      if (text.trim().toUpperCase() === 'AUTHORIZED') {
+        const captured = pick(payload, ['captured', 'capture', 'data.captured'])
+        return captured === false || String(captured).toLowerCase() === 'false' ? 'waiting_payment' : 'paid'
+      }
+      const mapped = mapStatus(text, STATUS)
+      if (mapped) return mapped
+    }
+  }
+  return null
 }
 
 /**
@@ -30,7 +46,7 @@ export function normalizeGeneric(payload: any): NormalizedOrder | null {
     payload?.data &&
     typeof payload.data === 'object' &&
     (payload.data.paymentMethod || payload.data.offer_type || payload.data.checkoutUrl ||
-      /^(purchase_approved|purchase_refused|pix_gerado|boleto_gerado|picpay_gerado|openfinance_nubank_gerado|refund|chargeback|checkout_abandonment)$/i.test(String(payload.event || '')))
+      /^(purchase_approved|purchase_refused|pix_gerado|boleto_gerado|picpay_gerado|openfinance_nubank_gerado|pix_expirado|boleto_vencido|boleto_expirado|refund|chargeback|checkout_abandonment)$/i.test(String(payload.event || '')))
   ) return normalizeCakto(payload)
   if (payload?.order && typeof payload.order === 'object' && /^checkout\./.test(String(payload.event || ''))) return normalizeXpag(payload)
   if (payload?.data?.purchase?.transaction) return normalizeHotmart(payload)
@@ -39,7 +55,7 @@ export function normalizeGeneric(payload: any): NormalizedOrder | null {
   const externalId = pick(payload, ['order_id', 'orderId', 'transaction_id', 'id', 'data.id'])
   if (!externalId) return null
 
-  const status = mapStatus(pick(payload, ['status', 'event', 'data.status']), STATUS)
+  const status = genericStatus(payload)
   if (!status) return null
 
   const { utms, clickIds, visitorId } = extractUtms(payload)
@@ -48,6 +64,7 @@ export function normalizeGeneric(payload: any): NormalizedOrder | null {
 
   return {
     externalId: String(externalId),
+    aliases: idsFrom(payload, ['order_id', 'orderId', 'transaction_id', 'id', 'data.id']),
     status,
     paymentMethod: (pick(payload, ['payment_method', 'paymentMethod']) as string) ?? null,
     installments: Number(pick(payload, ['installments'])) || null,
@@ -73,7 +90,7 @@ export function normalizeGeneric(payload: any): NormalizedOrder | null {
     visitorId,
 
     createdAt: toIso(pick(payload, ['created_at', 'createdAt', 'date'])),
-    approvedAt: status === 'paid' ? toIso(pick(payload, ['paid_at', 'approved_at', 'created_at'])) : null,
+    approvedAt: status === 'paid' ? toIso(pick(payload, ['paid_at', 'approved_at'])) : null,
     refundedAt: null,
 
     items: [

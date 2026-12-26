@@ -1,6 +1,7 @@
-import { NormalizedOrder, OrderStatus, centsOrCents, currencyIn, extractUtms, mapStatus, pick, toCents, toIso } from './base'
+import { COMMON_STATUS, NormalizedOrder, OrderStatus, centsOrCents, idsFrom, currencyIn, extractUtms, mapStatus, pick, toCents, toIso } from './base'
 
 const STATUS: Record<string, OrderStatus> = {
+  ...COMMON_STATUS,
   PAID: 'paid',
   APPROVED: 'paid',
   ORDER_APPROVED: 'paid',
@@ -8,6 +9,9 @@ const STATUS: Record<string, OrderStatus> = {
   WAITING_PAYMENT: 'waiting_payment',
   PENDING: 'waiting_payment',
   BOLETO_GENERATED: 'waiting_payment',
+  BILLET_CREATED: 'waiting_payment',
+  PIX_CREATED: 'waiting_payment',
+  ORDER_PENDING: 'waiting_payment',
   PIX_GENERATED: 'waiting_payment',
   SUBSCRIPTION_LATE: 'waiting_payment',
   REFUSED: 'refused',
@@ -53,6 +57,7 @@ export function normalizeKiwify(payload: any): NormalizedOrder | null {
 
   return {
     externalId: String(externalId),
+    aliases: idsFrom(payload, ['order_id', 'order_ref']),
     status,
     paymentMethod: normalizeMethod(pick(payload, ['payment_method', 'Payment.method'])),
     installments: Number(pick(payload, ['installments', 'payment_installments'])) || null,
@@ -79,7 +84,7 @@ export function normalizeKiwify(payload: any): NormalizedOrder | null {
     visitorId,
 
     createdAt: toIso(pick(payload, ['created_at', 'order_created_at'])),
-    approvedAt: status === 'paid' ? toIso(pick(payload, ['approved_date', 'updated_at', 'created_at'])) : null,
+    approvedAt: status === 'paid' ? toIso(pick(payload, ['approved_date', 'updated_at'])) : null,
     refundedAt: status === 'refunded' || status === 'chargedback' ? toIso(pick(payload, ['refunded_at', 'updated_at', 'created_at'])) : null,
 
     items: [
