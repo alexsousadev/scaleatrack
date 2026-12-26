@@ -11,7 +11,7 @@ import { AnalyzeAllOffers } from './analyze'
 import PageLink from '../../components/ui/page-link'
 import { hostingerWebsite } from '@/lib/hostinger'
 import JoinOffers, { joinable } from './join'
-import { STEPS, OfferForm, doneCount, sendOffer, type OfferRow, type OffersData } from './shared'
+import { OfferForm, doneCount, stepsFor, sendOffer, type OfferRow, type OffersData } from './shared'
 
 type Result = { revenue: number; spend: number; profit: number; sales: number; pending?: number; refused?: number; roas: number | null }
 type Results = { currency: string; results: Record<string, Result>; query: string }
@@ -241,7 +241,7 @@ function OfferCard({ offer: o, result: r, ready, currency, status, onStatus, sim
       <div className="flex flex-1 flex-col p-4 md:p-5">
         <div className="flex items-center justify-between gap-2">
           <Status value={status} name={o.name} onChange={onStatus} />
-          {done < STEPS.length && <span className="tag rounded-full bg-warn/15 py-1 text-warn">{done} de {STEPS.length} etapas</span>}
+          {done < stepsFor(o).length && <span className="tag rounded-full bg-warn/15 py-1 text-warn">{done} de {stepsFor(o).length} etapas</span>}
         </div>
         <h2 className="mt-3 line-clamp-2 min-h-12 font-semibold" title={o.name}><Link href={`/ofertas?id=${o.id}`} className="hover:underline">{o.name}</Link></h2>
         <PageLink url={o.pageUrl} fallback={o.adLanding} className="mt-1" />

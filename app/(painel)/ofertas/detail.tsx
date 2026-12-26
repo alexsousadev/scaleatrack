@@ -15,7 +15,8 @@ import ShareModal from '../../components/features/share-modal'
 import AudiencePanel from '../../components/features/audience-panel'
 import PageLink from '../../components/ui/page-link'
 import { hostingerWebsite } from '@/lib/hostinger'
-import { OfferForm, STEPS, doneCount, sendOffer, stepDone, type OfferRow, type OffersData, type StepId } from './shared'
+import { OrganicReport, OrganicStep } from './organic'
+import { OfferForm, TRAFFIC_LABEL, doneCount, optionalStep, sendOffer, stepDone, stepsComplete, stepsFor, type OfferRow, type OffersData, type StepId } from './shared'
 
 const URL_TEMPLATE =
   'utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}&utm_term={{placement}}&src={{site_source_name}}'
@@ -36,7 +37,8 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
   const { dashboardId } = usePanel()
   const router = useRouter()
   const done = doneCount(offer)
-  const complete = done === STEPS.length
+  const complete = stepsComplete(offer)
+  const paid = offer.trafficMode !== 'organic' || !!offer.pixel
   const [tab, setTab] = useState(complete ? 'resumo' : 'config')
   const [editing, setEditing] = useState(false)
   const [sharing, setSharing] = useState(false)
@@ -50,7 +52,7 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
       <section className="card flex flex-wrap items-center gap-3 p-4 md:px-5">
         <div className="mr-auto min-w-0 basis-64">
           <h2 className="truncate text-lg font-semibold" title={offer.name}>{offer.name}</h2>
-          <p className="truncate text-sm text-muted">{offer.products.length ? 'Recebendo vendas' : 'Ainda sem vendas com este nome'}</p>
+          <p className="truncate text-sm text-muted">{offer.products.length ? 'Recebendo vendas' : 'Ainda sem vendas com este nome'} · Tráfego {TRAFFIC_LABEL[offer.trafficMode].toLowerCase()}</p>
           <PageLink url={offer.pageUrl} fallback={offer.adLanding} />
         </div>
         <AnalyzeOffer offer={offer} />
@@ -65,15 +67,15 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
       </section>
 
       <div className="segmented" role="tablist" aria-label="Oferta">
-        {[['config', 'Configuração'], ['campanhas', 'Campanhas'], ['meta', 'Dados enviados à Meta'], ['resumo', 'Resumo'], ['refs', 'Referências']].map(([id, label]) => (
+        {[['config', 'Configuração'], ...(paid ? [['campanhas', 'Campanhas'], ['meta', 'Dados enviados à Meta']] : []), ['resumo', 'Resumo'], ...(offer.trafficMode !== 'paid' ? [['organico', 'Orgânico']] : []), ['refs', 'Referências']].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} disabled={id === 'resumo' && !complete} title={id === 'resumo' && !complete ? 'Conclua as etapas para liberar' : undefined}
                   onClick={() => setTab(id)} className="segment disabled:cursor-not-allowed disabled:opacity-50">{label}</button>
         ))}
       </div>
 
       {tab === 'config' ? (
-        <Configuration offer={offer} data={data} save={save} done={done} onFinish={setTab} />
-      ) : tab === 'campanhas' ? (
+        <Configuration offer={offer} data={data} save={save} reload={reload} done={done} onFinish={setTab} />
+      ) : tab === 'organico' ? <OrganicReport offer={offer} /> : tab === 'campanhas' && paid ? (
         <LinkCampaigns offer={offer} fixed />
       ) : tab === 'refs' ? <Refs offer={offer} /> : <Results offer={offer} view={tab} />}
       {tab === 'resumo' && <Breakeven offerId={offer.id} />}
@@ -95,23 +97,24 @@ export default function OfferDetail({ offer, data, reload }: { offer: OfferRow; 
   )
 }
 
-function Configuration({ offer, data, save, done, onFinish }: StepProps & { data: OffersData; done: number; onFinish: (tab: string) => void }) {
-  const next = STEPS.find((s) => !stepDone(offer, s.id))?.id
+function Configuration({ offer, data, save, reload, done, onFinish }: StepProps & { data: OffersData; reload: () => Promise<void>; done: number; onFinish: (tab: string) => void }) {
+  const steps = stepsFor(offer)
+  const next = steps.find((s) => !optionalStep(offer, s.id) && !stepDone(offer, s.id))?.id
   const [open, setOpen] = useState<StepId | undefined>(next)
   // Concluir uma etapa abre a seguinte.
   useEffect(() => setOpen(next), [next])
-  const reachable = (i: number) => STEPS.slice(0, i).every((s) => stepDone(offer, s.id))
+  const reachable = (i: number) => steps.slice(0, i).every((s) => optionalStep(offer, s.id) || stepDone(offer, s.id))
 
   return (
     <div className="space-y-5">
       <div className="card flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm md:px-5">
-        <span className="font-medium">{done} de {STEPS.length} etapas concluídas</span>
-        <span className="h-1.5 min-w-32 max-w-sm flex-1 overflow-hidden rounded-full bg-ink" aria-hidden="true"><span className="block h-full rounded-full bg-brand transition-[width]" style={{ width: `${(done / STEPS.length) * 100}%` }} /></span>
+        <span className="font-medium">{done} de {steps.length} etapas concluídas</span>
+        <span className="h-1.5 min-w-32 max-w-sm flex-1 overflow-hidden rounded-full bg-ink" aria-hidden="true"><span className="block h-full rounded-full bg-brand transition-[width]" style={{ width: `${(done / steps.length) * 100}%` }} /></span>
         <span className={`ml-auto ${next ? 'text-muted' : 'text-good'}`}>{next ? 'Conclua uma etapa para liberar a próxima' : 'Resumo liberado'}</span>
       </div>
 
       <ol className="space-y-3">
-        {STEPS.map((s, i) => {
+        {steps.map((s, i) => {
           const ok = stepDone(offer, s.id)
           const locked = !ok && !reachable(i)
           const expanded = open === s.id && !locked
@@ -126,8 +129,8 @@ function Configuration({ offer, data, save, done, onFinish }: StepProps & { data
               <section className={`card min-w-0 flex-1 ${expanded ? '!border-brand/60' : ''} ${locked ? 'opacity-60' : ''}`}>
                 <h3>
                   <button disabled={locked} aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : s.id)} className="flex w-full items-center gap-3 rounded-xl p-4 text-left disabled:cursor-not-allowed md:p-5">
-                    <span className="min-w-0 flex-1"><span className="block font-semibold">{i + 1}. {TITLES[s.id][0]}</span><span className="block text-sm font-normal text-muted">{TITLES[s.id][1]}</span></span>
-                    <span className={`tag ${ok ? 'bg-good/15 text-good' : 'bg-panel-2 text-muted'}`}>{ok ? 'Concluída' : locked ? 'Bloqueada' : 'Pendente'}</span>
+                    <span className="min-w-0 flex-1"><span className="block font-semibold">{i + 1}. {TITLES[s.id][0]}{optionalStep(offer, s.id) && <span className="ml-2 text-sm font-normal text-muted">(opcional)</span>}</span><span className="block text-sm font-normal text-muted">{TITLES[s.id][1]}</span></span>
+                    <span className={`tag ${ok ? 'bg-good/15 text-good' : 'bg-panel-2 text-muted'}`}>{ok ? 'Concluída' : locked ? 'Bloqueada' : optionalStep(offer, s.id) ? 'Opcional' : 'Pendente'}</span>
                     {!locked && <Icon name="chevron" className={`h-5 w-5 text-muted transition-transform ${expanded ? 'rotate-180' : ''}`} />}
                   </button>
                 </h3>
@@ -137,6 +140,7 @@ function Configuration({ offer, data, save, done, onFinish }: StepProps & { data
                     {s.id === 'script' && <ScriptStep offer={offer} save={save} trackingDomain={data.trackingDomain} />}
                     {s.id === 'links' && <LinksStep offer={offer} save={save} />}
                     {s.id === 'utms' && <UtmsStep offer={offer} save={save} connected={data.connected} />}
+                    {s.id === 'organic' && <OrganicStep offer={offer} trackingDomain={data.trackingDomain} onChange={reload} />}
                   </div>
                 )}
               </section>
@@ -147,8 +151,9 @@ function Configuration({ offer, data, save, done, onFinish }: StepProps & { data
 
       {!next && (
         <div className="flex flex-wrap items-center gap-4 rounded-xl border border-good/40 bg-good/10 p-4 text-sm md:px-5">
-          <p className="mr-auto min-w-0 basis-64">Tudo concluído. Vincule as campanhas para o gasto delas entrar no resumo desta oferta.</p>
-          <button onClick={() => onFinish('campanhas')} className="btn btn-primary"><Icon name="campaigns" /> Vincular campanhas</button>
+          <p className="mr-auto min-w-0 basis-64">{offer.trafficMode === 'organic' ? 'Tudo concluído. Divulgue os links rastreados e acompanhe os resultados na aba Orgânico.' : 'Tudo concluído. Vincule as campanhas para o gasto delas entrar no resumo desta oferta.'}</p>
+          {offer.trafficMode !== 'organic' && <button onClick={() => onFinish('campanhas')} className="btn btn-primary"><Icon name="campaigns" /> Vincular campanhas</button>}
+          {offer.trafficMode !== 'paid' && <button onClick={() => onFinish('organico')} className="btn"><Icon name="link" /> Ver orgânico</button>}
           <button onClick={() => onFinish('resumo')} className="btn">Ir para o resumo</button>
         </div>
       )}
@@ -161,6 +166,7 @@ const TITLES: Record<StepId, [string, string]> = {
   script: ['Script da página', 'Um código só: já leva o pixel da Meta desta oferta'],
   links: ['Links de checkout', 'O clique neles vai para a Meta como checkout iniciado'],
   utms: ['UTMs dos anúncios', 'Os parâmetros de URL em todos os anúncios da oferta'],
+  organic: ['Links rastreados', 'Um link curto por canal: Instagram, WhatsApp e TikTok'],
 }
 
 /** Erro e espera iguais nas quatro etapas. */
@@ -218,6 +224,9 @@ function PixelStep({ offer, save }: StepProps) {
       <div className="flex gap-2">
         <button disabled={busy} className="btn btn-primary">{busy ? 'Salvando...' : 'Salvar pixel'}</button>
         {offer.pixel && <button type="button" onClick={() => setEditing(false)} className="btn">Cancelar</button>}
+        {optionalStep(offer, 'pixel') && !offer.pixel && (
+          <button type="button" disabled={busy} onClick={() => run({ step: 'pixel', done: !offer.doneSteps.includes('pixel') })} className="btn">{offer.doneSteps.includes('pixel') ? 'Desfazer: pular' : 'Pular por enquanto'}</button>
+        )}
       </div>
     </form>
   )
@@ -328,14 +337,15 @@ function Results({ offer, view }: { offer: OfferRow; view: string }) {
   const r = data.result
   return (
     <div className="space-y-5">
-      <CardGroup className="grid-cols-2 xl:grid-cols-4">
-        <Card label="Lucro" value={money(r.profit, data.currency)} tone={r.profit >= 0 ? 'good' : 'bad'} />
+      <CardGroup className={offer.trafficMode === 'organic' ? 'grid-cols-2' : 'grid-cols-2 xl:grid-cols-4'}>
+        {offer.trafficMode !== 'organic' && <Card label="Lucro" value={money(r.profit, data.currency)} tone={r.profit >= 0 ? 'good' : 'bad'} />}
         <Card label="Faturamento líquido" value={money(r.revenue, data.currency)} hint={`${num(r.sales)} ${r.sales === 1 ? 'venda' : 'vendas'}`} />
-        <Card label="Investimento" value={money(r.spend, data.currency)} hint={`${num(r.campaigns)} ${r.campaigns === 1 ? 'campanha' : 'campanhas'} com gasto`} />
-        <Card label="ROAS" value={r.roas == null ? '—' : `${ratio(r.roas)}x`} />
+        {offer.trafficMode !== 'organic' && <Card label="Investimento" value={money(r.spend, data.currency)} hint={`${num(r.campaigns)} ${r.campaigns === 1 ? 'campanha' : 'campanhas'} com gasto`} />}
+        {offer.trafficMode !== 'organic' && <Card label="ROAS" value={r.roas == null ? '—' : `${ratio(r.roas)}x`} />}
+        {offer.trafficMode === 'organic' && <Card label="Visitantes" value={num(data.visitors)} />}
       </CardGroup>
       <CardGroup className="grid-cols-2 sm:grid-cols-4">
-        <Card label="Visitantes" value={num(data.visitors)} /><Card label="Checkouts" value={num(data.checkouts)} /><Card label="Vendas" value={num(r.sales)} />
+        {offer.trafficMode !== 'organic' && <Card label="Visitantes" value={num(data.visitors)} />}<Card label="Checkouts" value={num(data.checkouts)} /><Card label="Vendas" value={num(r.sales)} />
         <Card label="Recusadas" value={num(r.refused)} hint={Number(r.refused || 0) > 0 ? `${money(r.refusedRevenue, data.currency)} · interesse` : 'Nenhuma no período'} tone={Number(r.refused || 0) > 0 ? 'warn' : 'neutral'} />
       </CardGroup>
       <section className="space-y-3">
