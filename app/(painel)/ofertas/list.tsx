@@ -41,11 +41,12 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
   useEffect(() => {
     if (!query) return
     let active = true
-    const load = () => cachedJson(`/api/offers/results?${query}`, (j) => { if (active) { setRes({ ...j, query }); setError('') } })
+    const load = (force = false) => cachedJson(`/api/offers/results?${query}`, (j) => { if (active) { setRes({ ...j, query }); setError('') } }, { force })
       .catch(() => active && setError('Não foi possível carregar os resultados. Os cadastros continuam disponíveis.'))
     void load()
-    window.addEventListener('scaletrack:meta-sync', load)
-    return () => { active = false; window.removeEventListener('scaletrack:meta-sync', load) }
+    const sync = () => void load(true)
+    window.addEventListener('scaletrack:meta-sync', sync)
+    return () => { active = false; window.removeEventListener('scaletrack:meta-sync', sync) }
   }, [query])
 
   const ready = res?.query === query

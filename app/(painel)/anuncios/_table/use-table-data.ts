@@ -26,22 +26,23 @@ export function useTableData({ offer, dashboardId }: { offer: string; dashboardI
   useEffect(() => {
     if (!query) return
     let latest = 0
-    const load = () => {
+    const load = (force = false) => {
       const request = ++latest
       setLoading(true)
       const parent = trail[trail.length - 1]
       const parentQuery = parent ? `&parentId=${encodeURIComponent(parent.id)}` : ''
       cachedJson(`/api/metrics/adobjects?${query}&level=${level}${parentQuery}${offer ? `&offer=${encodeURIComponent(offer)}` : ''}`, (j, fresh) => {
           if (request === latest) { setRows(j.results || []); setLoading(false); if (fresh) setChanged({}) }
-        })
+        }, { force })
         .catch((e) => console.error('Falha ao carregar anuncios', e))
         .finally(() => { if (request === latest) setLoading(false) })
     }
     load()
-    window.addEventListener('scaletrack:meta-sync', load)
+    const sync = () => load(true)
+    window.addEventListener('scaletrack:meta-sync', sync)
     return () => {
       latest = -1
-      window.removeEventListener('scaletrack:meta-sync', load)
+      window.removeEventListener('scaletrack:meta-sync', sync)
     }
   }, [query, level, trail, offer])
   useEffect(() => { setSelected(new Set()) }, [level, trail, offer, query])

@@ -90,7 +90,7 @@ export default function CreativesPage() {
   useEffect(() => {
     if (!query) return
     let run = 0
-    const load = async () => {
+    const load = async (force = false) => {
       const mine = ++run
       setLoading(true)
       try {
@@ -98,7 +98,7 @@ export default function CreativesPage() {
         await cachedJson(`/api/metrics/creatives?${query}${offer ? `&offer=${encodeURIComponent(offer)}` : ''}`, (data) => {
           j = data
           if (mine === run) { setData(data); setError(''); setLoading(false); setMediaError(false) }
-        })
+        }, { force })
         if (mine !== run) return
         const missing = (j.ads as Ad[]).filter((a) => a.stale).sort((a, b) => b.spend - a.spend).map((a) => a.id)
         for (let i = 0; i < missing.length && i < 300; i += 50) {
@@ -113,8 +113,9 @@ export default function CreativesPage() {
       }
     }
     void load()
-    window.addEventListener('scaletrack:meta-sync', load)
-    return () => { run = -1; window.removeEventListener('scaletrack:meta-sync', load) }
+    const sync = () => void load(true)
+    window.addEventListener('scaletrack:meta-sync', sync)
+    return () => { run = -1; window.removeEventListener('scaletrack:meta-sync', sync) }
   }, [query, offer, dashboardId])
   useEffect(() => {
     if (!dashboardId) return

@@ -308,7 +308,7 @@ export default function TrackingPage() {
           <RecoverEventButton
             dashboardId={dashboardId}
             pixels={data.pixels || []}
-            onSent={() => void cachedJson(`/api/metrics/tracking?${query}`, (j) => setData(j)).catch(() => {})}
+            onSent={() => void cachedJson(`/api/metrics/tracking?${query}`, (j) => setData(j), { force: true }).catch(() => {})}
             onSwitchToSale={() => setCreatingSale(true)}
           />
           <span className="text-xs text-muted">Para entrar em Vendas + campanha + Meta, use “Cadastrar venda perdida”.</span>
@@ -318,7 +318,7 @@ export default function TrackingPage() {
             onClose={() => setCreatingSale(false)}
             onSaved={() => {
               clearCachedJson()
-              void cachedJson(`/api/metrics/tracking?${query}`, (j) => setData(j)).catch(() => {})
+              void cachedJson(`/api/metrics/tracking?${query}`, (j) => setData(j), { force: true }).catch(() => {})
             }}
           />
         )}

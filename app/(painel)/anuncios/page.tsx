@@ -96,16 +96,17 @@ export default function CampaignsPage() {
   useEffect(() => {
     if (!query) return
     let latest = 0
-    const load = () => {
+    const load = (force = false) => {
       const request = ++latest
       cachedJson(`/api/metrics/campaigns?${query}${offer ? `&offer=${encodeURIComponent(offer)}` : ''}`, (j) => {
           if (request === latest) { setData({ ...j, key: query + offer }); setError('') }
-        })
+        }, { force })
         .catch((e) => { if (request === latest) setError(e?.message || 'Não foi possível carregar as campanhas.') })
     }
     load()
-    window.addEventListener('scaletrack:meta-sync', load)
-    return () => { latest = -1; window.removeEventListener('scaletrack:meta-sync', load) }
+    const sync = () => load(true)
+    window.addEventListener('scaletrack:meta-sync', sync)
+    return () => { latest = -1; window.removeEventListener('scaletrack:meta-sync', sync) }
   }, [query, offer, version])
 
   const stale = !data || data.key !== query + offer
