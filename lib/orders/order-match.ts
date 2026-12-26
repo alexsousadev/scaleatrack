@@ -17,12 +17,17 @@ const aliasesOf = (order: NormalizedOrder) => [...new Set([order.externalId, ...
 export async function findExistingOrder(dashboardId: string, platform: string, order: NormalizedOrder): Promise<{ platform: string; externalId: string } | null> {
   const aliases = aliasesOf(order)
   const marks = aliases.map(() => '?').join(',')
-  const found = typedRows<{ platform: string; external_id: string }>(await db.execute({
-    sql: `SELECT platform, external_id FROM order_aliases WHERE dashboard_id = ? AND alias IN (${marks})
-          UNION SELECT platform, external_id FROM orders WHERE dashboard_id = ? AND external_id IN (${marks})`,
-    args: [dashboardId, ...aliases, dashboardId, ...aliases],
+  const rows = typedRows<{ platform: string; external_id: string; gross_cents: number | null }>(await db.execute({
+    sql: `SELECT k.platform, k.external_id, o.gross_cents FROM (
+            SELECT platform, external_id FROM order_aliases WHERE dashboard_id = ? AND alias IN (${marks})
+            UNION SELECT platform, external_id FROM orders WHERE dashboard_id = ? AND external_id IN (${marks})
+          ) k LEFT JOIN orders o ON o.dashboard_id = ? AND o.platform = k.platform AND o.external_id = k.external_id`,
+    args: [dashboardId, ...aliases, dashboardId, ...aliases, dashboardId],
   }))
-  if (found.some((r) => r.platform === platform && r.external_id === order.externalId)) return null
+  if (rows.some((r) => r.platform === platform && r.external_id === order.externalId)) return null
+  // Order bump vem como pedido separado que divide o codigo do pedido (ex.: refId da Cakto) com o principal.
+  // Valor diferente = outro produto: casar sobrescreveria o principal e o bump sumiria da conta.
+  const found = rows.filter((r) => !r.gross_cents || !order.grossCents || Number(r.gross_cents) === order.grossCents)
   if (found.length === 1) return { platform: found[0].platform, externalId: found[0].external_id }
   if (found.length > 1) return null
 
