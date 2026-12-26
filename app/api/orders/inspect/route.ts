@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { orderRaw } from '@/lib/repo/orders'
 import { reprocessOrder } from '@/lib/orders/order-reprocess'
 import { route, z } from '@/lib/http/route'
 
@@ -23,9 +24,8 @@ function redact(value: unknown): unknown {
 export const GET = route({ auth: 'panel' }, async ({ req }) => {
   await initDb()
   const q = req.nextUrl.searchParams
-  const r: any = (await db.execute({ sql: `SELECT raw FROM orders WHERE id = ? AND dashboard_id = ?`, args: [q.get('id') || '', q.get('dashboardId') || ''] })).rows[0]
-  if (!r) return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 })
-  let raw = String(r.raw ?? '')
+  let raw = await orderRaw(q.get('id') || '', q.get('dashboardId') || '')
+  if (raw === undefined) return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 })
   try { raw = JSON.stringify(redact(JSON.parse(raw)), null, 2) } catch {}
   return NextResponse.json({ raw })
 })
