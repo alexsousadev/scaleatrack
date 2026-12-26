@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MetaApiError, metaRequest } from '@/lib/meta/client'
+import { MetaApiError, metaBatch, metaRequest } from '@/lib/meta/client'
 import { rejection, stubFetch } from './helpers'
 
 const sleeps: number[] = []
@@ -58,5 +58,33 @@ describe('metaRequest', () => {
     stubFetch(() => { throw new Error('boom') })
     const e = await rejection(metaRequest('https://x/y?access_token=SEGREDO', { attempts: 1 }))
     expect(e.message).not.toContain('SEGREDO')
+  })
+})
+
+describe('metaBatch', () => {
+  const sub = (code: number, body: unknown) => ({ code, body: JSON.stringify(body) })
+
+  it('envia um POST com o batch e devolve cada sub-resposta no lugar, com erro por item', async () => {
+    const f = stubFetch(() => Response.json([sub(200, { data: [1] }), sub(400, { error: { message: 'Sem acesso', code: 200 } }), null]))
+    const r = await metaBatch<{ data: number[] }>('tok', [{ relative_url: 'a' }, { relative_url: 'b' }, { relative_url: 'c' }])
+    expect(f).toHaveBeenCalledTimes(1)
+    const [url, init] = f.mock.calls[0]
+    expect(String(url)).toBe('https://graph.facebook.com/v21.0')
+    expect(init?.method).toBe('POST')
+    const body = new URLSearchParams(String(init?.body))
+    expect(body.get('access_token')).toBe('tok')
+    expect(JSON.parse(body.get('batch')!)).toEqual([{ method: 'GET', relative_url: 'a' }, { method: 'GET', relative_url: 'b' }, { method: 'GET', relative_url: 'c' }])
+    expect(r[0].data).toEqual({ data: [1] })
+    expect(r[1].error).toBeInstanceOf(MetaApiError)
+    expect(r[1].error?.code).toBe(200)
+    expect(r[1].error?.message).toBe('Sem acesso')
+    expect(r[2].error).toBeInstanceOf(MetaApiError)
+  })
+
+  it('divide em chamadas de ate 50 sub-requisicoes', async () => {
+    const f = stubFetch((_u, init) => Response.json(JSON.parse(new URLSearchParams(String(init?.body)).get('batch')!).map(() => sub(200, { data: [] }))))
+    const r = await metaBatch('tok', Array.from({ length: 120 }, (_, i) => ({ relative_url: `r${i}` })))
+    expect(f).toHaveBeenCalledTimes(3)
+    expect(r).toHaveLength(120)
   })
 })

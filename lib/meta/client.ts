@@ -47,6 +47,19 @@ export type MetaRequestInit = {
   sleep?: (ms: number) => Promise<void>
 }
 
+function apiError(json: any, status: number) {
+  const e = json?.error
+  return new MetaApiError(e?.message || `HTTP ${status}`, {
+    status,
+    code: e?.code,
+    subcode: e?.error_subcode,
+    fbtraceId: e?.fbtrace_id,
+    userMessage: e?.error_user_msg,
+    userTitle: e?.error_user_title,
+    isTransient: Boolean(e?.is_transient),
+  })
+}
+
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /**
@@ -65,16 +78,7 @@ export async function metaRequest<T>(url: string | URL, init: MetaRequestInit = 
       const res = await fetch(url, { method, body: init.body, headers: init.headers, cache: 'no-store', signal: AbortSignal.timeout(init.timeoutMs ?? 30000) })
       const json: any = await res.json().catch(() => null)
       if (res.ok && json && !json.error) return json as T
-      const e = json?.error
-      err = new MetaApiError(e?.message || `HTTP ${res.status}`, {
-        status: res.status,
-        code: e?.code,
-        subcode: e?.error_subcode,
-        fbtraceId: e?.fbtrace_id,
-        userMessage: e?.error_user_msg,
-        userTitle: e?.error_user_title,
-        isTransient: Boolean(e?.is_transient),
-      })
+      err = apiError(json, res.status)
     } catch (e) {
       err = new MetaApiError(errMessage(e) || 'falha de rede', { network: true })
       err.cause = e
@@ -86,4 +90,29 @@ export async function metaRequest<T>(url: string | URL, init: MetaRequestInit = 
     if (!retry || attempt >= attempts) throw err
     await sleep(attempt * 1000)
   }
+}
+
+export type MetaBatchRequest = { method?: 'GET'; relative_url: string }
+export type MetaBatchResult<T> = { data: T; error?: undefined } | { data?: undefined; error: MetaApiError }
+
+/**
+ * Ate 50 consultas em uma chamada (POST /?batch=). Cada resposta volta no lugar do pedido:
+ * erro de uma sub-consulta vira MetaApiError so dela. paging.next das respostas continua pela Graph normal.
+ */
+export async function metaBatch<T = unknown>(accessToken: string, requests: MetaBatchRequest[], init: Pick<MetaRequestInit, 'sleep' | 'timeoutMs'> = {}): Promise<MetaBatchResult<T>[]> {
+  const out: MetaBatchResult<T>[] = []
+  for (let i = 0; i < requests.length; i += 50) {
+    const chunk = requests.slice(i, i + 50)
+    const body = new URLSearchParams({ access_token: accessToken, batch: JSON.stringify(chunk.map((r) => ({ method: r.method || 'GET', relative_url: r.relative_url }))) })
+    const res = await metaRequest<({ code: number; body: string } | null)[]>(GRAPH, { method: 'POST', body, ...init })
+    if (!Array.isArray(res)) throw new MetaApiError('Resposta de batch invalida da Meta')
+    for (let j = 0; j < chunk.length; j++) {
+      const sub = res[j]
+      let json: any = null
+      try { json = sub?.body ? JSON.parse(sub.body) : null } catch {}
+      if (sub && sub.code >= 200 && sub.code < 300 && json && !json.error) out.push({ data: json as T })
+      else out.push({ error: sub ? apiError(json, sub.code) : new MetaApiError('Sub-requisicao do batch sem resposta', { isTransient: true }) })
+    }
+  }
+  return out
 }
