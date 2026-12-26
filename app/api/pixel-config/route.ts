@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, initDb } from '@/lib/db'
+import { initDb } from '@/lib/db'
+import { pixelDashboardId } from '@/lib/repo/pixels'
 import { findOffer, offerOfPage, pixelsFor } from '@/lib/offers/offer-config'
 import { corsHeaders } from '@/lib/tracking/first-party'
 
@@ -24,8 +25,8 @@ export async function GET(req: NextRequest) {
 
   await initDb()
   // Instalacoes antigas usam o id do pixel no lugar do id da operacao.
-  const single: any = (await db.execute({ sql: `SELECT dashboard_id FROM pixels WHERE id = ?`, args: [id] })).rows[0]
-  const dashboardId = single ? String(single.dashboard_id) : id
+  const single = await pixelDashboardId(id)
+  const dashboardId = single ?? id
   const offer = (await findOffer(dashboardId, req.nextUrl.searchParams.get('offer')))
     ?? (await offerOfPage(dashboardId, req.nextUrl.searchParams.get('url')))
   const all = await pixelsFor(dashboardId, offer?.id ?? null)

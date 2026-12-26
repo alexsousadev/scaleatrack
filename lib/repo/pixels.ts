@@ -85,3 +85,8 @@ export async function deletePixel(id: string) {
   await run(`DELETE FROM capi_queue WHERE pixel_id = ? AND status != 'sent'`, [id])
   await run(`DELETE FROM pixels WHERE id = ?`, [id])
 }
+
+export async function pixelDashboardId(id: string) {
+  const r = await queryOne<{ dashboard_id: string }>(`SELECT dashboard_id FROM pixels WHERE id = ?`, [id])
+  return r ? String(r.dashboard_id) : undefined
+}
