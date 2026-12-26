@@ -1,4 +1,5 @@
 import { vi } from 'vitest'
+import type { MetaApiError } from '@/lib/meta/client'
 import { db, initDb, newId } from '@/lib/db'
 
 export async function freshDashboard(currency = 'BRL') {
@@ -42,3 +43,5 @@ export function stubFetch(handler: (url: string, init?: RequestInit) => Response
   vi.stubGlobal('fetch', fn)
   return fn
 }
+
+export const rejection = (p: Promise<unknown>) => p.then(() => { throw new Error('esperava rejeicao') }, (e: unknown) => e as MetaApiError)

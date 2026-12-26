@@ -3,7 +3,7 @@ import { db, newId } from '@/lib/db'
 import { MetaApiError } from '@/lib/meta/client'
 import { graph, graphAll, syncMetaInsights } from '@/lib/meta/meta'
 import { syncEnabledMetaAccounts } from '@/lib/meta/meta-sync'
-import { freshDashboard, stubFetch } from './helpers'
+import { freshDashboard, rejection, stubFetch } from './helpers'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -31,7 +31,7 @@ describe('graph / graphAll', () => {
 
   it('graph prefixa a mensagem do MetaApiError e preserva o status', async () => {
     stubFetch(() => Response.json({ error: { message: 'Invalid token', code: 190 } }, { status: 400 }))
-    const e = await graph('https://graph.facebook.com/v21.0/x').catch((x) => x)
+    const e = await rejection(graph('https://graph.facebook.com/v21.0/x'))
     expect(e).toBeInstanceOf(MetaApiError)
     expect(e.message).toBe('Meta API: Invalid token')
     expect(e.code).toBe(190)
@@ -40,7 +40,7 @@ describe('graph / graphAll', () => {
   it('graph marca falha de rede', async () => {
     stubFetch(() => { throw new Error('ECONNRESET') })
     vi.useFakeTimers()
-    const p = graph('https://graph.facebook.com/v21.0/x').catch((x) => x)
+    const p = rejection(graph('https://graph.facebook.com/v21.0/x'))
     await vi.runAllTimersAsync()
     vi.useRealTimers()
     const e = await p
@@ -86,7 +86,7 @@ describe('syncMetaInsights', () => {
     const d = await freshDashboard()
     stubFetch(() => Response.json({ error: { message: 'Application request limit reached', code: 4 } }, { status: 400 }))
     vi.useFakeTimers()
-    const p = syncMetaInsights({ dashboardId: d, accountId: '111', accessToken: 'tok', since: '2026-09-01', until: '2026-09-02', convert: (c) => c }).catch((x) => x)
+    const p = rejection(syncMetaInsights({ dashboardId: d, accountId: '111', accessToken: 'tok', since: '2026-09-01', until: '2026-09-02', convert: (c) => c }))
     await vi.runAllTimersAsync()
     vi.useRealTimers()
     const e = await p

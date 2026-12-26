@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MetaApiError, metaRequest } from '@/lib/meta/client'
-import { stubFetch } from './helpers'
+import { rejection, stubFetch } from './helpers'
 
 const sleeps: number[] = []
 const sleep = async (ms: number) => { sleeps.push(ms) }
@@ -23,7 +23,7 @@ describe('metaRequest', () => {
 
   it('desiste depois das tentativas e lanca MetaApiError com os campos da Meta', async () => {
     const f = stubFetch(() => err(500, { message: 'down', code: 2, error_subcode: 9, fbtrace_id: 'T', error_user_msg: 'tente depois', is_transient: true }))
-    const e = await metaRequest('https://x/y', { sleep }).catch((x) => x)
+    const e = await rejection(metaRequest('https://x/y', { sleep }))
     expect(e).toBeInstanceOf(MetaApiError)
     expect(e).toMatchObject({ status: 500, code: 2, subcode: 9, fbtraceId: 'T', userMessage: 'tente depois', isTransient: true, message: 'down' })
     expect(f).toHaveBeenCalledTimes(3)
@@ -49,14 +49,14 @@ describe('metaRequest', () => {
     stubFetch((_url, init) => new Promise<Response>((_, reject) => {
       init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason))
     }))
-    const e = await metaRequest('https://x/y', { timeoutMs: 20, attempts: 1 }).catch((x) => x)
+    const e = await rejection(metaRequest('https://x/y', { timeoutMs: 20, attempts: 1 }))
     expect(e).toBeInstanceOf(MetaApiError)
     expect(e.network).toBe(true)
   })
 
   it('a mensagem de erro nao vaza a URL com o token', async () => {
     stubFetch(() => { throw new Error('boom') })
-    const e = await metaRequest('https://x/y?access_token=SEGREDO', { attempts: 1 }).catch((x) => x)
+    const e = await rejection(metaRequest('https://x/y?access_token=SEGREDO', { attempts: 1 }))
     expect(e.message).not.toContain('SEGREDO')
   })
 })
