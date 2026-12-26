@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'crypto'
 import { errMessage } from '../errors'
-import { typedRows } from '../db/query'
+import { typedRows, type DbRow } from '../db/query'
 import { lookup } from 'dns/promises'
 import { isIP } from 'net'
 import { parseBase } from '../orders/integration-url'
@@ -18,7 +18,7 @@ const MAX_SENDS_PER_RUN = 60
 export async function getRecovery(): Promise<RecoverySettings> {
   await initDb()
   const r = await db.execute(`SELECT value FROM settings WHERE key = 'recovery'`)
-  try { return cleanRecovery(JSON.parse(String((r.rows[0] as any)?.value || '{}'))) } catch { return cleanRecovery({}) }
+  try { return cleanRecovery(JSON.parse(String((r.rows[0] as DbRow)?.value || '{}'))) } catch { return cleanRecovery({}) }
 }
 
 export async function saveRecovery(input: unknown) {
@@ -178,7 +178,7 @@ async function supersededBy(o: any) {
             AND ((x.status = 'paid' AND x.created_at >= ?) OR (x.status = 'waiting_payment' AND x.created_at > ?)) LIMIT 1`,
     args: [o.dashboard_id, o.email, o.id, new Date(Date.parse(o.created_at) - 86400e3).toISOString(), o.created_at],
   })
-  return (r.rows[0] as any)?.status as string | undefined
+  return (r.rows[0] as DbRow)?.status as string | undefined
 }
 
 /** Texto e link de um lembrete. Nulo quando nao ha para onde mandar a pessoa pagar. */

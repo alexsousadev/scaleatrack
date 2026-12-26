@@ -3,6 +3,7 @@
  * cada POST traz uma mensagem JSON-RPC e recebe a resposta em JSON. Autenticacao: OAuth (lib/mcp-oauth.ts).
  */
 import { creativeTests } from '../creatives/creative-tests'
+import type { Args as SqlArgs } from '../db/query'
 import { errMessage } from '../errors'
 import { getCreatives } from '../creatives/creatives'
 import { db, newId } from '../db'
@@ -269,7 +270,7 @@ const TOOLS: Tool[] = [
       const { range, from, to } = period(ctx, a)
       const offer = a.oferta ? await findOffer(ctx, a.oferta) : null
       const scope = offer ? await offerScope(ctx.dashboardId, range, offer.name) : {}
-      const args: any[] = [ctx.dashboardId, range.fromUtc, range.toUtc]
+      const args: SqlArgs = [ctx.dashboardId, range.fromUtc, range.toUtc]
       let where = `o.dashboard_id = ? AND o.created_at BETWEEN ? AND ?`
       if (['paid', 'waiting_payment', 'refused', 'refunded', 'chargedback'].includes(a.status)) { where += ` AND o.status = ?`; args.push(a.status) }
       if (scope.orderIds) { where += ` AND o.id IN (SELECT value FROM json_each(?))`; args.push(JSON.stringify(scope.orderIds)) }

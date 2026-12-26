@@ -25,3 +25,6 @@ export function runBatch(stmts: Stmt[]) {
 export function typedRows<T>(r: Pick<ResultSet, 'rows'>): T[] {
   return r.rows as unknown as T[]
 }
+
+/** Linha sem forma conhecida: colunas lidas como unknown e convertidas onde se usa (Number, String). */
+export type DbRow = Record<string, unknown>

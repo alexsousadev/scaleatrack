@@ -1,6 +1,6 @@
 import { generateVAPIDKeys, sendNotification } from 'web-push'
 import { errMessage, errProp } from '../errors'
-import { typedRows } from '../db/query'
+import { typedRows, type DbRow } from '../db/query'
 import type { NormalizedOrder } from '../orders/adapters'
 import { db, initDb } from '../db'
 import { parseBase } from '../orders/integration-url'
@@ -12,7 +12,7 @@ import { cleanSettings, dueSummaryHour, isQuiet, type NotificationSettings } fro
 export async function getSettings(): Promise<NotificationSettings> {
   await initDb()
   const r = await db.execute(`SELECT value FROM settings WHERE key = 'notifications'`)
-  try { return cleanSettings(JSON.parse(String((r.rows[0] as any)?.value || '{}'))) } catch { return cleanSettings({}) }
+  try { return cleanSettings(JSON.parse(String((r.rows[0] as DbRow)?.value || '{}'))) } catch { return cleanSettings({}) }
 }
 
 export async function saveSettings(input: unknown) {

@@ -1,6 +1,6 @@
 import { db, initDb } from './db'
 
-const n = (v: any) => Number(v || 0)
+const n = (v: unknown) => Number(v || 0)
 const ago = (min: number, now: number) => new Date(now - min * 60000).toISOString()
 
 /** Movimento dos ultimos minutos: visitantes unicos, checkouts iniciados e vendas entrando. */

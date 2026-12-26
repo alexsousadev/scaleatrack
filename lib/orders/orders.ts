@@ -1,6 +1,6 @@
 import { db, initDb, linkBumps, newId } from '../db'
 import { errMessage } from '../errors'
-import { typedRows } from '../db/query'
+import { typedRows, type DbRow } from '../db/query'
 import { dropMacros, parseAdRef, splitNameId, type Utms } from '../tracking/utm'
 import { fbclidFromFbc } from '../tracking/attribution'
 import { normalize, type NormalizedOrder } from './adapters'
@@ -307,7 +307,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
     sql: `SELECT id, status FROM orders WHERE dashboard_id = ? AND platform = ? AND external_id = ?`,
     args: [dashboardId, platform, order.externalId],
   })
-  const orderId = String((found.rows[0] as any).id)
+  const orderId = String((found.rows[0] as DbRow).id)
   if (integration) {
     await db.execute({
       sql: `UPDATE orders SET integration_id = ?, integration_name = ? WHERE id = ?`,
@@ -315,7 +315,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
     })
   }
 
-  const stale = (found.rows[0] as any).status !== order.status
+  const stale = (found.rows[0] as DbRow).status !== order.status
   // Tudo de uma vez: dois avisos da mesma venda ao mesmo tempo gravavam os itens em dobro.
   if (!stale) await db.batch([
     { sql: `DELETE FROM order_items WHERE order_id = ?`, args: [orderId] },
@@ -335,7 +335,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
     sql: `SELECT product_name FROM order_items WHERE is_bump = 0 AND order_id = (SELECT parent_id FROM orders WHERE id = ?) LIMIT 1`,
     args: [orderId],
   })
-  const parentProduct = parent.rows[0] ? String((parent.rows[0] as any).product_name) : null
+  const parentProduct = parent.rows[0] ? String((parent.rows[0] as DbRow).product_name) : null
 
   return { stale, parentProduct, orderId, trafficSource: ref.trafficSource, adId, campaignId, visit: visit as MatchedVisit | null, visitorId }
 }

@@ -1,9 +1,10 @@
 import { db, initDb } from './db'
+import type { Args, DbRow } from './db/query'
 import { buildRange, getSummary, type Filters, type Range } from './metrics'
 
 const dayMs = 86400000
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * dayMs).toISOString().slice(0, 10)
-const n = (v: any) => Number(v || 0)
+const n = (v: unknown) => Number(v || 0)
 
 /** Periodo imediatamente anterior, do mesmo tamanho. */
 export function previousRange(range: Range, tzOffset: number): Range {
@@ -18,7 +19,7 @@ export async function getGoal(dashboardId: string): Promise<Goal> {
   await initDb()
   const r = await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [goalKey(dashboardId)] })
   try {
-    const j = JSON.parse(String((r.rows[0] as any)?.value ?? '{}'))
+    const j = JSON.parse(String((r.rows[0] as DbRow)?.value ?? '{}'))
     return { dailyCents: Math.max(0, Math.round(n(j.dailyCents))), monthlyCents: Math.max(0, Math.round(n(j.monthlyCents))) }
   } catch { return { dailyCents: 0, monthlyCents: 0 } }
 }
@@ -133,11 +134,11 @@ export async function heatmap(dashboardId: string, range: Range, filters: Filter
   await initDb()
   const shift = `${(Date.parse(`${range.fromLocal}T00:00:00Z`) - Date.parse(range.fromUtc)) / 60000} minutes`
   const local = `datetime(o.created_at, '${shift}')`
-  const oargs: any[] = [dashboardId, range.fromUtc, range.toUtc]
+  const oargs: Args = [dashboardId, range.fromUtc, range.toUtc]
   let ofilter = ''
   if (filters.adAccountIds?.length) { ofilter += ` AND o.account_id IN (${filters.adAccountIds.map(() => '?').join(',')})`; oargs.push(...filters.adAccountIds) }
   if (filters.orderIds) { ofilter += ` AND o.id IN (SELECT value FROM json_each(?))`; oargs.push(JSON.stringify(filters.orderIds)) }
-  const sargs: any[] = [dashboardId, range.fromLocal, range.toLocal]
+  const sargs: Args = [dashboardId, range.fromLocal, range.toLocal]
   let sfilter = ''
   if (filters.adAccountIds?.length) { sfilter += ` AND account_id IN (${filters.adAccountIds.map(() => '?').join(',')})`; sargs.push(...filters.adAccountIds) }
   if (filters.campaignIds) { sfilter += ` AND campaign_id IN (SELECT value FROM json_each(?))`; sargs.push(JSON.stringify(filters.campaignIds)) }

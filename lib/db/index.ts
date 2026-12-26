@@ -1,4 +1,5 @@
 import { db, newId } from './client'
+import type { DbRow } from '../db/query'
 import { runOrderMaintenance } from './maintenance'
 import { runMigrations } from './migrations'
 
@@ -28,7 +29,7 @@ export function initDb() {
 export async function ensureDefaultDashboard(): Promise<string> {
   await initDb()
   const r = await db.execute(`SELECT id FROM dashboards ORDER BY created_at LIMIT 1`)
-  if (r.rows.length) return String((r.rows[0] as any).id)
+  if (r.rows.length) return String((r.rows[0] as DbRow).id)
 
   const id = newId()
   await db.execute({ sql: `INSERT INTO dashboards (id, name) VALUES (?, ?)`, args: [id, 'Meu dashboard'] })

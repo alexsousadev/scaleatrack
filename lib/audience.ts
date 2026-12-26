@@ -5,7 +5,7 @@ import type { Range } from './metrics'
 import { offerIds, offerOfProduct, type Offer } from './offers/offer-config'
 import { splitNameId } from './tracking/utm'
 
-const n = (v: any) => Number(v || 0)
+const n = (v: unknown) => Number(v || 0)
 
 /** Pedidos principais da oferta (ou de todas). null = oferta sem nenhum produto reconhecido. */
 async function orderScope(dashboardId: string, offer: Offer | null) {

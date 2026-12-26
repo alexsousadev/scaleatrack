@@ -2,7 +2,7 @@ import { db } from '../db'
 import type { Range } from '../metrics'
 import { offerIds, offerOfProduct, type Offer } from './offer-config'
 
-const n = (v: any) => Number(v || 0)
+const n = (v: unknown) => Number(v || 0)
 
 /** Visitantes por pagina de vendas (sem querystring), com funil ate a compra. Pedido liga ao visitante por visitor_id. */
 export async function pageTest(dashboardId: string, offer: Offer, range: Range) {

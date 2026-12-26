@@ -1,4 +1,5 @@
 import { db, initDb } from '../db'
+import type { DbRow } from '../db/query'
 import { converter } from '../fx'
 import { capRoom, cleanCap, type BudgetCap } from './rule-config'
 
@@ -25,7 +26,7 @@ export async function activeBudgets(dashboardId: string) {
     db.execute({ sql: `SELECT account_id, currency FROM ad_accounts WHERE dashboard_id = ? AND platform = 'meta'`, args: [dashboardId] }),
     db.execute({ sql: `SELECT currency FROM dashboards WHERE id = ?`, args: [dashboardId] }),
   ])
-  const currency = String((op.rows[0] as any)?.currency || 'BRL')
+  const currency = String((op.rows[0] as DbRow)?.currency || 'BRL')
   const money = new Map(accounts.rows.map((a) => [String(a.account_id), String(a.currency || currency)]))
   const day = new Date().toISOString().slice(0, 10)
   const rates = new Map<string, number>()

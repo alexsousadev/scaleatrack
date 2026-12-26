@@ -1,4 +1,5 @@
 import { db, initDb } from './db'
+import type { DbRow } from './db/query'
 import { errMessage, errProp } from './errors'
 import { getFatigue } from './creatives/fatigue'
 import { buildRange } from './metrics'
@@ -26,7 +27,7 @@ const n = (v: unknown) => Number(v || 0)
 async function claim(key: string, hours: number) {
   const now = Date.now()
   const r = await db.execute({ sql: `SELECT sent_at FROM sentinel_alerts WHERE key = ?`, args: [key] })
-  if (r.rows.length && now - n((r.rows[0] as any).sent_at) < hours * 3600 * 1000) return false
+  if (r.rows.length && now - n((r.rows[0] as DbRow).sent_at) < hours * 3600 * 1000) return false
   await db.execute({ sql: `INSERT INTO sentinel_alerts (key, sent_at) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET sent_at = excluded.sent_at`, args: [key, now] })
   return true
 }
@@ -131,7 +132,7 @@ async function trackingAlerts(d: Dash, today: string): Promise<Alert[]> {
   ])
   const out: Alert[] = []
   const s = spend.rows[0] as any
-  if (n(s?.spend) >= MIN_SPEND_CENTS && n(s?.clicks) >= MIN_CLICKS && n((visits.rows[0] as any).c) === 0 && n((before.rows[0] as any).c) > 0) {
+  if (n(s?.spend) >= MIN_SPEND_CENTS && n(s?.clicks) >= MIN_CLICKS && n((visits.rows[0] as DbRow).c) === 0 && n((before.rows[0] as DbRow).c) > 0) {
     out.push({ flag: 'alertTracking', key: `track:${d.id}`, title: 'Rastreamento parado', body: `${d.name}: há gasto e cliques hoje, mas nenhuma visita chegou ao painel. Confira o script na página.`, url: '/rastreamento' })
   }
   const c = capi.rows[0] as any

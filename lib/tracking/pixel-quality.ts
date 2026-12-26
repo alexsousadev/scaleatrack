@@ -1,4 +1,5 @@
 import { db, initDb } from '../db'
+import type { DbRow } from '../db/query'
 
 /** Peso de cada dado no EMQ estimado (soma 10). A Meta nao publica a formula: e uma aproximacao. */
 export const QUALITY_FIELDS = [
@@ -50,7 +51,7 @@ export async function failedRecoverable(dashboardId: string) {
     sql: `SELECT COUNT(*) AS c FROM capi_queue WHERE dashboard_id = ? AND status = 'failed' AND created_at >= datetime('now', '-7 days')`,
     args: [dashboardId],
   })
-  return Number((r.rows[0] as any)?.c || 0)
+  return Number((r.rows[0] as DbRow)?.c || 0)
 }
 
 export async function requeueFailed(dashboardId: string) {

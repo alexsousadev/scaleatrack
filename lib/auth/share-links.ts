@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'crypto'
+import type { DbRow } from '../db/query'
 import { db, initDb, newId } from '../db'
 import { getDre, isMonth, monthRange, type Dre } from '../dre'
 import { findOffer } from '../offers/offer-config'
@@ -29,7 +30,7 @@ export async function createShare(dashboardId: string, input: any): Promise<{ to
   }
   const now = new Date()
   const active = await db.execute({ sql: `SELECT COUNT(*) AS c FROM share_links WHERE dashboard_id = ? AND revoked = 0 AND expires_at > ?`, args: [dashboardId, now.toISOString()] })
-  if (Number((active.rows[0] as any).c) >= MAX_ACTIVE) return 'Muitos links ativos. Revogue algum antes de criar outro.'
+  if (Number((active.rows[0] as DbRow).c) >= MAX_ACTIVE) return 'Muitos links ativos. Revogue algum antes de criar outro.'
   const token = randomBytes(24).toString('base64url')
   const id = newId()
   const expiresAt = new Date(now.getTime() + days * 86400000).toISOString()

@@ -9,7 +9,7 @@ type TouchRow = { visitor_id: string; created_at: string; utm_source: string | n
 type AdTagRow = { id: string; name: string; url_tags: string | null; account: string | null }
 type PixelHealthRow = { id: string; name: string; offer_id: string | null; offer: string | null; allowed_domain: string | null; test_code: string | null; has_token: number }
 
-const n = (v: any) => Number(v || 0)
+const n = (v: unknown) => Number(v || 0)
 
 /** Cobertura, saude dos envios, funil por anuncio e jornada das vendas no periodo. */
 export async function getTracking(dashboardId: string, range: Range) {

@@ -1,4 +1,5 @@
 import { createHmac } from 'crypto'
+import type { DbRow } from '../db/query'
 import { after, NextRequest, NextResponse } from 'next/server'
 import { db, initDb, newId } from '@/lib/db'
 import { normalize } from '@/lib/orders/adapters'
@@ -134,7 +135,7 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
 
   // Venda ignorada a mao (teste) nao dispara pixel nem aviso de novo.
   const kept = await db.execute({ sql: `SELECT status FROM orders WHERE dashboard_id = ? AND platform = ? AND external_id = ?`, args: [h.dashboard_id, h.platform, order.externalId] })
-  if ((kept.rows[0] as any)?.status === 'ignored') return NextResponse.json({ ok: true, ignored: 'venda_ignorada' })
+  if ((kept.rows[0] as DbRow)?.status === 'ignored') return NextResponse.json({ ok: true, ignored: 'venda_ignorada' })
 
   const wantPending = order.status === 'waiting_payment'
   const main = order.items.find((i) => !i.isBump) ?? order.items[0]

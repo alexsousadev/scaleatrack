@@ -1,4 +1,5 @@
 import { db, initDb } from '../db'
+import type { DbRow } from '../db/query'
 import { errMessage } from '../errors'
 import {
   classifyComment,
@@ -51,7 +52,7 @@ const statusKey = (dashboardId: string) => `comments_status:${dashboardId}`
 export async function getCommentSettings(dashboardId: string): Promise<CommentSettings> {
   await initDb()
   const r = await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [key(dashboardId)] })
-  try { return cleanComments(JSON.parse(String((r.rows[0] as any)?.value || '{}'))) } catch { return cleanComments({}) }
+  try { return cleanComments(JSON.parse(String((r.rows[0] as DbRow)?.value || '{}'))) } catch { return cleanComments({}) }
 }
 
 export async function saveCommentSettings(dashboardId: string, input: unknown) {
@@ -63,7 +64,7 @@ export async function saveCommentSettings(dashboardId: string, input: unknown) {
 
 export async function getCommentStatus(dashboardId: string): Promise<CommentStatus | null> {
   const r = await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [statusKey(dashboardId)] })
-  try { return JSON.parse(String((r.rows[0] as any)?.value)) } catch { return null }
+  try { return JSON.parse(String((r.rows[0] as DbRow)?.value)) } catch { return null }
 }
 
 export async function listComments(dashboardId: string) {

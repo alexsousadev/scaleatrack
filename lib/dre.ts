@@ -2,7 +2,7 @@ import { db, initDb } from './db'
 import { expensesTotal } from './expenses'
 import { buildRange } from './metrics'
 
-const n = (v: any) => Number(v || 0)
+const n = (v: unknown) => Number(v || 0)
 
 export const isMonth = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v)
 
