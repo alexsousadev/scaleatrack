@@ -8,11 +8,11 @@ const MAX_ATTEMPTS = 8
  * e um limite so em memoria zerava a cada servidor novo.
  */
 
-// So cabecalhos que a Vercel sobrescreve: um que o visitante possa inventar anularia o limite.
-// Fora da Vercel (ex.: Hostinger) o x-vercel-forwarded-for viria do proprio visitante: so vale na Vercel.
+// CLIENT_IP_HEADER so deve nomear um cabecalho que a plataforma sobrescreve (ex.: x-vercel-forwarded-for na Vercel):
+// um que o visitante possa inventar anularia o limite. Vazio = usa o fim do X-Forwarded-For.
 export function loginRateLimitKey(headers: Headers) {
   return (
-    (process.env.VERCEL === '1' ? headers.get('x-vercel-forwarded-for') : null) ||
+    (process.env.CLIENT_IP_HEADER?.trim() ? headers.get(process.env.CLIENT_IP_HEADER.trim()) : null) ||
     // Hostinger: o proxy reverso ACRESCENTA o IP real no fim do X-Forwarded-For; o comeco o visitante inventa.
     headers.get('x-forwarded-for')?.split(',').map((s) => s.trim()).filter(Boolean).pop() ||
     headers.get('x-real-ip') ||
