@@ -61,6 +61,7 @@ export interface VisitRow {
   utm_source: Nullable<string>; utm_medium: Nullable<string>; utm_campaign: Nullable<string>; utm_content: Nullable<string>; utm_term: Nullable<string>
   fbclid: Nullable<string>; gclid: Nullable<string>; ttclid: Nullable<string>; fbp: Nullable<string>; fbc: Nullable<string>
   ip: Nullable<string>; user_agent: Nullable<string>; country: Nullable<string>; created_at: string
+  offer_id: Nullable<string>; city: Nullable<string>; state: Nullable<string>; zip: Nullable<string>
 }
 
 export interface EventRow {

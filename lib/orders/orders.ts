@@ -1,6 +1,7 @@
 import { db, initDb, linkBumps, newId } from '../db'
 import { errMessage } from '../errors'
 import { typedRows, type DbRow } from '../db/query'
+import type { VisitRow } from '../db/types'
 import { dropMacros, parseAdRef, splitNameId, type Utms } from '../tracking/utm'
 import { fbclidFromFbc } from '../tracking/attribution'
 import { normalize, type NormalizedOrder } from './adapters'
@@ -43,7 +44,7 @@ export async function resolveAdRef(dashboardId: string, utms: Utms, clickIds: No
 }
 
 /** Visita que originou a venda: identificador direto primeiro, depois hashes e IP em janelas curtas. */
-export async function findVisit(dashboardId: string, order: NormalizedOrder): Promise<any | null> {
+export async function findVisit(dashboardId: string, order: NormalizedOrder): Promise<VisitRow | null> {
   const orderMs = Date.parse(order.createdAt)
   const safeMs = Number.isFinite(orderMs) ? orderMs : Date.now()
   // Folga de 10 min: o relogio do gateway pode estar atrasado em relacao ao nosso.
@@ -57,7 +58,7 @@ export async function findVisit(dashboardId: string, order: NormalizedOrder): Pr
             ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
       args: [dashboardId, value, upper],
     })
-    if (r.rows[0]) return r.rows[0]
+    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
   }
 
   // Fallback por hash SHA-256 de e-mail ou telefone (janela de 30 dias).
@@ -69,7 +70,7 @@ export async function findVisit(dashboardId: string, order: NormalizedOrder): Pr
             ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
       args: [dashboardId, emailHash, lower30d, upper],
     })
-    if (r.rows[0]) return r.rows[0]
+    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
   }
 
   const phoneHash = order.customerPhone ? hashPhone(order.customerPhone, order.customerCountry, order.currency) : null
@@ -79,7 +80,7 @@ export async function findVisit(dashboardId: string, order: NormalizedOrder): Pr
             ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
       args: [dashboardId, phoneHash, lower30d, upper],
     })
-    if (r.rows[0]) return r.rows[0]
+    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
   }
 
   // Fallback curto por aparelho (IP + UA em 60 min) ou so IP (20 min).
@@ -90,7 +91,7 @@ export async function findVisit(dashboardId: string, order: NormalizedOrder): Pr
             ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
       args: [dashboardId, order.customerIp, order.userAgent, lower60m, upper],
     })
-    if (r.rows[0]) return r.rows[0]
+    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
   }
 
   if (order.customerIp) {
@@ -100,7 +101,7 @@ export async function findVisit(dashboardId: string, order: NormalizedOrder): Pr
             ORDER BY (utm_campaign IS NOT NULL OR fbclid IS NOT NULL) DESC, created_at DESC LIMIT 1`,
       args: [dashboardId, order.customerIp, lower20m, upper],
     })
-    if (r.rows[0]) return r.rows[0]
+    if (r.rows[0]) return typedRows<VisitRow>(r)[0]
   }
 
   return null
@@ -185,7 +186,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
   const visit = await findVisit(dashboardId, order)
   const visitorId = order.visitorId ?? visit?.visitor_id ?? null
   if (empty && visit) {
-    const row: any = visit
+    const row = visit
     const own = utms
     utms = dropMacros({
       src: row.src,
@@ -204,7 +205,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
   // UTM parcial do checkout ("campanha" sem ID, utm_content cortado): a visita casada completa
   // campo a campo e, se identificar melhor o anuncio, vale ela.
   if (!empty && visit && !ref.adId) {
-    const row: any = visit
+    const row = visit
     const fromVisit = dropMacros({
       src: row.src, sck: row.sck, utm_source: row.utm_source, utm_medium: row.utm_medium,
       utm_campaign: row.utm_campaign, utm_content: row.utm_content, utm_term: row.utm_term,
@@ -233,7 +234,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
       sql: `SELECT cost_cents, tax_percent FROM product_costs WHERE dashboard_id = ? AND product_name = ?`,
       args: [dashboardId, productName],
     })
-    const row: any = c.rows[0]
+    const row: DbRow | undefined = c.rows[0]
     if (row) {
       costCents = Number(row.cost_cents) || 0
       taxCents = Math.round((order.netCents * (Number(row.tax_percent) || 0)) / 100)
