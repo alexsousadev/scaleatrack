@@ -61,6 +61,7 @@ const NAV: NavItem[] = [
       { href: '/utms', tab: 'UTMs', title: 'UTMs', hint: 'Resultado agrupado pelos parâmetros do anúncio.', icon: 'utms' },
     ],
   },
+  { href: '/organico', label: 'Orgânico', hint: 'Perfis, fila de reels e resultado do que roda sem anúncio.', icon: 'creatives' },
   { href: '/integracoes', label: 'Integrações', short: 'Conexões', hint: 'Contas de anúncio, pixel e webhooks.', icon: 'integrations' },
   {
     href: '/sugestoes', label: 'IA', short: 'IA', hint: 'Aprove ou rejeite o que a IA conectada sugeriu. Nada muda na Meta sem você.', icon: 'code',
@@ -74,7 +75,7 @@ const NAV: NavItem[] = [
 const SETTINGS = { href: '/configuracoes', label: 'Configurações', hint: 'Avisos de venda, resumo do dia e operações.' }
 // /anuncios desenha o periodo perto do funil, na propria pagina.
 const NO_PERIOD = new Set(['/anuncios', '/calendario', '/integracoes', '/conectar-ia', '/testes', '/subir', '/regras', '/sugestoes', '/comentarios', '/orcamento', '/ao-vivo', '/fechamento', '/configuracoes'])
-const NO_META = new Set(['/calendario', '/configuracoes', '/comentarios', '/orcamento', '/subir', '/conectar-ia'])
+const NO_META = new Set(['/organico', '/calendario', '/configuracoes', '/comentarios', '/orcamento', '/subir', '/conectar-ia'])
 
 /** Atalhos fixos no celular; o resto fica em "Mais". */
 const MOBILE = ['/dashboard', '/anuncios', '/subir', '/pedidos']
