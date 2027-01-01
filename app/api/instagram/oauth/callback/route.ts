@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { panelGuard } from '@/lib/auth/panel-auth'
-import { connectAccount } from '@/lib/directs/directs'
-import { baseUrl, exchangeCode, readState, redirectUri } from '@/lib/directs/oauth'
+import { connectProfiles } from '@/lib/directs/directs'
+import { baseUrl, listAccounts, readState, redirectUri } from '@/lib/directs/oauth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -15,13 +15,13 @@ export async function GET(req: NextRequest) {
     res.cookies.delete({ name: 'ig_oauth', path: '/api/instagram/oauth' })
     return res
   }
-  if (q.get('error')) return back({ ig: 'erro', msg: q.get('error_description') || 'Conexão cancelada no Instagram.' })
+  if (q.get('error')) return back({ ig: 'erro', msg: q.get('error_description') || 'Conexão cancelada no Facebook.' })
   const state = readState(q.get('state') || '', req.cookies.get('ig_oauth')?.value)
   if (!state) return back({ ig: 'erro', msg: 'Sessão de conexão expirada. Tente de novo.' })
   try {
-    const token = await exchangeCode(q.get('code') || '', redirectUri(req.nextUrl.origin))
-    const username = await connectAccount(state.dashboardId, state.profileId, token)
-    return back({ ig: 'ok', msg: username })
+    const accounts = await listAccounts(q.get('code') || '', redirectUri(req.nextUrl.origin))
+    const done = await connectProfiles(state.dashboardId, state.profileId, accounts)
+    return back({ ig: 'ok', msg: done.join(', @') })
   } catch (e) {
     return back({ ig: 'erro', msg: String((e as Error).message || 'Falha ao conectar.').slice(0, 300) })
   }

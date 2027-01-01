@@ -17,9 +17,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const raw = await req.text()
-  // A Meta assina com a chave do app; a documentacao nao diz se e a do Instagram ou a principal.
-  const signature = req.headers.get('x-hub-signature-256')
-  if (![process.env.IG_APP_SECRET, process.env.IG_WEBHOOK_SECRET].some((secret) => validSignature(raw, signature, secret))) {
+  if (!validSignature(raw, req.headers.get('x-hub-signature-256'), process.env.IG_APP_SECRET)) {
     return new Response('bad signature', { status: 401 })
   }
   let body: unknown

@@ -22,11 +22,12 @@ const oauth = require('../lib/directs/oauth.ts')
 const sent = []
 global.fetch = async (url, init) => {
   if (init?.method === 'POST') sent.push({ url: String(url), body: JSON.parse(init.body) })
-  return new Response(JSON.stringify(String(url).includes('fields=user_id') ? { user_id: '900', username: 'loja' } : { data: [] }))
+  return new Response(JSON.stringify({ data: [] }))
 }
 
 test.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }) })
 
+const loja = { igId: '900', pageId: 'pg1', token: 'tok', username: 'loja', name: 'Loja', followers: 5 }
 const comment = (id, text, fromId = '1') => ({ id, trigger: 'comment', text, fromId, username: 'ana', mediaId: 'm', ownerId: '900' })
 
 test('assinatura e formatos do webhook', () => {
@@ -46,7 +47,7 @@ test('link do botao ganha UTM sem apagar a que existe', () => {
 })
 
 test('comentario com a palavra envia uma vez so', async () => {
-  await directs.connectAccount('d1', 'p1', 'tok')
+  await directs.connectAccount('d1', 'p1', loja)
   assert.equal(await directs.createAutomation('d1', { profileId: 'p1', keyword: 'ebook', dm: 'Oi {usuario}', reply: 'Enviei', buttonUrl: 'https://a.com' }), null)
   sent.length = 0
   await directs.handleIncoming([comment('c1', 'quero o EBOOK'), comment('c1', 'quero o EBOOK'), comment('c2', 'nada'), comment('c3', 'ebook', '900')])
@@ -78,6 +79,15 @@ test('login do Instagram: estado assinado e preso ao navegador', () => {
 })
 
 test('a mesma conta nao conecta em dois perfis; automacao exige perfil conectado', async () => {
-  await assert.rejects(() => directs.connectAccount('d1', 'p2', 'tok'), /outro perfil/)
+  await assert.rejects(() => directs.connectAccount('d1', 'p2', loja), /outro perfil/)
   assert.match(await directs.createAutomation('d1', { profileId: 'p2', keyword: 'a', dm: 'b' }), /perfil/)
+})
+
+test('uma autorizacao conecta os perfis pelo @', async () => {
+  for (const [id, handle] of [['a', 'Um'], ['b', 'dois'], ['c', 'outro']]) {
+    await db.execute({ sql: `INSERT INTO organic_profiles (id, dashboard_id, handle) VALUES (?, 'd2', ?)`, args: [id, handle] })
+  }
+  const conta = (n) => ({ ...loja, igId: n, username: n })
+  assert.deepEqual(await directs.connectProfiles('d2', 'a', [conta('um'), conta('dois'), conta('tres')]), ['um', 'dois'])
+  await assert.rejects(() => directs.connectProfiles('d2', 'c', [conta('um'), conta('dois')]), /@um, @dois/)
 })

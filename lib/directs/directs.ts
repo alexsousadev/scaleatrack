@@ -2,11 +2,9 @@ import { db, initDb } from '../db'
 import { buildMessage, matchRule, type Incoming, type Rule, type Trigger } from './dm-rules'
 import { seal, unseal } from '../auth/secret-box'
 
-export const HOST = 'https://graph.instagram.com'
-export const API = `${HOST}/v27.0`
-const WEEK = 7 * 24 * 60 * 60 * 1000
+export const API = 'https://graph.facebook.com/v27.0'
 
-type Account = { profile_id: string; dashboard_id: string; ig_user_id: string; username: string; token: string; refreshed_at: string }
+type Account = { profile_id: string; dashboard_id: string; ig_user_id: string; username: string; token: string }
 
 export async function call<T = any>(url: string, token: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -27,54 +25,62 @@ export async function findAccount(column: 'profile_id' | 'ig_user_id', value: st
   return r.rows[0] as unknown as Account | undefined
 }
 
-/** Token de longa duracao vale 60 dias: renova quando passa de uma semana. */
-async function freshToken(acc: Account) {
-  const token = unseal(acc.token)
-  if (Date.now() - Date.parse(`${acc.refreshed_at.replace(' ', 'T')}Z`) < WEEK) return token
-  try {
-    const url = `${HOST}/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(token)}`
-    const next = (await call<{ access_token?: string }>(url, token)).access_token
-    if (!next) return token
-    await db.execute({
-      sql: `UPDATE ig_accounts SET token = ?, refreshed_at = datetime('now') WHERE profile_id = ?`,
-      args: [seal(next), acc.profile_id],
-    })
-    return next
-  } catch {
-    return token // o atual ainda pode valer; tenta de novo na proxima
-  }
-}
-
-export async function refreshIgTokens() {
-  await initDb()
-  for (const acc of (await db.execute(`SELECT * FROM ig_accounts`)).rows as unknown as Account[]) await freshToken(acc)
-}
-
 export async function accountsOf(dashboardId: string) {
   await initDb()
   const r = await db.execute({ sql: `SELECT * FROM ig_accounts WHERE dashboard_id = ? ORDER BY username`, args: [dashboardId] })
   return r.rows as unknown as Account[]
 }
 
-/** Grava a conta no perfil organico e assina os avisos de comentario e mensagem. */
-export async function connectAccount(dashboardId: string, profileId: string, token: string) {
+export type IgAccount = { igId: string; pageId: string; token: string; username: string; name: string; followers: number | null }
+
+/** Assina os avisos na Pagina. Os campos do Instagram sao marcados no painel do app. */
+async function subscribePage(a: IgAccount) {
+  const subscribe = (fields: string) => call(`${API}/${a.pageId}/subscribed_apps?subscribed_fields=${fields}`, a.token, {})
+  await subscribe('comments,messages').catch(() => subscribe('messages,feed'))
+}
+
+/** Grava a conta no perfil organico. O token e o da Pagina ligada a ela. */
+export async function connectAccount(dashboardId: string, profileId: string, a: IgAccount) {
   await initDb()
-  const me = await call<{ user_id?: string; username?: string; name?: string; followers_count?: number }>(
-    `${API}/me?fields=user_id,username,name,followers_count`, token)
-  if (!me.user_id || !me.username) throw new Error('Token sem conta profissional do Instagram.')
-  const other = await findAccount('ig_user_id', String(me.user_id))
-  if (other && other.profile_id !== profileId) throw new Error(`@${me.username} já está conectada em outro perfil.`)
-  await call(`${API}/me/subscribed_apps?subscribed_fields=comments,messages`, token, {})
+  const other = await findAccount('ig_user_id', a.igId)
+  if (other && other.profile_id !== profileId) throw new Error(`@${a.username} já está conectada em outro perfil.`)
+  await subscribePage(a)
   await db.execute({
     sql: `INSERT OR REPLACE INTO ig_accounts (profile_id, dashboard_id, ig_user_id, username, token) VALUES (?, ?, ?, ?, ?)`,
-    args: [profileId, dashboardId, String(me.user_id), me.username, seal(token)],
+    args: [profileId, dashboardId, a.igId, a.username, seal(a.token)],
   })
   await db.execute({
     sql: `UPDATE organic_profiles SET handle = ?, name = CASE WHEN name = '' THEN ? ELSE name END,
           followers = COALESCE(?, followers), updated_at = datetime('now') WHERE id = ? AND dashboard_id = ?`,
-    args: [me.username, me.name ?? '', me.followers_count ?? null, profileId, dashboardId],
+    args: [a.username, a.name, a.followers, profileId, dashboardId],
   })
-  return me.username
+}
+
+/**
+ * Uma autorizacao conecta todos os perfis cujo @ bate com uma conta liberada.
+ * O perfil em que se clicou tambem aceita a conta quando ela e a unica.
+ */
+export async function connectProfiles(dashboardId: string, profileId: string, accounts: IgAccount[]) {
+  await initDb()
+  const r = await db.execute({ sql: `SELECT id, handle FROM organic_profiles WHERE dashboard_id = ? AND platform = 'instagram'`, args: [dashboardId] })
+  const profiles = (r.rows as any[]).map((p) => ({ id: String(p.id), handle: String(p.handle).toLowerCase() }))
+  const found = accounts.map((a) => `@${a.username}`).join(', ')
+  if (!accounts.length) throw new Error('Nenhuma conta do Instagram ligada às Páginas autorizadas.')
+
+  const done: string[] = []
+  const clicked = profiles.find((p) => p.id === profileId)
+  const target = accounts.find((a) => a.username.toLowerCase() === clicked?.handle) ?? (accounts.length === 1 ? accounts[0] : undefined)
+  if (clicked && target) {
+    await connectAccount(dashboardId, clicked.id, target)
+    done.push(target.username)
+  }
+  for (const p of profiles) {
+    const a = accounts.find((x) => x.username.toLowerCase() === p.handle)
+    if (!a || p.id === profileId || done.includes(a.username)) continue
+    try { await connectAccount(dashboardId, p.id, a); done.push(a.username) } catch (e) { console.error('Direct:', (e as Error).message) }
+  }
+  if (!target) throw new Error(`Ajuste o @ do perfil para uma destas contas: ${found}.${done.length ? ` Já conectadas: ${done.map((u) => `@${u}`).join(', ')}.` : ''}`)
+  return done
 }
 
 export async function disconnectAccount(dashboardId: string, profileId: string) {
@@ -144,8 +150,8 @@ export async function getDirects(dashboardId: string, profileId = '') {
     db.execute({ sql: `SELECT * FROM dm_events WHERE dashboard_id = ? ORDER BY created_at DESC LIMIT 50`, args: [dashboardId] }),
     // Miniaturas sao um extra: com a Meta fora do ar a tela continua funcionando.
     acc
-      ? freshToken(acc)
-          .then((t) => call<{ data?: any[] }>(`${API}/me/media?fields=id,caption,thumbnail_url,media_url&limit=24`, t))
+      ? Promise.resolve()
+          .then(() => call<{ data?: any[] }>(`${API}/${acc.ig_user_id}/media?fields=id,caption,thumbnail_url,media_url&limit=24`, unseal(acc.token)))
           .then((r) => r.data ?? [])
           .catch(() => [])
       : Promise.resolve([] as any[]),
@@ -188,7 +194,7 @@ async function handleOne(c: Incoming) {
 
   let status = 'enviado'
   try {
-    const token = await freshToken(acc)
+    const token = unseal(acc.token)
     const recipient = c.trigger === 'comment' ? { comment_id: c.id } : { id: c.fromId }
     await call(`${API}/${acc.ig_user_id}/messages`, token, { recipient, message: buildMessage(rule, c.username) })
     if (c.trigger === 'comment' && rule.reply) {

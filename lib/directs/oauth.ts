@@ -1,9 +1,12 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { parseBase } from '../orders/integration-url'
-import { HOST, call } from './directs'
+import { API, call, type IgAccount } from './directs'
 
-/* Login do Instagram (Business Login): uma conta por autorizacao, sem Pagina do Facebook. */
-const SCOPES = ['instagram_business_basic', 'instagram_business_manage_comments', 'instagram_business_manage_messages']
+/* Login do Facebook: uma autorizacao libera as Paginas e as contas do Instagram ligadas a elas. */
+const SCOPES = [
+  'instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages',
+  'pages_show_list', 'pages_read_engagement', 'pages_manage_metadata', 'pages_messaging', 'business_management',
+]
 
 export const igOAuthConfigured = () => Boolean(process.env.IG_APP_ID && process.env.IG_APP_SECRET)
 
@@ -32,31 +35,37 @@ export function readState(state: string, nonce: string | undefined) {
 }
 
 export function authorizeUrl(redirect: string, state: string) {
-  const u = new URL('https://www.instagram.com/oauth/authorize')
-  u.search = new URLSearchParams({
-    client_id: process.env.IG_APP_ID!, redirect_uri: redirect, response_type: 'code', scope: SCOPES.join(','), state,
-    // Pede o login de novo, para poder escolher outra conta em cada perfil.
-    force_reauth: 'true',
-  }).toString()
+  const u = new URL('https://www.facebook.com/v27.0/dialog/oauth')
+  const query = new URLSearchParams({ client_id: process.env.IG_APP_ID!, redirect_uri: redirect, response_type: 'code', state })
+  // Apps com "Login do Facebook para Empresas" podem exigir uma configuracao no lugar da lista de permissoes.
+  if (process.env.IG_LOGIN_CONFIG_ID) query.set('config_id', process.env.IG_LOGIN_CONFIG_ID)
+  else query.set('scope', SCOPES.join(','))
+  u.search = query.toString()
   return u.href
 }
 
-/** Codigo -> token curto -> token de 60 dias. */
-export async function exchangeCode(code: string, redirect: string) {
-  const res = await fetch('https://api.instagram.com/oauth/access_token', {
-    method: 'POST',
-    body: new URLSearchParams({
-      client_id: process.env.IG_APP_ID!, client_secret: process.env.IG_APP_SECRET!,
-      grant_type: 'authorization_code', redirect_uri: redirect, code,
-    }),
-    cache: 'no-store',
-    signal: AbortSignal.timeout(10_000),
-  })
+async function token(params: Record<string, string>) {
+  const query = new URLSearchParams({ client_id: process.env.IG_APP_ID!, client_secret: process.env.IG_APP_SECRET!, ...params })
+  const res = await fetch(`${API}/oauth/access_token?${query}`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
   const json: any = await res.json().catch(() => null)
-  const short = String(json?.data?.[0]?.access_token ?? json?.access_token ?? '')
-  if (!res.ok || !short) throw new Error(String(json?.error_message || 'O Instagram não devolveu o token.').slice(0, 300))
-  const query = new URLSearchParams({ grant_type: 'ig_exchange_token', client_secret: process.env.IG_APP_SECRET!, access_token: short })
-  const long = await call<{ access_token?: string }>(`${HOST}/access_token?${query}`, short)
-  if (!long.access_token) throw new Error('O Instagram não devolveu o token de longa duração.')
-  return long.access_token
+  if (!res.ok || !json?.access_token) throw new Error(String(json?.error?.message || 'O Facebook não devolveu o token.').slice(0, 300))
+  return String(json.access_token)
+}
+
+/** Codigo -> token longo do usuario -> contas do Instagram de cada Pagina, com o token da Pagina (nao vence). */
+export async function listAccounts(code: string, redirect: string): Promise<IgAccount[]> {
+  const short = await token({ redirect_uri: redirect, code })
+  const user = await token({ grant_type: 'fb_exchange_token', fb_exchange_token: short })
+  const out: IgAccount[] = []
+  let url: string | undefined = `${API}/me/accounts?fields=id,access_token,instagram_business_account{id,username,name,followers_count}&limit=100`
+  for (let page = 0; url && page < 10; page++) {
+    const json: any = await call(url, user)
+    for (const p of json.data ?? []) {
+      const ig = p.instagram_business_account
+      if (!ig?.id || !ig.username || !p.access_token) continue
+      out.push({ igId: String(ig.id), pageId: String(p.id), token: String(p.access_token), username: String(ig.username), name: String(ig.name ?? ''), followers: ig.followers_count ?? null })
+    }
+    url = json.paging?.next
+  }
+  return out
 }

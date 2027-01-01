@@ -39,7 +39,7 @@ export default function OrganicPage() {
     const q = new URLSearchParams(window.location.search)
     const ig = q.get('ig')
     if (!ig) return
-    setNotice(ig === 'ok' ? { ok: true, text: `@${q.get('msg')} conectada.` } : { ok: false, text: q.get('msg') || 'Falha ao conectar.' })
+    setNotice(ig === 'ok' ? { ok: true, text: `Conectado: @${q.get('msg')}.` } : { ok: false, text: q.get('msg') || 'Falha ao conectar.' })
     window.history.replaceState(null, '', window.location.pathname)
   }, [])
   const load = () => {
