@@ -155,3 +155,33 @@ test('{usuario} tambem vale na resposta publica', async () => {
   await directs.handleIncoming([comment('c-nome', 'nomezinho', '7')])
   assert.equal(sent.at(-1).body.message, 'Oi, @ana!')
 })
+
+test('lista quem comentou e nao recebeu; o botao envia uma vez', async () => {
+  const conta = { ...loja, igId: '777', username: 'livraria' }
+  await directs.connectAccount('d5', 'p5', conta)
+  await directs.saveAutomation('d5', { profileId: 'p5', keyword: 'livro', dm: 'Oi' })
+  const at = (ms) => new Date(Date.now() - ms).toISOString()
+  const comments = [
+    { id: 'n1', text: 'quero o livro', username: 'ana', timestamp: at(1000) },
+    { id: 'n2', text: 'lindo', username: 'bia', timestamp: at(1000) },
+    { id: 'n3', text: 'livro', username: 'livraria', timestamp: at(1000) },
+    { id: 'n4', text: 'livro', username: 'velho', timestamp: at(8 * 864e5) },
+  ]
+  const fake = global.fetch
+  global.fetch = async (url, init) => {
+    const u = String(url)
+    if (!init?.method || init.method === 'GET') {
+      if (u.includes('/media?')) return new Response(JSON.stringify({ data: [{ id: 'm', comments: { data: comments } }] }))
+      if (u.includes('/n1?')) return new Response(JSON.stringify(comments[0]))
+    }
+    return fake(url, init)
+  }
+  try {
+    assert.deepEqual((await directs.listMissed('d5', 'p5')).map((c) => c.id), ['n1'])
+    sent.length = 0
+    await directs.sendMissed('d5', 'p5', 'n1', 'm')
+    assert.equal(sent.length, 1)
+    assert.deepEqual(await directs.listMissed('d5', 'p5'), [])
+    await assert.rejects(() => directs.sendMissed('d5', 'p5', 'n1', 'm'), /já recebeu/)
+  } finally { global.fetch = fake }
+})

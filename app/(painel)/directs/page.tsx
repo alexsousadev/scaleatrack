@@ -20,6 +20,58 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
   return <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />{label}</label>
 }
 
+type MissedComment = { id: string; mediaId: string; permalink: string; username: string; text: string; at: string; error: string }
+
+function Missed({ dashboardId, profileId, onSent }: { dashboardId: string; profileId: string; onSent: () => void }) {
+  const [list, setList] = useState<MissedComment[] | null>(null)
+  const [error, setError] = useState('')
+  const [sending, setSending] = useState('')
+
+  const load = useCallback(async () => {
+    setList(null); setError('')
+    const res = await fetch(`/api/directs/pending?${new URLSearchParams({ dashboardId, profileId })}`, { cache: 'no-store' }).catch(() => null)
+    const json = await res?.json().catch(() => null)
+    if (res?.ok) setList(json.comments)
+    else { setList([]); setError(json?.error || 'Não foi possível buscar os comentários.') }
+  }, [dashboardId, profileId])
+  useEffect(() => { void load() }, [load])
+
+  const send = async (c: MissedComment) => {
+    setSending(c.id); setError('')
+    const res = await fetch('/api/directs/pending', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, profileId, commentId: c.id, mediaId: c.mediaId }) }).catch(() => null)
+    const json = await res?.json().catch(() => null)
+    setSending('')
+    if (res?.ok) { setList((l) => l?.filter((x) => x.id !== c.id) ?? l); onSent() }
+    else setError(`@${c.username}: ${json?.error || 'não foi possível enviar.'}`)
+  }
+
+  return (
+    <section className="card p-4 md:p-5">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h2 className="font-semibold">Comentaram e ainda não receberam{list?.length ? ` (${list.length})` : ''}</h2>
+        <button type="button" className="btn" disabled={!list} onClick={() => void load()}>Atualizar</button>
+      </div>
+      <p className="mb-2 text-xs text-muted">Comentários dos últimos 7 dias, nos 25 posts mais recentes, que combinam com uma automação ligada.</p>
+      {error && <p role="alert" className="mb-2 text-sm text-bad">{error}</p>}
+      {!list ? <Loading rows={2} /> : !list.length ? <Empty>Ninguém esperando.</Empty> : (
+        <div className="divide-y divide-line/60">
+          {list.map((c) => (
+            <div key={c.id} className="flex items-center gap-3 py-3 text-sm">
+              <div className="mr-auto min-w-0">
+                <b>@{c.username}</b> <span className="text-xs text-muted">{new Date(c.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                {c.permalink && <a href={c.permalink} target="_blank" rel="noreferrer" className="ml-2 text-xs underline">ver post</a>}
+                <div className="break-words text-muted">{c.text}</div>
+                {c.error && <div className="text-xs text-bad">{c.error}</div>}
+              </div>
+              <button type="button" className="btn btn-primary" disabled={!!sending} onClick={() => void send(c)}>{sending === c.id ? 'Enviando...' : 'Enviar'}</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
 export default function DirectsPage() {
   const { dashboardId } = usePanel()
   const [data, setData] = useState<Data | null>(null)
@@ -140,6 +192,8 @@ export default function DirectsPage() {
           </div>
         )}
       </section>
+
+      {data.profileId && dashboardId && <Missed key={data.profileId} dashboardId={dashboardId} profileId={data.profileId} onSent={load} />}
 
       <section className="card p-4 md:p-5">
         <h2 className="mb-2 font-semibold">Últimos disparos</h2>

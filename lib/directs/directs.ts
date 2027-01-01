@@ -276,12 +276,23 @@ async function handleOne(c: Incoming) {
     })
     if (recent.rows.length) return
   }
+  await deliver(acc, rule, c)
+}
+
+/** Envia uma vez por evento. So um envio que deu erro pode ser tentado de novo. */
+async function deliver(acc: Account, rule: Rule, c: Incoming) {
   const claim = await db.execute({
     sql: `INSERT OR IGNORE INTO dm_events (event_id, dashboard_id, automation_id, from_id, username, text, status)
           VALUES (?,?,?,?,?,?,'enviando')`,
     args: [c.id, acc.dashboard_id, rule.id, c.fromId, c.username, c.text.slice(0, 500)],
   })
-  if (!claim.rowsAffected) return
+  if (!claim.rowsAffected) {
+    const retry = await db.execute({
+      sql: `UPDATE dm_events SET status = 'enviando', automation_id = ? WHERE event_id = ? AND status LIKE 'erro%'`,
+      args: [rule.id, c.id],
+    })
+    if (!retry.rowsAffected) return 'Essa pessoa já recebeu.'
+  }
 
   let status = 'enviado'
   try {
@@ -298,4 +309,61 @@ async function handleOne(c: Incoming) {
     status = `erro: ${(e as Error).message}`
   }
   await db.execute({ sql: `UPDATE dm_events SET status = ? WHERE event_id = ?`, args: [status, c.id] })
+  return status
+}
+
+/* ---------- Quem comentou e ainda nao recebeu ---------- */
+
+// A Meta so aceita resposta no direct ate 7 dias depois do comentario.
+const WINDOW = 7 * 24 * 60 * 60 * 1000
+const COMMENT_FIELDS = 'id,text,username,timestamp,from'
+
+type GraphComment = { id: string; text?: string; username?: string; timestamp?: string; from?: { id?: string; username?: string } }
+
+const asIncoming = (acc: Account, c: GraphComment, mediaId: string): Incoming => ({
+  id: String(c.id), trigger: 'comment', text: String(c.text ?? ''), fromId: String(c.from?.id ?? c.username ?? ''),
+  username: String(c.username ?? c.from?.username ?? ''), mediaId, ownerId: acc.ig_user_id,
+})
+
+const isOwn = (acc: Account, c: Incoming) => c.fromId === acc.ig_user_id || c.username.toLowerCase() === acc.username.toLowerCase()
+
+export async function listMissed(dashboardId: string, profileId: string) {
+  const acc = (await accountsOf(dashboardId)).find((a) => a.profile_id === profileId)
+  if (!acc) return []
+  const rules = (await rulesOf(dashboardId)).filter((r) => r.profile_id === profileId && r.trigger === 'comment' && r.active)
+  if (!rules.length) return []
+  const json = await call<{ data?: any[] }>(
+    `${API}/${acc.ig_user_id}/media?fields=id,permalink,comments.limit(50){${COMMENT_FIELDS}}&limit=25`, unseal(acc.token))
+  const found: { id: string; mediaId: string; permalink: string; username: string; text: string; at: string; error: string }[] = []
+  for (const media of json.data ?? []) {
+    for (const raw of (media.comments?.data ?? []) as GraphComment[]) {
+      if (!(Date.parse(raw.timestamp ?? '') > Date.now() - WINDOW)) continue
+      const c = asIncoming(acc, raw, String(media.id))
+      if (isOwn(acc, c) || !matchRule(rules, c)) continue
+      found.push({ id: c.id, mediaId: c.mediaId, permalink: String(media.permalink ?? ''), username: c.username, text: c.text, at: raw.timestamp!, error: '' })
+    }
+  }
+  if (!found.length) return []
+  const known = await db.execute({
+    sql: `SELECT event_id, status FROM dm_events WHERE event_id IN (SELECT value FROM json_each(?))`,
+    args: [JSON.stringify(found.map((f) => f.id))],
+  })
+  const status = new Map((known.rows as any[]).map((r) => [String(r.event_id), String(r.status)]))
+  return found
+    .filter((f) => !status.has(f.id) || status.get(f.id)!.startsWith('erro'))
+    .map((f) => ({ ...f, error: status.get(f.id) ?? '' }))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+}
+
+/** Botao "Enviar": confere o comentario na Meta antes de mandar. */
+export async function sendMissed(dashboardId: string, profileId: string, commentId: string, mediaId: string) {
+  const acc = (await accountsOf(dashboardId)).find((a) => a.profile_id === profileId)
+  if (!acc) throw new Error('Conta desconectada.')
+  const raw = await call<GraphComment>(`${API}/${encodeURIComponent(commentId)}?fields=${COMMENT_FIELDS}`, unseal(acc.token))
+  const c = asIncoming(acc, raw, mediaId)
+  const rules = (await rulesOf(dashboardId)).filter((r) => r.profile_id === profileId)
+  const rule = isOwn(acc, c) ? undefined : matchRule(rules, c)
+  if (!rule) throw new Error('Nenhuma automação ligada combina com esse comentário.')
+  const status = await deliver(acc, rule, c)
+  if (status !== 'enviado' && !status.startsWith('DM enviada')) throw new Error(status)
 }
