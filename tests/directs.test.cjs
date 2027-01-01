@@ -139,6 +139,12 @@ test('versoes da mensagem e da resposta', async () => {
   const vistos = new Set()
   for (let i = 0; i < 100; i++) vistos.add(rules.buildMessage({ dm: 'um\n---\ndois', button_url: '' }, '').text)
   assert.deepEqual([...vistos].sort(), ['dois', 'um'])
-  const longa = await directs.saveAutomation('d1', { profileId: 'p1', keyword: 'a', dm: 'x'.repeat(641) })
+  const longa = await directs.saveAutomation('d1', { profileId: 'p1', keyword: 'a', dm: 'x'.repeat(641), buttonUrl: 'https://a.com' })
   assert.match(longa, /640/)
+})
+
+test('resposta com --- aceita varias linhas; sem botao a mensagem pode ser maior', async () => {
+  assert.deepEqual(rules.replyVariants('a\nb\n---\nc'), ['a\nb', 'c'])
+  assert.equal(await directs.saveAutomation('d1', { profileId: 'p1', keyword: 'z', dm: 'x'.repeat(900) }), null)
+  assert.match(await directs.saveAutomation('d1', { profileId: 'p1', keyword: 'z', dm: 'é'.repeat(501) }), /1000/)
 })

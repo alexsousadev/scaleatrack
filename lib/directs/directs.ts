@@ -184,12 +184,15 @@ export async function saveAutomation(dashboardId: string, input: any, id?: numbe
   if (!(await accountsOf(dashboardId)).some((a) => a.profile_id === profileId)) return 'Escolha um perfil conectado.'
   if (!keyword) return 'Informe a palavra-chave.'
   if (!dmVariants(dm).length) return 'Escreva a mensagem.'
-  if (dmVariants(dm).some((v) => v.length > 640)) return 'Cada versão da mensagem pode ter até 640 caracteres.'
+  // Limites da Meta: 640 no texto com botao; 1000 bytes na mensagem simples (emoji e acento contam mais de um).
+  if (url && dmVariants(dm).some((v) => v.length > 640)) return 'Com botão, cada versão da mensagem pode ter até 640 caracteres.'
+  if (!url && dmVariants(dm).some((v) => Buffer.byteLength(v) > 1000)) return 'Cada versão da mensagem pode ter até 1000 caracteres (emojis e acentos contam mais).'
+  if (replyVariants(clean(input?.reply, 7000)).some((v) => v.length > 2200)) return 'Cada resposta pode ter até 2200 caracteres.'
   if (url && !URL.canParse(url)) return 'Link inválido.'
   if (url && !url.startsWith('https://')) return 'O link precisa começar com https://.'
   const values = [
     profileId, trigger, keyword, trigger === 'comment' ? clean(input?.mediaId, 40) : '', dm,
-    trigger === 'comment' ? clean(input?.reply, 1500) : '', url ? clean(input?.buttonTitle, 20) || 'Abrir' : '', url,
+    trigger === 'comment' ? clean(input?.reply, 7000) : '', url ? clean(input?.buttonTitle, 20) || 'Abrir' : '', url,
     input?.typos ? 1 : 0,
   ]
   if (id) {

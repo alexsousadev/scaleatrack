@@ -78,9 +78,10 @@ export function taggedUrl(raw: string, campaign: string) {
   return url.href
 }
 
-/** Versoes da mensagem (separadas por uma linha "---") e da resposta publica (uma por linha). */
+/** Versoes separadas por uma linha "---". Na resposta publica, sem nenhum "---", vale uma por linha. */
 export const dmVariants = (dm: string) => dm.split(/^[ \t]*-{3,}[ \t]*$/m).map((v) => v.trim()).filter(Boolean)
-export const replyVariants = (reply: string) => reply.split('\n').map((v) => v.trim()).filter(Boolean)
+export const replyVariants = (reply: string) =>
+  /^[ \t]*-{3,}[ \t]*$/m.test(reply) ? dmVariants(reply) : reply.split('\n').map((v) => v.trim()).filter(Boolean)
 
 /** Sorteia uma versao, para nao repetir sempre o mesmo texto. */
 export const pick = (list: string[]) => list[Math.floor(Math.random() * list.length)] ?? ''
