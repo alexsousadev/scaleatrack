@@ -1,8 +1,10 @@
 import { db, initDb } from './db'
+import { typedRows, type DbRow } from './db/query'
 import { expensesTotal } from './expenses'
+import { asObject } from './json'
 import { buildRange } from './metrics'
 
-const n = (v: any) => Number(v || 0)
+const n = (v: unknown) => Number(v || 0)
 
 export const isMonth = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v)
 
@@ -39,9 +41,9 @@ export async function getDre(dashboardId: string, month: string, tzOffset: numbe
     db.execute({ sql: `SELECT SUM(spend_cents) AS spend FROM ad_insights WHERE dashboard_id = ? AND date BETWEEN ? AND ?`, args: [dashboardId, range.fromLocal, range.toLocal] }),
     expensesTotal(dashboardId, range.fromLocal, range.toLocal),
   ])
-  const r: any = o.rows[0] ?? {}
+  const r: DbRow = o.rows[0] ?? {}
   const gross = n(r.gross), gatewayFees = n(r.fees), net = n(r.net), tax = n(r.tax), productCost = n(r.cost)
-  const ads = n((spend?.rows[0] as any)?.spend)
+  const ads = n(spend?.rows[0]?.spend)
   return {
     month, gross, gatewayFees, otherDeductions: gross - gatewayFees - net, net,
     refunds: n(r.refunds), ads, tax, productCost, expenses, sales: n(r.sales),
@@ -57,13 +59,15 @@ export type PartnerSettings = { partners: Partner[]; proLaboreCents: number }
 const key = (dashboardId: string) => `partners:${dashboardId}`
 
 /** Valida de forma estrita: devolve a mensagem de erro ou a configuracao limpa. */
-export function cleanPartners(input: any): string | PartnerSettings {
-  if (!input || typeof input !== 'object' || !Array.isArray(input.partners)) return 'Configuração de sócios inválida.'
+export function cleanPartners(raw: unknown): string | PartnerSettings {
+  const input = asObject(raw)
+  if (!Array.isArray(input.partners)) return 'Configuração de sócios inválida.'
   if (input.partners.length > 10) return 'No máximo 10 sócios.'
   const partners: Partner[] = []
-  for (const p of input.partners) {
-    const name = typeof p?.name === 'string' ? p.name.trim().slice(0, 60) : ''
-    const percent = Math.round(Number(p?.percent) * 100) / 100
+  for (const raw of input.partners) {
+    const p = asObject(raw)
+    const name = typeof p.name === 'string' ? p.name.trim().slice(0, 60) : ''
+    const percent = Math.round(Number(p.percent) * 100) / 100
     if (!name) return 'Dê um nome para cada sócio.'
     if (!Number.isFinite(percent) || percent <= 0 || percent > 100) return `Percentual inválido para ${name}.`
     partners.push({ name, percent })
@@ -76,14 +80,14 @@ export function cleanPartners(input: any): string | PartnerSettings {
 
 export async function getPartners(dashboardId: string): Promise<PartnerSettings> {
   await initDb()
-  const r: any = (await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [key(dashboardId)] })).rows[0]
+  const r = typedRows<DbRow>(await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [key(dashboardId)] }))[0]
   try {
     const c = cleanPartners(JSON.parse(String(r?.value ?? '')))
     return typeof c === 'string' ? { partners: [], proLaboreCents: 0 } : c
   } catch { return { partners: [], proLaboreCents: 0 } }
 }
 
-export async function savePartners(dashboardId: string, input: any): Promise<PartnerSettings | string> {
+export async function savePartners(dashboardId: string, input: unknown): Promise<PartnerSettings | string> {
   const clean = cleanPartners(input)
   if (typeof clean === 'string') return clean
   await initDb()

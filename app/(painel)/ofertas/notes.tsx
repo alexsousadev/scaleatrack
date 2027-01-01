@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Loading, usePanel } from '../../components/ui'
+import { Loading, usePanel } from '../../components/ui/ui'
 
 type Note = { id: string; date: string; text: string }
 

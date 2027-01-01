@@ -13,9 +13,9 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, filename)
 
-const { db } = require('../lib/db.ts')
-const rules = require('../lib/dm-rules.ts')
-const directs = require('../lib/directs.ts')
+const { db } = require('../lib/db/index.ts')
+const rules = require('../lib/directs/dm-rules.ts')
+const directs = require('../lib/directs/directs.ts')
 
 // Instagram de mentira: nenhum teste sai para a rede.
 const sent = []

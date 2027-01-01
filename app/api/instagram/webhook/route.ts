@@ -1,6 +1,6 @@
 import { after, NextRequest } from 'next/server'
-import { handleIncoming } from '@/lib/directs'
-import { parseIncoming, validSignature } from '@/lib/dm-rules'
+import { handleIncoming } from '@/lib/directs/directs'
+import { parseIncoming, validSignature } from '@/lib/directs/dm-rules'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

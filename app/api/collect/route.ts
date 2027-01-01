@@ -1,11 +1,13 @@
 import { after, NextRequest, NextResponse } from 'next/server'
-import { dashboardExists, db, newId } from '@/lib/db'
-import { capiInsert, flushCapiQueue, hashEmail, hashPhone, type CapiEvent } from '@/lib/capi'
-import { findOffer, offerOfPage, pixelsFor } from '@/lib/offer-config'
-import { tickRules } from '@/lib/rules'
+import { dashboardExists, newId } from '@/lib/db'
+import { eventInsertStmt, lastSessionVisit, visitEnrichStmt, visitInsertStmt, writeTracking } from '@/lib/repo/tracking'
+import type { Stmt } from '@/lib/db/query'
+import { capiInsert, flushCapiQueue, hashEmail, hashPhone, type CapiEvent } from '@/lib/meta/capi'
+import { findOffer, offerOfPage, pixelsFor } from '@/lib/offers/offer-config'
+import { tickRules } from '@/lib/rules/rules'
 import { recordClone } from '@/lib/clones'
-import { domainAllowed, normalizeVisitorId } from '@/lib/attribution'
-import { corsHeaders, firstPartyCookieHeaders } from '@/lib/first-party'
+import { domainAllowed, normalizeVisitorId } from '@/lib/tracking/attribution'
+import { corsHeaders, firstPartyCookieHeaders } from '@/lib/tracking/first-party'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -86,9 +88,8 @@ export async function POST(req: NextRequest) {
   // Visita na pagina e sinal de anuncio rodando: aproveita para conferir as regras vencidas.
   after(() => tickRules())
   // Script geral (sem data-offer): a pagina cadastrada na oferta diz de qual oferta e a visita.
-  const offerId = (await findOffer(dashboardId, text(body.offerId, 64)))?.id
-    ?? (await offerOfPage(dashboardId, text(body.url, 2000)))?.id
-    ?? null
+  const [byId, byPage] = await Promise.all([findOffer(dashboardId, text(body.offerId, 64)), offerOfPage(dashboardId, text(body.url, 2000))])
+  const offerId = byId?.id ?? byPage?.id ?? null
 
   const ua = text(req.headers.get('user-agent'))
   const userIn = body?.user && typeof body.user === 'object' ? body.user : {}
@@ -130,6 +131,8 @@ export async function POST(req: NextRequest) {
 
   // Pagina fora dos dominios liberados nos pixels: ninguem da operacao instalou o script la.
   const mapped = EVENTS[type]
+  const lastVisit = type === 'page_view' && visitorId && sessionId ? lastSessionVisit(dashboardId, visitorId, sessionId) : null
+  lastVisit?.catch(() => {})
   const pixels = await cachedPixels(dashboardId, offerId)
   if (pixels.length && pixels.every((p) => String(p.allowed_domain ?? '').trim()) && !pixels.some((p) => domainAllowed(p.allowed_domain, url))) {
     after(() => recordClone(dashboardId, offerId, String(pixels[0]?.id ?? ''), url, now))
@@ -137,55 +140,31 @@ export async function POST(req: NextRequest) {
   }
 
   // Um registro por sessao e por clique: um anuncio novo na mesma sessao e outro ponto da jornada.
-  const writes: { sql: string; args: any[] }[] = []
+  const writes: Stmt[] = []
   let insertedVisit = false
   if (type === 'page_view' && visitorId && sessionId) {
-    const last: any = (await db.execute({
-      sql: `SELECT utm_campaign, utm_content, fbclid, gclid, ttclid, offer_id FROM visits
-            WHERE dashboard_id = ? AND visitor_id = ? AND session_id = ? ORDER BY created_at DESC LIMIT 1`,
-      args: [dashboardId, visitorId, sessionId],
-    })).rows[0]
+    const last = await lastVisit
     const touch = [utms.utm_campaign, utms.utm_content, clicks.fbclid, clicks.gclid, clicks.ttclid, offerId]
     const same = last && touch.join('|') === [last.utm_campaign, last.utm_content, last.fbclid, last.gclid, last.ttclid, last.offer_id].join('|')
     if (!same) {
       insertedVisit = true
-      writes.push({
-        sql: `INSERT INTO visits (id, dashboard_id, visitor_id, session_id, landing_url, referrer,
-                                  src, sck, utm_source, utm_medium, utm_campaign, utm_content, utm_term,
-                                  fbclid, gclid, ttclid, fbp, fbc, ip, user_agent, country, created_at, offer_id,
-                                  city, state, zip, email_hash, phone_hash)
-              VALUES (?,?,?,?,?,?, ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?)`,
-        args: [
-          newId(), dashboardId, visitorId, sessionId, url, text(body.referrer, 2000),
-          ...UTM_KEYS.map((k) => utms[k]), ...CLICK_KEYS.map((k) => clicks[k]),
-          fbp, fbc, ip, ua, country, now, offerId,
-          city, state, zip, emailHash, phoneHash,
-        ],
-      })
+      writes.push(visitInsertStmt([
+        newId(), dashboardId, visitorId, sessionId, url, text(body.referrer, 2000),
+        ...UTM_KEYS.map((k) => utms[k]), ...CLICK_KEYS.map((k) => clicks[k]),
+        fbp, fbc, ip, ua, country, now, offerId,
+        city, state, zip, emailHash, phoneHash,
+      ]))
     }
   }
 
   // Enriquece a visita existente quando identify/lead/checkout/pageview repetido traz hash ou localizacao.
   if (!insertedVisit && visitorId && (emailHash || phoneHash || text(userIn.city, 120) || text(userIn.state, 64) || zip)) {
     const since30m = new Date(Date.now() - 30 * 60e3).toISOString()
-    writes.push({
-      sql: `UPDATE visits
-            SET city = COALESCE(?, city),
-                state = COALESCE(?, state),
-                zip = COALESCE(?, zip),
-                email_hash = COALESCE(?, email_hash),
-                phone_hash = COALESCE(?, phone_hash)
-            WHERE dashboard_id = ? AND visitor_id = ? AND (session_id = ? OR created_at >= ?)`,
-      args: [city, state, zip, emailHash, phoneHash, dashboardId, visitorId, sessionId || '', since30m],
-    })
+    writes.push(visitEnrichStmt([city, state, zip, emailHash, phoneHash, dashboardId, visitorId, sessionId || '', since30m]))
   }
 
   if (type !== 'identify') {
-    writes.push({
-      sql: `INSERT INTO events (id, dashboard_id, visitor_id, session_id, type, url, value_cents, currency, event_id, created_at, offer_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      args: [newId(), dashboardId, visitorId, sessionId, type, url, valueCents ?? 0, valueCents != null ? currency : null, eventId, now, offerId],
-    })
+    writes.push(eventInsertStmt([newId(), dashboardId, visitorId, sessionId, type, url, valueCents ?? 0, valueCents != null ? currency : null, eventId, now, offerId]))
   }
 
   // Espelha no server-side com o mesmo event_id do pixel do navegador.
@@ -201,7 +180,7 @@ export async function POST(req: NextRequest) {
     }))
   }
   // Visita, evento e fila numa viagem so ao banco.
-  if (writes.length) await db.batch(writes, 'write')
+  if (writes.length) await writeTracking(writes)
   if (targets.length) after(() => flushCapiQueue(20).catch((e) => console.error('CAPI:', e?.message)))
 
   const res = NextResponse.json({ ok: true }, { headers: cors.headers })

@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useState } from 'react'
-import Icon from '../../components/icons'
+import Icon from '../../components/ui/icons'
 
 export function Group({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (

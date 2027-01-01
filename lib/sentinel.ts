@@ -1,12 +1,14 @@
 import { db, initDb } from './db'
-import { getFatigue } from './fatigue'
+import type { DbRow } from './db/query'
+import { errMessage, errProp } from './errors'
+import { getFatigue } from './creatives/fatigue'
 import { buildRange } from './metrics'
-import { getSettings, sendPush } from './notifications'
-import { listOffers } from './offer-config'
-import { offerResolver } from './offers'
-import { publicHost } from './recovery'
-import { landingKey } from './attribution'
-import type { NotificationSettings } from './notification-settings'
+import { getSettings, sendPush } from './notifications/notifications'
+import { listOffers } from './offers/offer-config'
+import { offerResolver } from './offers/offers'
+import { publicHost } from './recovery/recovery'
+import { landingKey } from './tracking/attribution'
+import type { NotificationSettings } from './notifications/notification-settings'
 
 /* Sentinela de operacao: confere o que quebra em silencio e avisa por push, sem repetir o mesmo alerta. */
 
@@ -25,7 +27,7 @@ const n = (v: unknown) => Number(v || 0)
 async function claim(key: string, hours: number) {
   const now = Date.now()
   const r = await db.execute({ sql: `SELECT sent_at FROM sentinel_alerts WHERE key = ?`, args: [key] })
-  if (r.rows.length && now - n((r.rows[0] as any).sent_at) < hours * 3600 * 1000) return false
+  if (r.rows.length && now - n((r.rows[0] as DbRow).sent_at) < hours * 3600 * 1000) return false
   await db.execute({ sql: `INSERT INTO sentinel_alerts (key, sent_at) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET sent_at = excluded.sent_at`, args: [key, now] })
   return true
 }
@@ -44,8 +46,8 @@ export async function probe(url: string): Promise<{ ok: boolean; status?: number
       return { ok: res.status >= 200 && res.status < 300, status: res.status, ms: Date.now() - started }
     }
     return { ok: false, error: 'redirecionamentos demais', ms: Date.now() - started }
-  } catch (e: any) {
-    return { ok: false, error: e?.name === 'TimeoutError' ? 'sem resposta em 8s' : e?.cause?.code || e?.message || 'falha de rede', ms: Date.now() - started }
+  } catch (e) {
+    return { ok: false, error: errProp(e, 'name') === 'TimeoutError' ? 'sem resposta em 8s' : String(errProp(errProp(e, 'cause'), 'code') || '') || errMessage(e) || 'falha de rede', ms: Date.now() - started }
   }
 }
 
@@ -60,7 +62,7 @@ async function pageAlerts(d: Dash, today: string): Promise<Alert[]> {
     listOffers(d.id),
     offerResolver(d.id),
   ])
-  const names = new Set((spent.rows as any[]).map((r) => resolver.ofCampaign(String(r.campaign_id))).filter(Boolean))
+  const names = new Set(spent.rows.map((r) => resolver.ofCampaign(String(r.campaign_id))).filter(Boolean))
   const pages = new Map<string, string>()
   for (const o of offers) if (names.has(o.name) && o.pageUrl && landingKey(o.pageUrl)) pages.set(o.pageUrl, o.name)
   const out: Alert[] = []
@@ -80,9 +82,9 @@ async function balanceAlerts(d: Dash, today: string): Promise<Alert[]> {
     db.execute({ sql: `SELECT account_id, name, balance_cents FROM ad_accounts WHERE dashboard_id = ? AND platform = 'meta' AND enabled = 1 AND is_prepay = 1 AND balance_cents IS NOT NULL`, args: [d.id] }),
     db.execute({ sql: `SELECT account_id, SUM(spend_cents) AS spend FROM ad_insights WHERE dashboard_id = ? AND date BETWEEN ? AND ? GROUP BY account_id`, args: [d.id, from, to] }),
   ])
-  const perDay = new Map((spend.rows as any[]).map((r) => [String(r.account_id), n(r.spend) / 3]))
+  const perDay = new Map(spend.rows.map((r) => [String(r.account_id), n(r.spend) / 3]))
   const out: Alert[] = []
-  for (const a of accounts.rows as any[]) {
+  for (const a of accounts.rows) {
     const daily = perDay.get(String(a.account_id)) ?? 0
     if (daily <= 0) continue
     const hours = Math.max(0, n(a.balance_cents)) / daily * 24
@@ -107,10 +109,10 @@ async function adAlerts(d: Dash, today: string): Promise<Alert[]> {
   ])
   const out: Alert[] = []
   if (ads.rows.length) {
-    const ids = (ads.rows as any[]).map((r) => r.object_id).join(',')
+    const ids = ads.rows.map((r) => r.object_id).join(',')
     out.push({ flag: 'alertAds', key: `ads:${d.id}:${ids}`, hours: LONG_COOLDOWN_HOURS, title: 'Anúncio reprovado', body: `${ads.rows.length} ${ads.rows.length === 1 ? 'anúncio com gasto recente foi reprovado ou tem problema' : 'anúncios com gasto recente foram reprovados ou têm problema'} na Meta.`, url: '/anuncios' })
   }
-  for (const a of accounts.rows as any[]) {
+  for (const a of accounts.rows) {
     out.push({ flag: 'alertAds', key: `account:${d.id}:${a.account_id}`, hours: LONG_COOLDOWN_HOURS, title: 'Conta de anúncios restrita', body: `${a.name || a.account_id} não está ativa na Meta. Os anúncios podem ter parado.`, url: '/dashboard' })
   }
   return out
@@ -129,11 +131,11 @@ async function trackingAlerts(d: Dash, today: string): Promise<Alert[]> {
     }),
   ])
   const out: Alert[] = []
-  const s = spend.rows[0] as any
-  if (n(s?.spend) >= MIN_SPEND_CENTS && n(s?.clicks) >= MIN_CLICKS && n((visits.rows[0] as any).c) === 0 && n((before.rows[0] as any).c) > 0) {
+  const s: DbRow | undefined = spend.rows[0]
+  if (n(s?.spend) >= MIN_SPEND_CENTS && n(s?.clicks) >= MIN_CLICKS && n((visits.rows[0] as DbRow).c) === 0 && n((before.rows[0] as DbRow).c) > 0) {
     out.push({ flag: 'alertTracking', key: `track:${d.id}`, title: 'Rastreamento parado', body: `${d.name}: há gasto e cliques hoje, mas nenhuma visita chegou ao painel. Confira o script na página.`, url: '/rastreamento' })
   }
-  const c = capi.rows[0] as any
+  const c: DbRow | undefined = capi.rows[0]
   if (n(c?.total) >= 10 && n(c?.failed) / n(c.total) > 0.3) {
     out.push({ flag: 'alertTracking', key: `capi:${d.id}`, title: 'Eventos da Meta falhando', body: `${d.name}: ${Math.round((n(c.failed) / n(c.total)) * 100)}% dos eventos da última hora falharam ao enviar.`, url: '/rastreamento' })
   }
@@ -153,7 +155,7 @@ async function fatigueAlerts(d: Dash): Promise<Alert[]> {
 async function cloneAlerts(d: Dash): Promise<Alert[]> {
   const since = new Date(Date.now() - 6 * 3600 * 1000).toISOString()
   const r = await db.execute({ sql: `SELECT domain, SUM(hits) AS hits FROM clone_hits WHERE dashboard_id = ? AND last_at >= ? GROUP BY domain ORDER BY hits DESC LIMIT 5`, args: [d.id, since] }).catch(() => null)
-  const rows = (r?.rows ?? []) as any[]
+  const rows = (r?.rows ?? []) as DbRow[]
   if (!rows.length) return []
   const names = rows.slice(0, 3).map((x) => x.domain).join(', ')
   return [{
@@ -166,7 +168,7 @@ export async function runSentinel() {
   await initDb()
   const settings = await getSettings()
   if (!settings.enabled) return { alerts: 0, sent: 0 }
-  const dashboards = ((await db.execute(`SELECT id, name, tz_offset FROM dashboards`)).rows as any[]).map((r): Dash => ({ id: String(r.id), name: String(r.name), tz: n(r.tz_offset ?? -3) }))
+  const dashboards = ((await db.execute(`SELECT id, name, tz_offset FROM dashboards`)).rows).map((r): Dash => ({ id: String(r.id), name: String(r.name), tz: n(r.tz_offset ?? -3) }))
   const found: Alert[] = []
   const errors: string[] = []
   for (const d of dashboards) {
@@ -177,7 +179,7 @@ export async function runSentinel() {
     ]
     for (const [flag, run] of checks) {
       if (!settings[flag]) continue
-      try { found.push(...await run()) } catch (e: any) { errors.push(`${flag}: ${e?.message || 'falha'}`) }
+      try { found.push(...await run()) } catch (e) { errors.push(`${flag}: ${errMessage(e) || 'falha'}`) }
     }
   }
   let sent = 0

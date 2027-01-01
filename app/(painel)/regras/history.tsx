@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { usePanel } from '../../components/ui'
-import { ACTIONS, type Action, type Level } from '@/lib/rule-config'
+import { usePanel } from '../../components/ui/ui'
+import { ACTIONS, type Action, type Level } from '@/lib/rules/rule-config'
 
 type Run = { id: number; object_name: string; action: Action; result: string; detail: string; created_at: string; rule_name: string | null; rule_removed: number; level: Level | null; account: string | null; campaign: string | null; adset: string | null; offer: string | null }
 

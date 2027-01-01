@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Field, Modal, money, usePanel } from '../../components/ui'
+import { Field, Modal, money, usePanel } from '../../components/ui/ui'
 
 type Data = { cap: { total: number; accounts: Record<string, number> }; active: number; currency: string; accounts: { id: string; name: string; currency: string; active: number }[] }
 const toText = (cents: number) => (cents ? (cents / 100).toFixed(2).replace('.', ',') : '')

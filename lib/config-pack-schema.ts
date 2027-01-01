@@ -1,5 +1,5 @@
-import { normalizeLaunch } from './launch'
-import { cleanRule, type RuleConfig } from './rule-config'
+import { normalizeLaunch } from './launch/launch'
+import { cleanRule, type RuleConfig } from './rules/rule-config'
 
 /* Pacote de configuracao entre operacoes. Validacao estrita: chave desconhecida ou tipo errado recusa o pacote inteiro. */
 

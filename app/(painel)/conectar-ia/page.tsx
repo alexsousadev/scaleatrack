@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Loading, Switch, usePanel } from '../../components/ui'
+import { errMessage } from '@/lib/errors'
+import { Loading, Switch, usePanel } from '../../components/ui/ui'
 
 type LaunchPolicy = { enabled: boolean; allowActivate: boolean }
 type Data = {
@@ -72,8 +73,8 @@ export default function ConnectAiPage() {
       const j = await r.json()
       if (!r.ok) throw new Error(j.error)
       setData(j)
-    } catch (e: any) {
-      setError(e?.message || 'Não foi possível carregar.')
+    } catch (e) {
+      setError(errMessage(e) || 'Não foi possível carregar.')
     }
   }, [dashboardId])
   useEffect(() => { void load() }, [load])

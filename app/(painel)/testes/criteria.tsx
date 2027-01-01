@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Field } from '../../components/ui'
+import { Field } from '../../components/ui/ui'
 
 type Criteria = { matureDays: number; pauseBelow: number; scaleAbove: number; cpvShare: number; checkoutShare: number }
 type Draft = Record<keyof Criteria, string>

@@ -1,10 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { cachedJson, clearCachedJson } from '../../components/cached-json'
-import Icon from '../../components/icons'
-import ManualOrderModal from '../../components/manual-order-modal'
-import { Card, CardGroup, Field, Loading, Modal, Table, money, num, pct, usePanel, useQuery } from '../../components/ui'
+import { cachedJson, clearCachedJson } from '../../components/ui/cached-json'
+import Icon from '../../components/ui/icons'
+import ManualOrderModal from '../../components/features/manual-order-modal'
+import { Card, CardGroup, Field, Loading, Modal, Table, money, num, pct, usePanel, useQuery } from '../../components/ui/ui'
 
 const EVENT_LABELS: Record<string, string> = {
   PageView: 'Visita',
@@ -308,7 +308,7 @@ export default function TrackingPage() {
           <RecoverEventButton
             dashboardId={dashboardId}
             pixels={data.pixels || []}
-            onSent={() => void cachedJson(`/api/metrics/tracking?${query}`, (j) => setData(j)).catch(() => {})}
+            onSent={() => void cachedJson(`/api/metrics/tracking?${query}`, (j) => setData(j), { force: true }).catch(() => {})}
             onSwitchToSale={() => setCreatingSale(true)}
           />
           <span className="text-xs text-muted">Para entrar em Vendas + campanha + Meta, use “Cadastrar venda perdida”.</span>
@@ -318,7 +318,7 @@ export default function TrackingPage() {
             onClose={() => setCreatingSale(false)}
             onSaved={() => {
               clearCachedJson()
-              void cachedJson(`/api/metrics/tracking?${query}`, (j) => setData(j)).catch(() => {})
+              void cachedJson(`/api/metrics/tracking?${query}`, (j) => setData(j), { force: true }).catch(() => {})
             }}
           />
         )}

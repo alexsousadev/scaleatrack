@@ -1,16 +1,17 @@
 'use client'
 
 import Link from 'next/link'
+import { errMessage } from '@/lib/errors'
 import { useEffect, useState } from 'react'
-import { cachedJson, clearCachedJson } from '../../components/cached-json'
-import LinkOffer from '../../components/link-offer'
-import Icon from '../../components/icons'
-import { decimal, money, num, pct, useQuery } from '../../components/ui'
+import { cachedJson, clearCachedJson } from '../../components/ui/cached-json'
+import LinkOffer from '../../components/features/link-offer'
+import Icon from '../../components/ui/icons'
+import { decimal, money, num, pct, useQuery } from '../../components/ui/ui'
 import { AnalyzeAllOffers } from './analyze'
-import PageLink from '../../components/page-link'
+import PageLink from '../../components/ui/page-link'
 import { hostingerWebsite } from '@/lib/hostinger'
 import JoinOffers, { joinable } from './join'
-import { STEPS, OfferForm, doneCount, sendOffer, type OfferRow, type OffersData } from './shared'
+import { OfferForm, doneCount, stepsFor, sendOffer, type OfferRow, type OffersData } from './shared'
 
 type Result = { revenue: number; spend: number; profit: number; sales: number; pending?: number; refused?: number; roas: number | null }
 type Results = { currency: string; results: Record<string, Result>; query: string }
@@ -40,11 +41,12 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
   useEffect(() => {
     if (!query) return
     let active = true
-    const load = () => cachedJson(`/api/offers/results?${query}`, (j) => { if (active) { setRes({ ...j, query }); setError('') } })
+    const load = (force = false) => cachedJson(`/api/offers/results?${query}`, (j) => { if (active) { setRes({ ...j, query }); setError('') } }, { force })
       .catch(() => active && setError('Não foi possível carregar os resultados. Os cadastros continuam disponíveis.'))
     void load()
-    window.addEventListener('scaletrack:meta-sync', load)
-    return () => { active = false; window.removeEventListener('scaletrack:meta-sync', load) }
+    const sync = () => void load(true)
+    window.addEventListener('scaletrack:meta-sync', sync)
+    return () => { active = false; window.removeEventListener('scaletrack:meta-sync', sync) }
   }, [query])
 
   const ready = res?.query === query
@@ -80,7 +82,7 @@ export default function OfferList({ dashboardId, data, reload, onCreated }: { da
       await sendOffer('PATCH', { dashboardId, id: o.id, status: next })
       clearCachedJson()
       await reload()
-    } catch (e: any) { setError(e.message) }
+    } catch (e) { setError(errMessage(e)) }
     setChanged(({ [o.id]: _, ...rest }) => rest)
   }
   const show = (v: string) => { setView(v); try { localStorage.setItem(VIEW_KEY, v) } catch {} }
@@ -239,7 +241,7 @@ function OfferCard({ offer: o, result: r, ready, currency, status, onStatus, sim
       <div className="flex flex-1 flex-col p-4 md:p-5">
         <div className="flex items-center justify-between gap-2">
           <Status value={status} name={o.name} onChange={onStatus} />
-          {done < STEPS.length && <span className="tag rounded-full bg-warn/15 py-1 text-warn">{done} de {STEPS.length} etapas</span>}
+          {done < stepsFor(o).length && <span className="tag rounded-full bg-warn/15 py-1 text-warn">{done} de {stepsFor(o).length} etapas</span>}
         </div>
         <h2 className="mt-3 line-clamp-2 min-h-12 font-semibold" title={o.name}><Link href={`/ofertas?id=${o.id}`} className="hover:underline">{o.name}</Link></h2>
         <PageLink url={o.pageUrl} fallback={o.adLanding} className="mt-1" />

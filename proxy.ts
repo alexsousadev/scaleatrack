@@ -1,4 +1,4 @@
-import { SESSION_COOKIE, validSession } from './lib/auth-token'
+import { SESSION_COOKIE, validSession } from './lib/auth/auth-token'
 import { NextResponse, type NextRequest } from 'next/server'
 
 function isPublicPath(pathname: string) {
@@ -17,6 +17,8 @@ function isPublicPath(pathname: string) {
   if (pathname === '/api/mcp' || pathname.startsWith('/api/mcp/')) return true
   if (pathname === '/api/recovery/unsubscribe') return true
   if (pathname.startsWith('/pagar/')) return true
+  // Link curto dos links rastreados (organico): publico por natureza, so redireciona para o destino salvo.
+  if (pathname.startsWith('/l/')) return true
   // Link somente-leitura: o proprio token (hash no banco) autentica.
   if (pathname.startsWith('/compartilhado/')) return true
   return false

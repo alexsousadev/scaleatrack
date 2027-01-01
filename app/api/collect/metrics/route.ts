@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { dashboardExists, db, newId } from '@/lib/db'
-import { findOffer, offerOfPage, pixelsFor } from '@/lib/offer-config'
-import { domainAllowed, normalizeVisitorId } from '@/lib/attribution'
-import { splitNameId } from '@/lib/utm'
-import { corsHeaders } from '@/lib/first-party'
+import { dashboardExists, newId } from '@/lib/db'
+import { insertPageMetric } from '@/lib/repo/tracking'
+import { findOffer, offerOfPage, pixelsFor } from '@/lib/offers/offer-config'
+import { domainAllowed, normalizeVisitorId } from '@/lib/tracking/attribution'
+import { splitNameId } from '@/lib/tracking/utm'
+import { corsHeaders } from '@/lib/tracking/first-party'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -60,13 +61,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false }, { status: 403, headers })
   }
 
-  await db.execute({
-    sql: `INSERT INTO page_metrics (id, dashboard_id, offer_id, visitor_id, session_id, ad_id, utm_content, path, device, ttfb_ms, lcp_ms, max_scroll, time_ms)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    args: [
-      newId(), dashboardId, offerId, normalizeVisitorId(body.visitorId), text(body.sessionId, 64), splitNameId(utm).id, utm, path, device,
-      clamp(body.ttfb, 60000), clamp(body.lcp, 120000), clamp(body.scroll, 100), clamp(body.time, 3600000),
-    ],
-  })
+  await insertPageMetric([
+    newId(), dashboardId, offerId, normalizeVisitorId(body.visitorId), text(body.sessionId, 64), splitNameId(utm).id, utm, path, device,
+    clamp(body.ttfb, 60000), clamp(body.lcp, 120000), clamp(body.scroll, 100), clamp(body.time, 3600000),
+  ])
   return NextResponse.json({ ok: true }, { headers })
 }

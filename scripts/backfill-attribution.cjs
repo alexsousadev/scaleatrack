@@ -5,9 +5,9 @@ const fs = require('node:fs')
 const path = require('node:path')
 const ts = require('typescript')
 require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, filename)
-const { db, initDb } = require('../lib/db.ts')
-const { normalize } = require('../lib/adapters/index.ts')
-const { resolveAdRef } = require('../lib/orders.ts')
+const { db, initDb } = require('../lib/db/index.ts')
+const { normalize } = require('../lib/orders/index.ts')
+const { resolveAdRef } = require('../lib/orders/orders.ts')
 
 const FIELDS = ['src', 'sck', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'account_id', 'campaign_id', 'adset_id', 'ad_id', 'visitor_id', 'fbp', 'fbc']
 

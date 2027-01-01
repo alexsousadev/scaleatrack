@@ -1,7 +1,8 @@
-import { panelGuard } from '@/lib/panel-auth'
+import { panelGuard } from '@/lib/auth/panel-auth'
+import { errMessage } from '@/lib/errors'
 import { NextRequest, NextResponse } from 'next/server'
-import { exchangeCode, importMetaToken, metaRedirectUri, readState } from '@/lib/meta-oauth'
-import { parseBase } from '@/lib/integration-url'
+import { exchangeCode, importMetaToken, metaRedirectUri, readState } from '@/lib/meta/meta-oauth'
+import { parseBase } from '@/lib/orders/integration-url'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
     const token = await exchangeCode(q.get('code') || '', metaRedirectUri(req))
     const r = await importMetaToken(dashboardId, token)
     return back({ meta: 'ok', n: String(r.imported), r: String(r.refreshed), exp: r.expiresAt || '' })
-  } catch (e: any) {
-    return back({ meta: 'erro', msg: String(e?.message || 'Falha ao conectar.').slice(0, 300) })
+  } catch (e) {
+    return back({ meta: 'erro', msg: String(errMessage(e) || 'Falha ao conectar.').slice(0, 300) })
   }
 }

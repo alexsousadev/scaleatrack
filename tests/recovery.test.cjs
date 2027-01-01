@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const ts = require('typescript')
 
-const source = fs.readFileSync(path.join(__dirname, '../lib/recovery-plan.ts'), 'utf8')
+const source = fs.readFileSync(path.join(__dirname, '../lib/recovery/recovery-plan.ts'), 'utf8')
 const mod = { exports: {} }
 new Function('module', 'exports', 'require', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(mod, mod.exports, require)
 const { reminderLink, methodKind, clickTarget, pixLocation, pixStateFromJws, cleanRecovery, dueStep, canSendNow, detectLang, paymentInfo, optoutToken, validOptout, buildEmail, abVariant, hasVariantB } = mod.exports

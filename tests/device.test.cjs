@@ -1,5 +1,5 @@
 const assert = require('node:assert'); const test = require('node:test'); const fs = require('node:fs'); const ts = require('typescript')
-const src = ts.transpileModule(fs.readFileSync('lib/device.ts', 'utf8'), { compilerOptions: { module: 'CommonJS' } }).outputText
+const src = ts.transpileModule(fs.readFileSync('lib/tracking/device.ts', 'utf8'), { compilerOptions: { module: 'CommonJS' } }).outputText
 const m = { exports: {} }; new Function('module', 'exports', src)(m, m.exports)
 const { parseUserAgent } = m.exports
 

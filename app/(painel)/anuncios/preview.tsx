@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Modal, usePanel } from '../../components/ui'
+import { Modal, usePanel } from '../../components/ui/ui'
 
 export type PreviewTarget = { id: string; level: 'campaign' | 'adset' | 'ad'; name: string }
 type Ad = { id: string; name: string; accountId: string }

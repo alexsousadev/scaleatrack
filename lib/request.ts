@@ -3,7 +3,7 @@ import { db, initDb } from './db'
 import { buildRange, type Filters, type Range } from './metrics'
 
 // Fuso e moeda nao mudam depois de criada a operacao.
-const known = new Map<string, { row: any; at: number }>()
+const known = new Map<string, { row: { tz_offset?: unknown; currency?: unknown }; at: number }>()
 export const forgetDashboardContext = (id: string) => known.delete(id)
 
 /** Le dashboardId + periodo + filtros da querystring. */
@@ -17,9 +17,9 @@ export async function readContext(req: NextRequest): Promise<{ dashboardId: stri
   if (!hit || Date.now() - hit.at > 300000) {
     const d = await db.execute({ sql: `SELECT tz_offset, currency FROM dashboards WHERE id = ?`, args: [dashboardId] })
     if (!d.rows.length) throw new Response('dashboard nao encontrado', { status: 404 })
-    known.set(dashboardId, (hit = { row: d.rows[0], at: Date.now() }))
+    known.set(dashboardId, (hit = { row: d.rows[0] as { tz_offset?: unknown; currency?: unknown }, at: Date.now() }))
   }
-  const row: any = hit.row
+  const row = hit.row
   const tzOffset = Number(row?.tz_offset ?? -3)
 
   const today = new Date(Date.now() + tzOffset * 3600 * 1000).toISOString().slice(0, 10)
@@ -47,8 +47,8 @@ export async function readContext(req: NextRequest): Promise<{ dashboardId: stri
 /** Mensagem do proprio app (Error/LaunchError) vai para a tela; erro de banco ou de runtime fica so no log. */
 export function errorResponse(e: unknown) {
   if (e instanceof Response) return e
-  const err = e as Error
-  const internal = !err?.message || /libsql|sqlite/i.test(`${err.name} ${(err as any).code ?? ''} ${err.message}`) ||
+  const err = e as Error & { code?: unknown }
+  const internal = !err?.message || /libsql|sqlite/i.test(`${err.name} ${err.code ?? ''} ${err.message}`) ||
     e instanceof TypeError || e instanceof RangeError || e instanceof SyntaxError || e instanceof ReferenceError
   console.error('[api]', e)
   return new Response(JSON.stringify({ error: internal ? 'erro interno' : err.message }), {
@@ -56,3 +56,6 @@ export function errorResponse(e: unknown) {
     headers: { 'Content-Type': 'application/json' },
   })
 }
+
+/** Resposta de erro simples `{ error }`, com a mensagem que vai para a tela. */
+export const bad = (error: string, status = 400) => Response.json({ error }, { status })

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import Icon from '../../components/icons'
+import Icon from '../../components/ui/icons'
 
 export type Option = { id: string; name: string }
 

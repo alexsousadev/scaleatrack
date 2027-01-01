@@ -2,9 +2,9 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { cachedJson } from '../../components/cached-json'
-import { Modal, money, num, ratio, usePanel } from '../../components/ui'
-import type { LiveAccount } from '@/lib/offers'
+import { cachedJson } from '../../components/ui/cached-json'
+import { Modal, money, num, ratio, usePanel } from '../../components/ui/ui'
+import type { LiveAccount } from '@/lib/offers/offers'
 import type { Account } from './balances'
 
 type Row = { id: string; spend: number; approvedOrders: number; pendingOrders: number; refusedOrders?: number; revenue: number; profit: number }

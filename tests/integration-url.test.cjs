@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const test = require('node:test')
 const ts = require('typescript')
 require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(require('node:fs').readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, filename)
-const { integrationUrl } = require('../lib/integration-url.ts')
+const { integrationUrl } = require('../lib/orders/integration-url.ts')
 
 test('Generated webhook URLs always include a valid protocol and colon', () => {
   const previous = process.env.APP_URL

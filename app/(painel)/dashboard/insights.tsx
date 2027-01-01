@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Icon from '../../components/icons'
-import { Field, Modal, decimal, money, pct, usePanel, useQuery } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { Field, Modal, decimal, money, pct, usePanel, useQuery } from '../../components/ui/ui'
 
 /** "+18% vs ontem". neutral: subir nao e bom nem ruim (ex.: gasto). */
 export function Delta({ value, label, neutral }: { value: number | null | undefined; label: string; neutral?: boolean }) {

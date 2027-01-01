@@ -1,20 +1,23 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { PRESETS, emptyLaunch, type LaunchConfig } from '@/lib/launch'
-import { cachedJson } from '../../components/cached-json'
-import Icon from '../../components/icons'
-import { Empty, Loading, Modal, money, usePanel } from '../../components/ui'
+import { errMessage } from '@/lib/errors'
+import { PRESETS, emptyLaunch, type LaunchConfig } from '@/lib/launch/launch'
+import { cachedJson } from '../../components/ui/cached-json'
+import Icon from '../../components/ui/icons'
+import { Empty, Loading, Modal, money, usePanel } from '../../components/ui/ui'
 import { Tree } from './fields'
 import Editor from './editor'
 import Migrate from './migrate'
 import DuplicateDraftModal from './duplicate-modal'
+import Scheduled, { isScheduled } from './scheduled'
 
 export type Launch = { id: string; name: string; status: string; config: LaunchConfig; result: { ids?: Record<string, string>; warnings?: string[]; active?: boolean; error?: string }; updatedAt: string }
 export type LaunchData = {
   accounts: { id: string; name: string; currency: string; usable: boolean; enabled: boolean }[]
   offers: { id: string; name: string; pageUrl: string; pixelId: string }[]
   urlTags: string; launches: Launch[]
+  tzOffset?: number; activeBudgets?: { campaignId: string; accountId: string; cents: number }[]
 }
 export type Opened = { id: string | null; config: LaunchConfig; launch?: Launch; /** Ja preenchido: nao copiar a ultima campanha por cima. */ filled: boolean; /** Modelo pronto, aplicado depois da ultima campanha. */ preset?: string; key: number }
 
@@ -115,8 +118,8 @@ export default function LaunchPage() {
           }
           if (!finished) throw new Error('A Meta ainda está processando o vídeo. Tente continuar depois.')
           ok.push(item.name)
-        } catch (e: any) {
-          fail.push(`${item.name}: ${e?.message || 'falha'}`)
+        } catch (e) {
+          fail.push(`${item.name}: ${errMessage(e) || 'falha'}`)
         }
       }
       setSelected(new Set())
@@ -226,6 +229,7 @@ export default function LaunchPage() {
           {batchStatus.text}
         </div>
       )}
+      <Scheduled data={data.value} onOpen={(l) => void openLaunch(l)} />
       {rows.length === 0 ? <Empty>Nenhum rascunho ainda. O que você salvar ou enviar aparece aqui.</Empty> : (
         <section className="card">
           <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3 md:px-5">
@@ -273,7 +277,7 @@ export default function LaunchPage() {
                     <p className="truncate font-medium">{l.name}</p>
                     <p className="text-sm text-muted">{accounts.find((a) => a.id === l.config.accountId)?.name ?? 'Sem conta'} · {structureLabel} · {l.config.ads.length} {l.config.ads.length === 1 ? 'anúncio' : 'anúncios'}</p>
                   </div>
-                  <span className={`tag ${tone}`}>{l.status === 'done' ? (l.result.active ? 'Ativa na Meta' : 'Pausada na Meta') : label}</span>
+                  <span className={`tag ${isScheduled(l, data.value.tzOffset) ? 'bg-brand/15 text-brand' : tone}`}>{l.status === 'done' ? (isScheduled(l, data.value.tzOffset) ? `Programada · ${l.config.startAt.slice(8, 10)}/${l.config.startAt.slice(5, 7)} ${l.config.startAt.slice(11, 16)}` : l.result.active ? 'Ativa na Meta' : 'Pausada na Meta') : label}</span>
                   <button onClick={() => void openLaunch(l)} disabled={batchRunning} className="btn">{locked ? 'Ver' : 'Editar'}</button>
                   <button onClick={() => setDuplicating({ id: l.id, name: l.name })} disabled={batchRunning} className="btn">Duplicar</button>
                   <button onClick={() => remove(l)} disabled={batchRunning} aria-label={`Excluir ${l.name}`} className="btn px-2 text-muted"><Icon name="close" /></button>

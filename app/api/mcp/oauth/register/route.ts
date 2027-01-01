@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { registerClient, validRedirect } from '@/lib/mcp-oauth'
-import { hitRateLimit, loginRateLimitKey } from '@/lib/login-rate-limit'
+import { registerClient, validRedirect } from '@/lib/mcp/mcp-oauth'
+import { hitRateLimit, loginRateLimitKey } from '@/lib/auth/login-rate-limit'
 
 export const runtime = 'nodejs'
 

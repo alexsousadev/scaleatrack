@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Empty, Loading, money, usePanel } from '../../components/ui'
+import { Empty, Loading, money, usePanel } from '../../components/ui/ui'
 import type { Suggestion } from '@/lib/ai-suggestions'
 
 const KINDS = { pause: 'Pausar', activate: 'Ativar', budget: 'Orçamento', draft: 'Rascunho' } as const

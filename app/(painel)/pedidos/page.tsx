@@ -2,12 +2,13 @@
 
 import { toCsv } from '@/lib/csv'
 import { useEffect, useMemo, useState } from 'react'
-import { cachedJson, clearCachedJson } from '../../components/cached-json'
-import Icon from '../../components/icons'
-import LinkSale, { undoSaleLink, type Sale } from '../../components/link-sale'
-import LinkOffer from '../../components/link-offer'
-import ManualOrderModal from '../../components/manual-order-modal'
-import { Empty, Loading, money, num, usePanel, useQuery } from '../../components/ui'
+import { cachedJson, clearCachedJson, onRefresh } from '../../components/ui/cached-json'
+import Icon from '../../components/ui/icons'
+import LinkSale, { undoSaleLink, type Sale } from '../../components/features/link-sale'
+import { CHANNEL_LABEL, type Channel } from '@/lib/organic/organic-links'
+import LinkOffer from '../../components/features/link-offer'
+import ManualOrderModal from '../../components/features/manual-order-modal'
+import { Empty, Loading, money, num, usePanel, useQuery } from '../../components/ui/ui'
 import { RecoveryBadge, RecoveryPanel } from './recovery'
 
 const STATUS_LABEL: Record<string, { label: string; color: string }> = {
@@ -16,6 +17,7 @@ const STATUS_LABEL: Record<string, { label: string; color: string }> = {
   refused: { label: 'Recusado', color: 'text-muted' },
   refunded: { label: 'Reembolso', color: 'text-bad' },
   chargedback: { label: 'Chargeback', color: 'text-bad' },
+  ignored: { label: 'Ignorada', color: 'text-muted' },
 }
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -37,6 +39,12 @@ function maskEmail(email?: string | null) {
 function fmtDate(iso?: string | null) {
   if (!iso) return '-'
   return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+function paidLater(r: { status?: string | null; created_at?: string | null; approved_at?: string | null }) {
+  if (r.status !== 'paid' || !r.approved_at || !r.created_at) return null
+  const day = (iso: string) => new Date(iso).toLocaleDateString('pt-BR')
+  return day(r.approved_at) === day(r.created_at) ? null : new Date(r.approved_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
 }
 
 function short(v?: string | null, n = 26) {
@@ -81,25 +89,25 @@ export default function PedidosPage() {
     params.set('limit', '300')
 
     let active = true
-    const load = () => cachedJson(`/api/orders?${params.toString()}`, (j) => {
+    const load = (force = false) => cachedJson(`/api/orders?${params.toString()}`, (j) => {
         if (!active) return
         setLoading(false)
         setRows(j.orders || [])
         setOptions(j.options || { products: [], platforms: [], campaigns: [], origins: [] })
-      })
+      }, { force })
       .catch(() => {})
       .finally(() => { if (active) setLoading(false) })
     setLoading(true)
-    void load()
-    const refresh = () => { if (document.visibilityState === 'visible') void load() }
-    const timer = window.setInterval(refresh, 30000)
-    window.addEventListener('scaletrack:meta-sync', refresh)
-    window.addEventListener('focus', refresh)
+    void load(true)
+    const stop = onRefresh(() => void load())
+    const sync = () => void load(true)
+    window.addEventListener('scaletrack:meta-sync', sync)
+    window.addEventListener('scaletrack:sale', sync)
     return () => {
       active = false
-      window.clearInterval(timer)
-      window.removeEventListener('scaletrack:meta-sync', refresh)
-      window.removeEventListener('focus', refresh)
+      stop()
+      window.removeEventListener('scaletrack:meta-sync', sync)
+      window.removeEventListener('scaletrack:sale', sync)
     }
   }, [query, status, origin, product, platform, campaign, term])
 
@@ -150,6 +158,7 @@ export default function PedidosPage() {
           ['refused', 'Recusados'],
           ['refunded', 'Reembolsos'],
           ['chargedback', 'Chargebacks'],
+          ['ignored', 'Ignoradas'],
         ].map(([id, label]) => (
           <button key={label} role="tab" aria-selected={status === id} onClick={() => setStatus(id)} className="tab">{label}</button>
         ))}
@@ -230,7 +239,7 @@ export default function PedidosPage() {
                   </Cell>
                   <Cell className="hidden lg:block">{r.platform}</Cell>
                   <Cell className="order-5 lg:order-none">
-                    <div>{SOURCE_LABEL[r.traffic_source || r.utm_source] || r.traffic_source || r.utm_source || '-'}</div>
+                    <div>{SOURCE_LABEL[r.traffic_source || r.utm_source] || r.traffic_source || r.utm_source || '-'}{r.organic_channel && r.traffic_source === 'organic' ? ` · ${CHANNEL_LABEL[r.organic_channel as Channel] ?? r.organic_channel}` : ''}</div>
                     <div className="truncate text-xs text-muted" title={r.utm_campaign}>{r.utm_campaign?.replace(/\|\d+$/, '') || r.campaign_name || 'Sem campanha'}</div>
                   </Cell>
                   <Cell className="hidden lg:block">
@@ -242,7 +251,7 @@ export default function PedidosPage() {
                       <div className="text-[11px] text-bad">IC falhou</div>
                     )}
                   </Cell>
-                  <Cell className="order-4 text-right tabular-nums text-muted lg:order-none">{fmtDate(r.created_at)}</Cell>
+                  <Cell className="order-4 text-right tabular-nums text-muted lg:order-none">{fmtDate(r.created_at)}{paidLater(r) && <div className="text-[11px] text-good">pago em {paidLater(r)}</div>}</Cell>
                 </button>
                 {r.status === 'waiting_payment' && String(r.customer_phone || '').replace(/\D/g, '').length >= 8 && <WhatsAppButton orderId={r.id} />}
                 {isOpen && !r.offer && r.main_product && (
@@ -298,6 +307,20 @@ function Filter({ value, onChange, label, values }: { value: string; onChange: (
   )
 }
 
+async function ignoreSale(dashboardId: string, orderId: string, ignore: boolean) {
+  const r = await fetch('/api/orders/ignore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, orderId, ignore }) })
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'Não foi possível salvar.')
+  clearCachedJson()
+  window.dispatchEvent(new Event('scaletrack:meta-sync'))
+}
+
+async function confirmSale(dashboardId: string, orderId: string) {
+  const r = await fetch('/api/orders/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, orderId }) })
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'Não foi possível confirmar.')
+  clearCachedJson()
+  window.dispatchEvent(new Event('scaletrack:sale'))
+}
+
 function Cell({ className = '', children }: { className?: string; children: React.ReactNode }) {
   return <div className={`min-w-0 ${className}`}>{children}</div>
 }
@@ -305,6 +328,7 @@ function Cell({ className = '', children }: { className?: string; children: Reac
 function SaleDetails({ row, currency, onLink }: { row: any; currency: string; onLink: () => void }) {
   const { dashboardId } = usePanel()
   const [error, setError] = useState('')
+  const [confirming, setConfirming] = useState(false)
   return (
     <div className="grid md:grid-cols-3 gap-6 break-words border-t border-line/60 bg-ink/40 p-4 text-sm">
       <div className="space-y-2">
@@ -317,7 +341,7 @@ function SaleDetails({ row, currency, onLink }: { row: any; currency: string; on
       </div>
       <div className="space-y-2">
         <div className="font-medium">Rastreamento</div>
-        <Detail label="Origem" value={row.traffic_source || row.utm_source || '-'} />
+        <Detail label="Origem" value={`${row.traffic_source || row.utm_source || '-'}${row.organic_channel ? ` · ${CHANNEL_LABEL[row.organic_channel as Channel] ?? row.organic_channel}` : ''}`} />
         <Detail label="Campanha" value={row.campaign_name || row.utm_campaign || '-'} />
         <Detail label="Conjunto" value={row.adset_name || row.utm_medium || '-'} />
         <Detail label="Anúncio" value={row.ad_name || row.utm_content || '-'} />
@@ -328,6 +352,25 @@ function SaleDetails({ row, currency, onLink }: { row: any; currency: string; on
             {Number(row.manual) === 1 && <button type="button" onClick={() => undoSaleLink(dashboardId, row.id).catch((e) => setError(e.message))} className="btn">Desfazer vínculo</button>}
           </div>
         )}
+        {row.status === 'waiting_payment' && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button type="button" className="btn"
+                    title="O pagamento caiu mas o gateway não avisou: passa a contar no faturamento, lucro e ROAS"
+                    onClick={() => {
+                      if (!confirming) return setConfirming(true)
+                      confirmSale(dashboardId, row.id).catch((e) => setError(e.message)).finally(() => setConfirming(false))
+                    }}>
+              {confirming ? 'Clique de novo para confirmar' : 'Confirmar pagamento'}
+            </button>
+            {confirming && <button type="button" className="btn" onClick={() => setConfirming(false)}>Cancelar</button>}
+          </div>
+        )}
+        <div className="pt-1">
+          <button type="button" onClick={() => ignoreSale(dashboardId, row.id, row.status !== 'ignored').catch((e) => setError(e.message))} className="btn"
+                  title={row.status === 'ignored' ? 'Volta a contar no faturamento e no lucro' : 'Venda de teste: sai do faturamento, lucro, ROAS e regras'}>
+            {row.status === 'ignored' ? 'Voltar a contar esta venda' : 'Ignorar venda (teste)'}
+          </button>
+        </div>
         {error && <p role="alert" className="text-bad">{error}</p>}
       </div>
       <div className="space-y-2">

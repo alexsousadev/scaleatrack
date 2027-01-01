@@ -1,8 +1,8 @@
 'use client'
 
 import { createPortal } from 'react-dom'
-import Icon from '../../components/icons'
-import { money, ratio } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import { money, ratio } from '../../components/ui/ui'
 
 const fmtDay = (d: string) => (d && d.length >= 10 ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '')
 

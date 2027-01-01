@@ -3,14 +3,14 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
-import CommandPalette from '../components/command-palette'
-import MetaRefresh from '../components/meta-refresh'
-import Logo from '../components/logo'
-import Icon, { type IconName } from '../components/icons'
-import { OperationSwitcher } from '../components/operations'
-import PrivateMode, { PrivateButton } from '../components/private-mode'
-import SaleNotifier from '../components/sale-notifier'
-import { PanelProvider, RangePicker, usePanel } from '../components/ui'
+import CommandPalette from '../components/features/command-palette'
+import MetaRefresh from '../components/features/meta-refresh'
+import Logo from '../components/ui/logo'
+import Icon, { type IconName } from '../components/ui/icons'
+import { OperationSwitcher } from '../components/features/operations'
+import PrivateMode, { PrivateButton } from '../components/features/private-mode'
+import SaleNotifier from '../components/features/sale-notifier'
+import { PanelProvider, RangePicker, usePanel } from '../components/ui/ui'
 
 type NavChild = { href: string; tab: string; title: string; hint: string; icon?: IconName }
 type NavItem = { href: string; label: string; hint: string; short?: string; icon: IconName; children?: NavChild[] }
@@ -30,6 +30,7 @@ const NAV: NavItem[] = [
       { href: '/regras', tab: 'Regras', title: 'Regras', hint: 'Confere vendas e gasto e age na Meta por você. Toda regra começa simulando.', icon: 'rules' },
       { href: '/directs', tab: 'Directs', title: 'Directs automáticos', hint: 'Quem comenta ou responde com a palavra-chave recebe sua mensagem no Instagram.', icon: 'bell' },
       { href: '/comentarios', tab: 'Comentários', title: 'Comentários', hint: 'Oculta golpe, links e responde perguntas simples nos anúncios.', icon: 'bell' },
+      { href: '/orcamento', tab: 'Orçamento', title: 'Orçamento diário', hint: 'Ofertas rodando e programadas, com a soma do orçamento diário de cada uma.', icon: 'money' },
     ],
   },
   { href: '/subir', label: 'Subir campanha', short: 'Subir', hint: 'Monte a estrutura aqui e envie para a Meta sem os extras automáticos.', icon: 'launch' },
@@ -62,6 +63,7 @@ const NAV: NavItem[] = [
       { href: '/utms', tab: 'UTMs', title: 'UTMs', hint: 'Resultado agrupado pelos parâmetros do anúncio.', icon: 'utms' },
     ],
   },
+  { href: '/organico', label: 'Orgânico', hint: 'Perfis, fila de reels e resultado do que roda sem anúncio.', icon: 'creatives' },
   { href: '/integracoes', label: 'Integrações', short: 'Conexões', hint: 'Contas de anúncio, pixel e webhooks.', icon: 'integrations' },
   {
     href: '/sugestoes', label: 'IA', short: 'IA', hint: 'Aprove ou rejeite o que a IA conectada sugeriu. Nada muda na Meta sem você.', icon: 'code',
@@ -73,8 +75,9 @@ const NAV: NavItem[] = [
 ]
 
 const SETTINGS = { href: '/configuracoes', label: 'Configurações', hint: 'Avisos de venda, resumo do dia e operações.' }
-const NO_PERIOD = new Set(['/calendario', '/integracoes', '/conectar-ia', '/testes', '/subir', '/regras', '/sugestoes', '/comentarios', '/directs', '/ao-vivo', '/fechamento', '/configuracoes'])
-const NO_META = new Set(['/calendario', '/configuracoes', '/comentarios', '/directs', '/subir', '/conectar-ia'])
+// /anuncios desenha o periodo perto do funil, na propria pagina.
+const NO_PERIOD = new Set(['/anuncios', '/calendario', '/integracoes', '/conectar-ia', '/testes', '/subir', '/regras', '/sugestoes', '/comentarios', '/directs', '/orcamento', '/ao-vivo', '/fechamento', '/configuracoes'])
+const NO_META = new Set(['/organico', '/calendario', '/configuracoes', '/comentarios', '/directs', '/orcamento', '/subir', '/conectar-ia'])
 
 /** Atalhos fixos no celular; o resto fica em "Mais". */
 const MOBILE = ['/dashboard', '/anuncios', '/subir', '/pedidos']

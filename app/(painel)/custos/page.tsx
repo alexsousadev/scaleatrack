@@ -1,8 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Icon from '../../components/icons'
-import { Card, CardGroup, Empty, Field, Loading, Modal, Table, money, usePanel, useQuery } from '../../components/ui'
+import { errMessage } from '@/lib/errors'
+import Icon from '../../components/ui/icons'
+import { Card, CardGroup, Empty, Field, Loading, Modal, Table, money, usePanel, useQuery } from '../../components/ui/ui'
 
 const CATEGORIES: [string, string][] = [['ferramentas', 'Ferramentas'], ['proxy', 'Proxy / contingência'], ['dominio', 'Domínio'], ['equipe', 'Equipe'], ['iof', 'IOF'], ['outros', 'Outros']]
 const KINDS: [string, string][] = [['monthly', 'Mensal (rateio diário)'], ['one_time', 'Avulsa (uma vez)'], ['fixed', 'Fixa por dia']]
@@ -87,7 +88,7 @@ function ExpenseForm({ initial, onClose, onSaved }: { initial: any; onClose: () 
     try {
       await send(f.id ? 'PATCH' : 'POST', '/api/expenses', { dashboardId, id: f.id, name: f.name, amountCents: toCents(f.amount), kind: f.kind, category: f.category, date: f.date || null, endDate: f.endDate || null })
       onSaved()
-    } catch (err: any) { setError(err.message); setBusy(false) }
+    } catch (err) { setError(errMessage(err)); setBusy(false) }
   }
 
   return (
@@ -130,7 +131,7 @@ function ProductCosts() {
     try {
       await send('POST', '/api/integrations/costs', { dashboardId, productName: edit.name, costCents: cost, taxPercent: tax, applyToExisting: edit.apply })
       setEdit(null); setError(''); load()
-    } catch (err: any) { setError(err.message) }
+    } catch (err) { setError(errMessage(err)) }
   }
 
   return (

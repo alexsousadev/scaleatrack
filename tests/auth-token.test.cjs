@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict'); const fs = require('node:fs'); const test = require('node:test'); const ts = require('typescript')
 require.extensions['.ts'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, f)
-const { createSession, validSession, sameText } = require('../lib/auth-token.ts')
+const { createSession, validSession, sameText } = require('../lib/auth/auth-token.ts')
 
 test('Sessions expire, are signed and die when the password changes', async () => {
   process.env.PANEL_PASSWORD = 'senha-a'; process.env.PANEL_AUTH_SECRET = 'segredo'

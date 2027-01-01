@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { SESSION_COOKIE } from '@/lib/auth-token'
+import { SESSION_COOKIE } from '@/lib/auth/auth-token'
 
 export async function POST() {
   const res = NextResponse.json({ ok: true })

@@ -1,10 +1,10 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { cachedJson, clearCachedJson } from '../../components/cached-json'
-import Icon from '../../components/icons'
-import { Empty, Loading, Modal, Switch, usePanel } from '../../components/ui'
-import { actionText, conditionsText, LEVELS, PERIODS, ruleSentence, whenText } from '@/lib/rule-config'
+import { cachedJson, clearCachedJson } from '../../components/ui/cached-json'
+import Icon from '../../components/ui/icons'
+import { Empty, Loading, Modal, Switch, usePanel } from '../../components/ui/ui'
+import { actionText, conditionsText, LEVELS, PERIODS, ruleSentence, whenText } from '@/lib/rules/rule-config'
 import BudgetCap from './cap'
 import RuleForm, { Preview, usePreview } from './form'
 import History from './history'
@@ -31,9 +31,9 @@ export default function RulesPage() {
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null)
   const [dialog, setDialog] = useState<{ kind: 'live' | 'delete' | 'history' | 'run'; rule: Rule } | null>(null)
 
-  const load = () => {
+  const load = (force = false) => {
     if (!dashboardId) return
-    cachedJson(`/api/rules?dashboardId=${dashboardId}`, (j) => { setData(j); setError('') }).catch((e) => setError(e.message))
+    cachedJson(`/api/rules?dashboardId=${dashboardId}`, (j) => { setData(j); setError('') }, { force }).catch((e) => setError(e.message))
   }
   useEffect(() => {
     load()
@@ -56,7 +56,7 @@ export default function RulesPage() {
       }
       window.dispatchEvent(new Event('scaletrack:meta-sync'))
     }
-    load()
+    load(true)
     return true
   }
 
@@ -131,7 +131,7 @@ export default function RulesPage() {
       </>}
 
       {capOpen && <BudgetCap onClose={() => setCapOpen(false)} />}
-      {form && <RuleForm rule={form} offers={data.offers} onClose={() => setForm(null)} onSaved={() => { setForm(null); load() }} />}
+      {form && <RuleForm rule={form} offers={data.offers} onClose={() => setForm(null)} onSaved={() => { setForm(null); load(true) }} />}
       {dialog?.kind === 'live' && <GoLive rule={dialog.rule} onClose={() => setDialog(null)} onConfirm={async () => { if (await change('PATCH', { id: dialog.rule.id, live: true })) setDialog(null) }} />}
       {dialog?.kind === 'run' && (
         <RunNowDialog
@@ -142,7 +142,7 @@ export default function RulesPage() {
             clearCachedJson()
             setNotice({ bad, text: `${dialog.rule.name}: ${summary}.` })
             window.dispatchEvent(new Event('scaletrack:meta-sync'))
-            load()
+            load(true)
           }}
         />
       )}

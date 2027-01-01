@@ -1,13 +1,14 @@
 'use client'
 
 import { useRouter, useSearchParams } from 'next/navigation'
+import { errMessage } from '@/lib/errors'
 import { Suspense, useEffect, useRef, useState } from 'react'
-import Icon, { type IconName } from '../../components/icons'
-import { ColorPicker, NewOperation, colorOf } from '../../components/operations'
-import { NoticeCard } from '../../components/sale-notifier'
-import { Loading, Modal, Switch, usePanel } from '../../components/ui'
-import { DETAILS, SOUNDS, SUMMARY_HOURS, type NotificationSettings } from '@/lib/notification-settings'
-import { playSound } from '@/lib/sale-sound'
+import Icon, { type IconName } from '../../components/ui/icons'
+import { ColorPicker, NewOperation, colorOf } from '../../components/features/operations'
+import { NoticeCard } from '../../components/features/sale-notifier'
+import { Loading, Modal, Switch, usePanel } from '../../components/ui/ui'
+import { DETAILS, SOUNDS, SUMMARY_HOURS, type NotificationSettings } from '@/lib/notifications/notification-settings'
+import { playSound } from '@/lib/notifications/sale-sound'
 import Hooks from './hooks'
 import Recovery from './recovery'
 import ConfigPack from './pack'
@@ -190,6 +191,7 @@ function Push({ publicKey }: { publicKey: string }) {
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     const j = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(j.error || 'Não foi possível concluir. Tente novamente.')
+    return j as { count?: number }
   }
 
   useEffect(() => {
@@ -204,7 +206,7 @@ function Push({ publicKey }: { publicKey: string }) {
   async function run(action: () => Promise<void>) {
     setBusy(true)
     setMsg(null)
-    try { await action() } catch (e: any) { setMsg({ text: e?.message || 'Não foi possível concluir.', bad: true }) } finally { setBusy(false) }
+    try { await action() } catch (e) { setMsg({ text: errMessage(e) || 'Não foi possível concluir.', bad: true }) } finally { setBusy(false) }
   }
   const enable = () => run(async () => {
     const permission = await Notification.requestPermission()
@@ -225,6 +227,10 @@ function Push({ publicKey }: { publicKey: string }) {
     await send('/api/notifications/test', 'POST', { endpoint: (await subscription())?.endpoint })
     setMsg({ text: 'Aviso enviado. Ele deve aparecer em alguns segundos.' })
   })
+  const replay = () => run(async () => {
+    const r = await send('/api/notifications/replay', 'POST', { endpoint: (await subscription())?.endpoint })
+    setMsg({ text: r.count ? `Reenviando ${r.count} ${r.count === 1 ? 'venda' : 'vendas'} de hoje para este aparelho.` : 'Nenhuma venda notificada hoje.' })
+  })
 
   const text: Record<PushState, string> = {
     loading: 'Verificando este aparelho...',
@@ -240,7 +246,7 @@ function Push({ publicKey }: { publicKey: string }) {
       <div className="flex flex-wrap items-center gap-3">
         <p className={`min-w-[12rem] flex-1 text-sm ${state === 'blocked' ? 'text-warn' : 'text-muted'}`}>{text[state]} {state === 'on' && 'O toque é o do próprio aparelho.'}</p>
         {state === 'off' && <button onClick={enable} disabled={busy || !publicKey} className="btn btn-primary">{busy ? 'Ativando...' : 'Ativar'}</button>}
-        {state === 'on' && <><button onClick={test} disabled={busy} className="btn">Enviar teste</button><button onClick={disable} disabled={busy} className="btn">Desativar</button></>}
+        {state === 'on' && <><button onClick={replay} disabled={busy} className="btn" title="Manda de novo para este aparelho os avisos de venda de hoje">Reenviar vendas de hoje</button><button onClick={test} disabled={busy} className="btn">Enviar teste</button><button onClick={disable} disabled={busy} className="btn">Desativar</button></>}
       </div>
       {msg && <p role="status" className={`mt-3 text-sm ${msg.bad ? 'text-bad' : 'text-good'}`}>{msg.text}</p>}
     </Section>

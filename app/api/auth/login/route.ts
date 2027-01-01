@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createSession, SESSION_COOKIE, SESSION_DAYS, sameText } from '@/lib/auth-token'
-import { clearFailedLogins, isLoginRateLimited, loginRateLimitKey, recordFailedLogin } from '@/lib/login-rate-limit'
+import { createSession, SESSION_COOKIE, SESSION_DAYS, sameText } from '@/lib/auth/auth-token'
+import { clearFailedLogins, isLoginRateLimited, loginRateLimitKey, recordFailedLogin } from '@/lib/auth/login-rate-limit'
 
 export async function POST(req: NextRequest) {
   const expectedPassword = process.env.PANEL_PASSWORD

@@ -1,9 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Icon from '../../components/icons'
-import ShareModal from '../../components/share-modal'
-import { Card, CardGroup, Field, Loading, money, usePanel } from '../../components/ui'
+import Icon from '../../components/ui/icons'
+import ShareModal from '../../components/features/share-modal'
+import { Card, CardGroup, Field, Loading, money, usePanel } from '../../components/ui/ui'
 import { toCsv } from '@/lib/csv'
 
 const toCents = (v: string) => Math.round(Number(v.replace(/\./g, '').replace(',', '.')) * 100) || 0

@@ -1,8 +1,11 @@
 import { lookup } from 'node:dns/promises'
+import { typedRows, type DbRow } from './db/query'
+import { errMessage } from './errors'
 import { isIP } from 'node:net'
 import { db, initDb, newId } from './db'
-import { privateIp } from './recovery'
-import { seal, unseal } from './secret-box'
+import { privateIp } from './recovery/recovery'
+import { seal, unseal } from './auth/secret-box'
+import { asObject } from './json'
 
 export const HOOK_KINDS = ['telegram', 'discord', 'slack', 'webhook'] as const
 export const HOOK_EVENTS = ['venda_aprovada', 'reembolso', 'regra_executada', 'stop_loss'] as const
@@ -88,19 +91,19 @@ export async function dispatchOutbound(dashboardId: string, event: HookEvent, pa
     await initDb()
     const r = await db.execute({ sql: `SELECT kind, url, chat_id, events FROM outbound_hooks WHERE dashboard_id = ? AND active = 1`, args: [dashboardId] })
     const text = hookText(event, payload)
-    await Promise.all((r.rows as any[]).filter((h) => { try { return JSON.parse(String(h.events)).includes(event) } catch { return false } }).map(async (h) => {
+    await Promise.all(r.rows.filter((h) => { try { return JSON.parse(String(h.events)).includes(event) } catch { return false } }).map(async (h) => {
       try { await sendHook({ kind: String(h.kind), url: unseal(String(h.url)), chat_id: h.chat_id ? String(h.chat_id) : null }, event, payload, text) }
-      catch (e: any) { console.warn('Webhook de saída:', e?.message) }
+      catch (e) { console.warn('Webhook de saída:', errMessage(e)) }
     }))
-  } catch (e: any) {
-    console.warn('Webhook de saída:', e?.message)
+  } catch (e) {
+    console.warn('Webhook de saída:', errMessage(e))
   }
 }
 
 export async function listHooks(dashboardId: string) {
   await initDb()
   const r = await db.execute({ sql: `SELECT id, kind, name, url, chat_id, events, active FROM outbound_hooks WHERE dashboard_id = ? ORDER BY created_at`, args: [dashboardId] })
-  return (r.rows as any[]).map((h) => {
+  return r.rows.map((h) => {
     let host = ''
     try { host = new URL(unseal(String(h.url))).hostname } catch {}
     let events: string[] = []
@@ -109,7 +112,8 @@ export async function listHooks(dashboardId: string) {
   })
 }
 
-export async function saveHook(dashboardId: string, input: any) {
+export async function saveHook(dashboardId: string, rawInput: unknown) {
+  const input = asObject(rawInput)
   const kind = HOOK_KINDS.find((k) => k === input?.kind)
   if (!kind) throw new Error('Tipo inválido.')
   const events = HOOK_EVENTS.filter((e) => Array.isArray(input.events) && input.events.includes(e))
@@ -130,7 +134,7 @@ export async function saveHook(dashboardId: string, input: any) {
 
 export async function testHook(dashboardId: string, id: string) {
   await initDb()
-  const h: any = (await db.execute({ sql: `SELECT kind, url, chat_id FROM outbound_hooks WHERE dashboard_id = ? AND id = ?`, args: [dashboardId, id] })).rows[0]
+  const h = typedRows<DbRow>(await db.execute({ sql: `SELECT kind, url, chat_id FROM outbound_hooks WHERE dashboard_id = ? AND id = ?`, args: [dashboardId, id] }))[0]
   if (!h) throw new Error('Destino não encontrado.')
   await sendHook({ kind: String(h.kind), url: unseal(String(h.url)), chat_id: h.chat_id ? String(h.chat_id) : null }, 'teste', { title: 'Teste do painel', body: 'Este destino está funcionando.' }, 'Teste do painel\nEste destino está funcionando.')
 }

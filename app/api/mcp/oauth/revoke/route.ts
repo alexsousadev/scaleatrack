@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { revokeToken } from '@/lib/mcp-oauth'
+import { revokeToken } from '@/lib/mcp/mcp-oauth'
 
 export const runtime = 'nodejs'
 

@@ -12,12 +12,12 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, filename)
 
-const { db, initDb } = require('../lib/db.ts')
-const { buildHourlySchedule, buildScheduleRules, formatHourRanges, isOutsideActiveWindow, localHourNow, suggestScheduleRule } = require('../lib/hourly-schedule.ts')
+const { db, initDb } = require('../lib/db/index.ts')
+const { buildHourlySchedule, buildScheduleRules, formatHourRanges, isOutsideActiveWindow, localHourNow, suggestScheduleRule } = require('../lib/rules/hourly-schedule.ts')
 const { heatmap } = require('../lib/insights.ts')
 const { buildRange } = require('../lib/metrics.ts')
-const { cleanRule, isDue, matches } = require('../lib/rule-config.ts')
-const { evaluateRule, listRules, maybeApplySchedulePauseNow, runRuleNow, saveRule } = require('../lib/rules.ts')
+const { cleanRule, isDue, matches } = require('../lib/rules/rule-config.ts')
+const { evaluateRule, listRules, maybeApplySchedulePauseNow, runRuleNow, saveRule } = require('../lib/rules/rules.ts')
 
 test.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }) })
 

@@ -1,8 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { PRESET_TAGS, MAX_TAGS } from '@/lib/creative-tags-config'
-import { money, pct, ratio, num } from '../../components/ui'
+import { PRESET_TAGS, MAX_TAGS } from '@/lib/creatives/creative-tags-config'
+import { money, pct, ratio, num } from '../../components/ui/ui'
 
 export type Agg = { spend: number; revenue: number; cost: number; video3s: number; videoImpressions: number; sales: number }
 

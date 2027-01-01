@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Field, Loading, Modal, money, usePanel } from '../../components/ui'
+import { Field, Loading, Modal, money, usePanel } from '../../components/ui/ui'
 import type { LaunchData } from './page'
 
 type Winner = { id: string; name: string; accountId: string; profit: number; spend: number; sales: number }

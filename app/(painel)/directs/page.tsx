@@ -1,8 +1,8 @@
 'use client'
 
-import type { Rule } from '@/lib/dm-rules'
+import type { Rule } from '@/lib/directs/dm-rules'
 import { useCallback, useEffect, useState } from 'react'
-import { CopyBox, Empty, Field, Loading, Switch, usePanel } from '../../components/ui'
+import { CopyBox, Empty, Field, Loading, Switch, usePanel } from '../../components/ui/ui'
 
 type Data = {
   account: { username: string } | null

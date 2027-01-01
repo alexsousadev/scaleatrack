@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import Logo from '../components/logo'
+import Logo from '../components/ui/logo'
 
 // Resolve com o mesmo parser do navegador: \t, \n e \r somem antes e nao contornam a checagem.
 function safeRedirectPath(value: string) {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { OAuthError, exchangeCode, refreshToken } from '@/lib/mcp-oauth'
+import { errMessage } from '@/lib/errors'
+import { OAuthError, exchangeCode, refreshToken } from '@/lib/mcp/mcp-oauth'
 
 export const runtime = 'nodejs'
 
@@ -22,9 +23,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(await refreshToken(p.refresh_token, p.client_id), { headers })
     }
     throw new OAuthError('unsupported_grant_type', 'Use authorization_code ou refresh_token.')
-  } catch (e: any) {
+  } catch (e) {
     const code = e instanceof OAuthError ? e.code : 'server_error'
     if (code === 'server_error') console.error('[mcp/oauth/token]', e)
-    return NextResponse.json({ error: code, error_description: code === 'server_error' ? 'erro interno' : e?.message }, { status: code === 'server_error' ? 500 : 400, headers })
+    return NextResponse.json({ error: code, error_description: code === 'server_error' ? 'erro interno' : errMessage(e) }, { status: code === 'server_error' ? 500 : 400, headers })
   }
 }

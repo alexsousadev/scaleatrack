@@ -67,7 +67,7 @@
   var CLICK_KEYS = ['fbclid', 'gclid', 'ttclid']
   var MULTI_TENANT = /^(vercel\.app|netlify\.app|pages\.dev|herokuapp\.com|github\.io|onrender\.com|fly\.dev|railway\.app)$/i
   var TWO_LEVEL = /^(com|net|org|gov|edu|co)\.[a-z]{2}$/i
-  var CHECKOUT_HOST_RE = /(^|\.)(hotmart\.com|kiwify\.com(\.br)?|wiapy\.com|wiapay\.com\.br|lowify\.com\.br|kirvano\.com|cakto\.com\.br|eduzz\.com|monetizze\.com\.br|braip\.com|ticto\.com\.br|greenn\.com\.br|yampi\.com\.br|cartpanda\.com)$/i
+  var CHECKOUT_HOST_RE = /(^|\.)(hotmart\.com|kiwify\.com(\.br)?|wiapy\.com|wiapay\.com\.br|lowify\.com\.br|kirvano\.com|cakto\.com\.br|eduzz\.com|monetizze\.com\.br|braip\.com|ticto\.com\.br|greenn\.com\.br|yampi\.com\.br|cartpanda\.com|xpag\.global)$/i
   var SENSITIVE_RE = /card|cartao|credit|cvv|cvc|expir|cc-|senha|pass|cpf|cnpj|doc/i
 
   /* ---------------- utilidades ---------------- */
@@ -379,6 +379,9 @@
     } else if (/(^|\.)kiwify\.com(\.br)?$/.test(host)) {
       if (!u.searchParams.get('sck')) u.searchParams.set('sck', trackingCode())
       if (!u.searchParams.get('src')) u.searchParams.set('src', attr.src || trackingCode())
+    } else if (/(^|\.)xpag\.global$/.test(host)) {
+      // XPag devolve sck no webhook do Checkout.
+      if (!u.searchParams.get('sck')) u.searchParams.set('sck', trackingCode())
     } else if (/wiap|lowify|kirvano|cakto/.test(host)) {
       var term = u.searchParams.get('utm_term') || ''
       if (term.indexOf('::') === -1) u.searchParams.set('utm_term', term + '::rt-' + visitorId.replace(/-/g, ''))

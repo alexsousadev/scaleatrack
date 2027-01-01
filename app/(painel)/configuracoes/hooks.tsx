@@ -1,8 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Icon from '../../components/icons'
-import { Field, Loading, Switch, usePanel } from '../../components/ui'
+import { errMessage } from '@/lib/errors'
+import Icon from '../../components/ui/icons'
+import { Field, Loading, Switch, usePanel } from '../../components/ui/ui'
 
 type Hook = { id: string; kind: string; name: string; host: string; chatId: string; events: string[]; active: boolean }
 
@@ -37,7 +38,7 @@ export default function Hooks() {
   async function run(id: string, body: object, ok?: string) {
     setBusy(id); setError(''); setNote('')
     try { const j = await call({ dashboardId, ...body }); if (j.hooks) setHooks(j.hooks); if (ok) setNote(ok); return true }
-    catch (e: any) { setError(e.message); return false }
+    catch (e) { setError(errMessage(e)); return false }
     finally { setBusy('') }
   }
 

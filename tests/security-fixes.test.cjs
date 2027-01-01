@@ -10,7 +10,7 @@ require.extensions['.ts'] = (module, filename) => {
   module._compile(code, filename)
 }
 
-const { privateIp } = require('../lib/recovery.ts')
+const { privateIp } = require('../lib/recovery/recovery.ts')
 const { validateHookUrl } = require('../lib/outbound.ts')
 const { toCsv } = require('../lib/csv.ts')
 
