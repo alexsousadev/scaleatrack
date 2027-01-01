@@ -27,9 +27,11 @@ export const POST = route({ auth: 'panel', body }, async ({ req, body: b }) => {
     if (b.action === 'create') return { id: await createJob(b.dashboardId, b) }
     if (b.action === 'cancel') await cancelJob(b.dashboardId, id)
     else {
-      if (b.action === 'schedule') await scheduleJob(b.dashboardId, id)
-      else await retryJob(b.dashboardId, id)
-      await processDue(baseUrl(req.nextUrl.origin), id) // se a hora ja chegou, publica agora
+      // O navegador manda o dominio publico; atras do proxy o servidor pode enxergar outro.
+      const origin = baseUrl(req.headers.get('origin') || req.nextUrl.origin)
+      if (b.action === 'schedule') await scheduleJob(b.dashboardId, id, origin)
+      else await retryJob(b.dashboardId, id, origin)
+      await processDue(origin, id) // se a hora ja chegou, publica agora
     }
     return { ok: true }
   } catch (e) {

@@ -41,7 +41,7 @@ export function ReelScheduler({ dashboardId, onChange }: { dashboardId: string; 
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-semibold">Programação de reels</h2>
-          <p className="text-xs text-muted">Sai na hora marcada ou até uns 15 minutos depois.</p>
+          <p className="text-xs text-muted">Sai na hora marcada; a Meta pode levar alguns minutos para processar o vídeo.</p>
         </div>
         <button className="btn btn-primary" disabled={!data} onClick={() => setOpen(true)}>Programar reel</button>
       </div>

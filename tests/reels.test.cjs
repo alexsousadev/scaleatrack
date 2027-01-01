@@ -34,7 +34,7 @@ test.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }) 
 async function program(publishAt, bytes = Buffer.from('video-de-teste')) {
   const id = await reels.createJob('d1', { profileId: 'p1', caption: 'Titulo\nresto', size: bytes.length, publishAt })
   await reels.addChunk('d1', id, 0, bytes)
-  await reels.scheduleJob('d1', id)
+  await reels.scheduleJob('d1', id, 'https://painel.test')
   return id
 }
 const job = async (id) => (await reels.listJobs('d1')).find((j) => j.id === id)
@@ -83,8 +83,8 @@ test('link do video so abre com a chave e devolve o intervalo pedido', async () 
   const id = await reels.createJob('d1', { profileId: 'p1', size: bytes.length, publishAt: new Date(Date.now() - 1000).toISOString() })
   await reels.addChunk('d1', id, 0, bytes.subarray(0, 3 * 1024 * 1024))
   await reels.addChunk('d1', id, 1, bytes.subarray(3 * 1024 * 1024))
-  await reels.scheduleJob('d1', id)
-  await reels.processDue('https://painel.test', id, 1)
+  await reels.scheduleJob('d1', id, 'https://painel.test')
+  await reels.processDue('', id, 1) // o relogio interno usa o endereco guardado
   const secret = new URL(posts[0].url).searchParams.get('video_url').split('/').pop()
   assert.equal(await reels.videoFor(id, 'errada'), undefined)
   assert.equal((await reels.videoFor(id, secret)).size, bytes.length)
@@ -95,5 +95,5 @@ test('link do video so abre com a chave e devolve o intervalo pedido', async () 
 
 test('upload incompleto nao programa', async () => {
   const id = await reels.createJob('d1', { profileId: 'p1', size: 10, publishAt: new Date().toISOString() })
-  await assert.rejects(() => reels.scheduleJob('d1', id), /inteiro/)
+  await assert.rejects(() => reels.scheduleJob('d1', id, ''), /inteiro/)
 })

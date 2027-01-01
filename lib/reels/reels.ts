@@ -7,7 +7,7 @@ import { CHUNK, MAX_CAPTION, MAX_SIZE } from './limits'
 
 export type ReelJob = {
   id: string; dashboard_id: string; profile_id: string; post_id: string; caption: string; cta_word: string; publish_at: string
-  planned_date: string; size: number; secret: string; mime: string; status: string; container_id: string; permalink: string; error: string
+  planned_date: string; size: number; secret: string; mime: string; status: string; container_id: string; permalink: string; error: string; origin: string
 }
 
 const clean = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max)
@@ -61,7 +61,7 @@ export async function addChunk(dashboardId: string, id: string, idx: number, dat
 }
 
 /** Fim do upload: confere o tamanho, programa e coloca o reel na fila do perfil. */
-export async function scheduleJob(dashboardId: string, id: string) {
+export async function scheduleJob(dashboardId: string, id: string, origin: string) {
   const job = await jobById(dashboardId, id)
   if (!job || job.status !== 'enviando') throw new Error('Envio não encontrado.')
   const r = await db.execute({ sql: `SELECT SUM(LENGTH(data)) AS n FROM reel_chunks WHERE job_id = ?`, args: [id] })
@@ -72,7 +72,7 @@ export async function scheduleJob(dashboardId: string, id: string) {
     status: 'agendado', script_path: '', video_path: '', post_url: '', planned_date: job.planned_date, posted_at: null,
     views: 0, comments: 0, saves: 0, notes: '',
   })
-  await db.execute({ sql: `UPDATE reel_jobs SET status = 'agendado', post_id = ?, updated_at = datetime('now') WHERE id = ?`, args: [postId, id] })
+  await db.execute({ sql: `UPDATE reel_jobs SET status = 'agendado', post_id = ?, origin = ?, updated_at = datetime('now') WHERE id = ?`, args: [postId, origin, id] })
 }
 
 export async function cancelJob(dashboardId: string, id: string) {
@@ -84,9 +84,9 @@ export async function cancelJob(dashboardId: string, id: string) {
   await db.execute({ sql: `DELETE FROM reel_jobs WHERE id = ?`, args: [id] })
 }
 
-export async function retryJob(dashboardId: string, id: string) {
+export async function retryJob(dashboardId: string, id: string, origin: string) {
   const job = await jobById(dashboardId, id)
-  if (job?.status === 'erro') await db.execute({ sql: `UPDATE reel_jobs SET status = 'agendado', container_id = '', error = '', updated_at = datetime('now') WHERE id = ?`, args: [id] })
+  if (job?.status === 'erro') await db.execute({ sql: `UPDATE reel_jobs SET status = 'agendado', container_id = '', error = '', origin = ?, updated_at = datetime('now') WHERE id = ?`, args: [origin, id] })
 }
 
 /** Troca de status que so um processo consegue fazer: evita publicar duas vezes. */
@@ -124,7 +124,7 @@ async function advance(job: ReelJob, origin: string, wait: number) {
     if (job.status === 'agendado') {
       if (!(await claim(job.id, 'agendado', 'preparando'))) return
       // A Meta baixa o video deste link; funciona com qualquer tipo de login.
-      const query = new URLSearchParams({ media_type: 'REELS', video_url: `${origin}/api/reels/video/${job.id}/${job.secret}`, caption: job.caption, share_to_feed: 'true' })
+      const query = new URLSearchParams({ media_type: 'REELS', video_url: `${job.origin || origin}/api/reels/video/${job.id}/${job.secret}`, caption: job.caption, share_to_feed: 'true' })
       const container = await call<{ id?: string }>(`${API}/${acc.ig_user_id}/media?${query}`, token, {})
       if (!container.id) throw new Error('A Meta não criou o envio.')
       containerId = container.id
