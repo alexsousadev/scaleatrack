@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { panelGuard } from '@/lib/auth/panel-auth'
-import { connectProfiles, importProfiles } from '@/lib/directs/directs'
+import { connectProfiles, savePending } from '@/lib/directs/directs'
 import { baseUrl, listAccounts, readState, redirectUri } from '@/lib/directs/oauth'
 
 export const runtime = 'nodejs'
@@ -24,9 +24,8 @@ export async function GET(req: NextRequest) {
       const done = await connectProfiles(state.dashboardId, state.profileId, accounts)
       return back({ ig: 'ok', msg: done.join(', @') })
     }
-    const { done, failed } = await importProfiles(state.dashboardId, accounts)
-    if (failed.length) return back({ ig: 'erro', msg: `Conectado: @${done.join(', @')}. Falhou: ${failed.join(' ')}`.slice(0, 500) })
-    return back({ ig: 'ok', msg: done.join(', @') })
+    await savePending(state.dashboardId, accounts)
+    return back({ ig: 'escolher' })
   } catch (e) {
     return back({ ig: 'erro', msg: String((e as Error).message || 'Falha ao conectar.').slice(0, 300) })
   }

@@ -114,3 +114,13 @@ test('lista tambem as Paginas de portfolio, sem repetir', async () => {
     assert.deepEqual((await oauth.listAccounts('c', 'https://a.com')).map((a) => a.username), ['um', 'dois'])
   } finally { global.fetch = fake }
 })
+
+test('so importa o que foi escolhido, e a lista nao leva tokens', async () => {
+  const conta = (n) => ({ ...loja, igId: `p-${n}`, username: n })
+  await directs.savePending('d4', [conta('sim'), conta('nao')])
+  const lista = await directs.listPending('d4')
+  assert.equal(lista.length, 2)
+  assert.ok(!JSON.stringify(lista).includes('tok'))
+  assert.deepEqual((await directs.importPending('d4', ['p-sim'])).done, ['sim'])
+  assert.deepEqual(await directs.listPending('d4'), [])
+})

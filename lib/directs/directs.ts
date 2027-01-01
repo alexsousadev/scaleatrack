@@ -121,6 +121,45 @@ export async function importProfiles(dashboardId: string, accounts: IgAccount[])
   return { done, failed }
 }
 
+const pendingKey = (dashboardId: string) => `ig_pending:${dashboardId}`
+
+/** Guarda por 15 minutos o que o Facebook liberou, ate voce escolher. Os tokens ficam cifrados. */
+export async function savePending(dashboardId: string, accounts: IgAccount[]) {
+  await initDb()
+  if (!accounts.length) throw new Error('Nenhuma conta do Instagram ligada às Páginas autorizadas.')
+  const value = JSON.stringify({ expires: Date.now() + 15 * 60_000, accounts: seal(JSON.stringify(accounts)) })
+  await db.execute({ sql: `INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)`, args: [pendingKey(dashboardId), value] })
+}
+
+async function readPending(dashboardId: string): Promise<IgAccount[]> {
+  await initDb()
+  const r = await db.execute({ sql: `SELECT value FROM settings WHERE key = ?`, args: [pendingKey(dashboardId)] })
+  const saved = r.rows.length ? JSON.parse(String((r.rows[0] as any).value)) : null
+  return saved && saved.expires > Date.now() ? JSON.parse(unseal(saved.accounts)) : []
+}
+
+export async function clearPending(dashboardId: string) {
+  await initDb()
+  await db.execute({ sql: `DELETE FROM settings WHERE key = ?`, args: [pendingKey(dashboardId)] })
+}
+
+/** O que a tela mostra para escolher: sem tokens. */
+export async function listPending(dashboardId: string) {
+  const [pending, connected] = await Promise.all([readPending(dashboardId), accountsOf(dashboardId)])
+  const done = new Set(connected.map((a) => a.ig_user_id))
+  return pending
+    .map((a) => ({ id: a.igId, username: a.username, name: a.name, connected: done.has(a.igId) }))
+    .sort((a, b) => a.username.localeCompare(b.username))
+}
+
+export async function importPending(dashboardId: string, ids: string[]) {
+  const chosen = (await readPending(dashboardId)).filter((a) => ids.includes(a.igId))
+  if (!chosen.length) throw new Error('A escolha expirou. Clique em Importar do Instagram de novo.')
+  const result = await importProfiles(dashboardId, chosen)
+  await clearPending(dashboardId)
+  return result
+}
+
 export async function disconnectAccount(dashboardId: string, profileId: string) {
   await initDb()
   await db.execute({ sql: `DELETE FROM ig_accounts WHERE profile_id = ? AND dashboard_id = ?`, args: [profileId, dashboardId] })

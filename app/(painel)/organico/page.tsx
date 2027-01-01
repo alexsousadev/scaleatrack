@@ -34,13 +34,15 @@ export default function OrganicPage() {
   const [fStatus, setFStatus] = useState('')
 
   // Volta do login do Instagram: mostra o resultado e limpa o endereco.
+  const [picking, setPicking] = useState(false)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
   useEffect(() => {
     const q = new URLSearchParams(window.location.search)
     const ig = q.get('ig')
     if (!ig) return
-    setNotice(ig === 'ok' ? { ok: true, text: `Conectado: @${q.get('msg')}.` } : { ok: false, text: q.get('msg') || 'Falha ao conectar.' })
     window.history.replaceState(null, '', window.location.pathname)
+    if (ig === 'escolher') { setPicking(true); return }
+    setNotice(ig === 'ok' ? { ok: true, text: `Conectado: @${q.get('msg')}.` } : { ok: false, text: q.get('msg') || 'Falha ao conectar.' })
   }, [])
   const load = () => {
     if (!query) return
@@ -71,6 +73,7 @@ export default function OrganicPage() {
         <Card label="Vendas orgânicas" value={String(sales)} hint={sales ? money(revenue, currency) : 'Vincule o link da bio de cada perfil'} tone={sales ? 'good' : 'neutral'} />
       </CardGroup>
       {notice && <p role="status" className={`text-sm ${notice.ok ? 'text-good' : 'text-bad'}`}>{notice.text}</p>}
+      {picking && dashboardId && <PickAccounts dashboardId={dashboardId} onClose={() => setPicking(false)} onDone={(n) => { setPicking(false); setNotice(n); load() }} />}
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
 
       <section className="space-y-3">
@@ -151,6 +154,55 @@ export default function OrganicPage() {
       {profileForm && <ProfileForm initial={profileForm} links={data.links} onClose={() => setProfileForm(null)} onSaved={() => { setProfileForm(null); load() }} />}
       {postForm && <PostForm initial={postForm} profiles={data.profiles} onClose={() => setPostForm(null)} onSaved={() => { setPostForm(null); load() }} />}
     </div>
+  )
+}
+
+function PickAccounts({ dashboardId, onClose, onDone }: { dashboardId: string; onClose: () => void; onDone: (notice: { ok: boolean; text: string }) => void }) {
+  const [accounts, setAccounts] = useState<{ id: string; username: string; name: string; connected: boolean }[] | null>(null)
+  const [chosen, setChosen] = useState<string[]>([])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    fetch(`/api/instagram/oauth/pending?${new URLSearchParams({ dashboardId })}`, { cache: 'no-store' })
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); setAccounts(j.accounts) })
+      .catch((e) => setError(e.message))
+  }, [dashboardId])
+
+  const open = (accounts ?? []).filter((a) => !a.connected)
+  async function submit() {
+    setBusy(true); setError('')
+    const res = await fetch('/api/instagram/oauth/pending', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, ids: chosen }) }).catch(() => null)
+    const j = await res?.json().catch(() => null)
+    setBusy(false)
+    if (!res?.ok) { setError(j?.error || 'Não foi possível importar.'); return }
+    onDone(j.failed.length ? { ok: false, text: j.failed.join(' ') } : { ok: true, text: `Conectado: ${j.done.map((u: string) => `@${u}`).join(', ')}.` })
+  }
+
+  return (
+    <Modal title="Quais contas importar?" onClose={onClose}>
+      <div className="space-y-3">
+        {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+        {!accounts && !error && <p className="text-sm text-muted">Carregando...</p>}
+        {accounts && !accounts.length && <p className="text-sm text-muted">A escolha expirou. Clique em Importar do Instagram de novo.</p>}
+        {open.length > 1 && (
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" checked={chosen.length === open.length} onChange={(e) => setChosen(e.target.checked ? open.map((a) => a.id) : [])} />Marcar todas
+          </label>
+        )}
+        <div className="max-h-72 space-y-2 overflow-auto">
+          {accounts?.map((a) => (
+            <label key={a.id} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" disabled={a.connected} checked={a.connected || chosen.includes(a.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, a.id] : chosen.filter((id) => id !== a.id))} />
+              <span>@{a.username} <span className="text-muted">{a.connected ? '· já conectada' : a.name}</span></span>
+            </label>
+          ))}
+        </div>
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="btn">Cancelar</button>
+          <button type="button" disabled={busy || !chosen.length} onClick={() => void submit()} className="btn btn-primary">{busy ? 'Importando...' : `Importar (${chosen.length})`}</button>
+        </div>
+      </div>
+    </Modal>
   )
 }
 
