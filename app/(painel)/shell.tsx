@@ -28,6 +28,7 @@ const NAV: NavItem[] = [
     children: [
       { href: '/anuncios', tab: 'Campanhas', title: 'Campanhas', hint: 'Desempenho por conta, campanha, conjunto e anúncio.' },
       { href: '/regras', tab: 'Regras', title: 'Regras', hint: 'Confere vendas e gasto e age na Meta por você. Toda regra começa simulando.', icon: 'rules' },
+      { href: '/directs', tab: 'Directs', title: 'Directs automáticos', hint: 'Quem comenta ou responde com a palavra-chave recebe sua mensagem no Instagram.', icon: 'bell' },
       { href: '/comentarios', tab: 'Comentários', title: 'Comentários', hint: 'Oculta golpe, links e responde perguntas simples nos anúncios.', icon: 'bell' },
     ],
   },
@@ -72,8 +73,8 @@ const NAV: NavItem[] = [
 ]
 
 const SETTINGS = { href: '/configuracoes', label: 'Configurações', hint: 'Avisos de venda, resumo do dia e operações.' }
-const NO_PERIOD = new Set(['/calendario', '/integracoes', '/conectar-ia', '/testes', '/subir', '/regras', '/sugestoes', '/comentarios', '/ao-vivo', '/fechamento', '/configuracoes'])
-const NO_META = new Set(['/calendario', '/configuracoes', '/comentarios', '/subir', '/conectar-ia'])
+const NO_PERIOD = new Set(['/calendario', '/integracoes', '/conectar-ia', '/testes', '/subir', '/regras', '/sugestoes', '/comentarios', '/directs', '/ao-vivo', '/fechamento', '/configuracoes'])
+const NO_META = new Set(['/calendario', '/configuracoes', '/comentarios', '/directs', '/subir', '/conectar-ia'])
 
 /** Atalhos fixos no celular; o resto fica em "Mais". */
 const MOBILE = ['/dashboard', '/anuncios', '/subir', '/pedidos']

@@ -11,6 +11,8 @@ import {
 } from './comments-config'
 import { GRAPH, graph, graphAll } from './meta'
 import { unseal } from './secret-box'
+import { matchRule } from './dm-rules'
+import { commentRules } from './directs'
 
 export { REQUIRED_COMMENT_PERMS, type CommentDiagnostic, type CommentPageError, type CommentStatus }
 
@@ -269,6 +271,9 @@ export async function fetchStoryComments(
   throw firstError ?? new Error('Não foi possível ler os comentários da publicação.')
 }
 
+/** Comentario de anuncio nao tem o id do post organico: compara so as palavras. */
+const asIncoming = { id: '', trigger: 'comment' as const, fromId: '', username: '', mediaId: '', ownerId: '' }
+
 async function moderate(dashboardId: string, s: CommentSettings, status: CommentStatus) {
   const [accountRows, tokenRows] = await Promise.all([
     db.execute({
@@ -300,6 +305,7 @@ async function moderate(dashboardId: string, s: CommentSettings, status: Comment
   const diagnostics: CommentDiagnostic[] = []
   const since = Date.now() - LOOKBACK_MS
   const replyNorm = s.replyText.trim().toLowerCase()
+  const dmRules = await commentRules(dashboardId)
   let fresh = 0
 
   for (const acc of accounts) {
@@ -444,7 +450,8 @@ async function moderate(dashboardId: string, s: CommentSettings, status: Comment
         let replied = false
         try {
           if (verdict.hide && !hidden) { await metaPost(id, token, { is_hidden: 'true' }); hidden = true; status.hidden++ }
-          if (verdict.reply) { await metaPost(`${id}/comments`, token, { message: s.replyText }); replied = true; status.replied++ }
+          // Quem tem automacao de direct ja e respondido por ela: nao responder duas vezes.
+          if (verdict.reply && !matchRule(dmRules, { ...asIncoming, text })) { await metaPost(`${id}/comments`, token, { message: s.replyText }); replied = true; status.replied++ }
         } catch (e) {
           addPageError(storyPageId, 'moderar comentário', e)
           errors.add(explain(e, { accountName, pageId: storyPageId, step: 'moderar comentário' }))
