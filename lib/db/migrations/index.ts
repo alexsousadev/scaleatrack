@@ -4,6 +4,7 @@ import { up as webhookLogSample } from './002-webhook-log-sample'
 import { up as orderAliases } from './003-order-aliases'
 import { up as organicTraffic } from './004-organic-traffic'
 import { up as organicProfiles } from './005-organic-profiles'
+import { up as directs } from './006-directs'
 
 export type Migration = { version: number; name: string; up: (db: Client) => Promise<void> }
 
@@ -14,6 +15,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 3, name: 'order-aliases', up: orderAliases },
   { version: 4, name: 'organic-traffic', up: organicTraffic },
   { version: 5, name: 'organic-profiles', up: organicProfiles },
+  { version: 6, name: 'directs', up: directs },
 ]
 
 export async function runMigrations(db: Client) {

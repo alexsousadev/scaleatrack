@@ -1,0 +1,149 @@
+'use client'
+
+import type { Rule } from '@/lib/directs/dm-rules'
+import { useCallback, useEffect, useState } from 'react'
+import { CopyBox, Empty, Field, Loading, Switch, usePanel } from '../../components/ui/ui'
+
+type Data = {
+  account: { username: string } | null
+  configured: boolean
+  automations: Rule[]
+  events: { event_id: string; username: string; from_id: string; text: string; status: string; created_at: string }[]
+  media: { id: string; caption?: string; thumbnail_url?: string; media_url?: string }[]
+}
+
+const TRIGGERS = { comment: 'Comentário', story: 'Resposta a Story', dm: 'Mensagem no direct' }
+const EMPTY = { trigger: 'comment', keyword: '', any: false, typos: false, mediaId: '', dm: '', buttonTitle: '', buttonUrl: '', reply: '' }
+
+function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />{label}</label>
+}
+
+export default function DirectsPage() {
+  const { dashboardId } = usePanel()
+  const [data, setData] = useState<Data | null>(null)
+  const [form, setForm] = useState(EMPTY)
+  const [token, setToken] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    if (!dashboardId) return
+    const res = await fetch(`/api/directs?${new URLSearchParams({ dashboardId })}`, { cache: 'no-store' }).catch(() => null)
+    if (!res?.ok) { setError('Não foi possível carregar os directs.'); return }
+    setData(await res.json())
+  }, [dashboardId])
+  useEffect(() => { setData(null); setError(''); void load() }, [load])
+
+  if (!data) return error ? <p role="alert" className="text-sm text-bad">{error}</p> : <Loading rows={4} />
+
+  const post = async (body: object) => {
+    setBusy(true); setError('')
+    const res = await fetch('/api/directs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId, ...body }) }).catch(() => null)
+    const json = await res?.json().catch(() => null)
+    if (res?.ok) await load()
+    else setError(json?.error || 'Não foi possível salvar.')
+    setBusy(false)
+    return !!res?.ok
+  }
+  const set = (patch: Partial<typeof EMPTY>) => setForm({ ...form, ...patch })
+  const isComment = form.trigger === 'comment'
+
+  return (
+    <div className="space-y-6">
+      {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</p>}
+
+      <section className="card space-y-3 p-4 md:p-5">
+        <h2 className="font-semibold">Conta do Instagram</h2>
+        {!data.configured && <p className="text-sm text-bad">Defina IG_APP_SECRET e IG_WEBHOOK_VERIFY_TOKEN nas variáveis do servidor.</p>}
+        {data.account ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="mr-auto text-sm">Conectada: <b>@{data.account.username}</b></span>
+            <button className="btn btn-danger" disabled={busy} onClick={() => void post({ action: 'disconnect' })}>Desconectar</button>
+          </div>
+        ) : (
+          <form className="flex flex-wrap items-end gap-3" onSubmit={async (e) => { e.preventDefault(); if (await post({ action: 'connect', token })) setToken('') }}>
+            <div className="min-w-0 flex-1"><Field label="Token de longa duração, gerado no painel do app da Meta">
+              <input type="password" autoComplete="off" className="field w-full" value={token} onChange={(e) => setToken(e.target.value)} />
+            </Field></div>
+            <button className="btn btn-primary" disabled={busy || !token}>Conectar</button>
+          </form>
+        )}
+        <div><span className="text-xs text-muted">URL do webhook no app da Meta</span><CopyBox text={`${window.location.origin}/api/instagram/webhook`} /></div>
+      </section>
+
+      <form className="card space-y-4 p-4 md:p-5" onSubmit={async (e) => { e.preventDefault(); if (await post({ action: 'create', automation: form })) setForm(EMPTY) }}>
+        <h2 className="font-semibold">Nova automação</h2>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field label="Quando alguém mandar">
+            <select className="field w-full" value={form.trigger} onChange={(e) => set({ trigger: e.target.value })}>
+              {Object.entries(TRIGGERS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </Field>
+          <Field label="Palavras-chave (separe por vírgula)">
+            <input className="field w-full" disabled={form.any} value={form.keyword} onChange={(e) => set({ keyword: e.target.value })} placeholder="ebook, quero" />
+          </Field>
+        </div>
+        <div className="flex flex-wrap gap-4">
+          <Check label="Responder a qualquer texto" checked={form.any} onChange={(any) => set({ any })} />
+          <Check label="Aceitar um erro de digitação (5+ letras)" checked={form.typos} onChange={(typos) => set({ typos })} />
+        </div>
+        {isComment && data.media.length > 0 && (
+          <div>
+            <span className="mb-2 block text-xs text-muted">Em qual post</span>
+            <div className="flex max-h-56 flex-wrap gap-2 overflow-auto">
+              <button type="button" onClick={() => set({ mediaId: '' })} className={`h-20 w-20 rounded-lg border-2 text-xs ${form.mediaId ? 'border-line' : 'border-accent'}`}>Todos</button>
+              {data.media.map((m) => (
+                <button type="button" key={m.id} title={m.caption} aria-pressed={form.mediaId === m.id} onClick={() => set({ mediaId: m.id })} className={`h-20 w-20 overflow-hidden rounded-lg border-2 ${form.mediaId === m.id ? 'border-accent' : 'border-line'}`}>
+                  <img src={m.thumbnail_url ?? m.media_url} alt={m.caption?.slice(0, 60) ?? 'Post'} className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <Field label="Mensagem no direct" hint={isComment ? '{usuario} vira o @ de quem comentou.' : undefined}>
+          <textarea rows={3} maxLength={640} className="field w-full" value={form.dm} onChange={(e) => set({ dm: e.target.value })} />
+        </Field>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field label="Texto do botão (opcional)"><input className="field w-full" maxLength={20} value={form.buttonTitle} onChange={(e) => set({ buttonTitle: e.target.value })} /></Field>
+          <Field label="Link do botão" hint="Sai com utm_source=ig_direct para a venda aparecer atribuída."><input type="url" className="field w-full" placeholder="https://" value={form.buttonUrl} onChange={(e) => set({ buttonUrl: e.target.value })} /></Field>
+        </div>
+        {isComment && <Field label="Resposta pública no comentário (opcional)"><input className="field w-full" value={form.reply} onChange={(e) => set({ reply: e.target.value })} /></Field>}
+        <button className="btn btn-primary" disabled={busy}>Salvar automação</button>
+      </form>
+
+      <section className="card p-4 md:p-5">
+        <h2 className="mb-2 font-semibold">Automações</h2>
+        {!data.automations.length ? <Empty>Nenhuma automação ainda.</Empty> : (
+          <div className="divide-y divide-line/60">
+            {data.automations.map((r) => (
+              <div key={r.id} className="flex items-center gap-3 py-3">
+                <div className="mr-auto min-w-0">
+                  <div className="text-sm font-medium">{r.keyword === '*' ? 'Qualquer texto' : r.keyword} <span className="font-normal text-muted">· {TRIGGERS[r.trigger]}{r.media_id ? ' · um post' : ''}</span></div>
+                  <div className="truncate text-xs text-muted">{r.dm}</div>
+                </div>
+                <Switch checked={!!r.active} onChange={() => void post({ action: 'toggle', id: r.id })} label={`Automação ${r.keyword}`} />
+                <button className="btn btn-danger" disabled={busy} onClick={() => void post({ action: 'delete', id: r.id })}>Excluir</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="card p-4 md:p-5">
+        <h2 className="mb-2 font-semibold">Últimos disparos</h2>
+        {!data.events.length ? <Empty>Nenhum disparo ainda.</Empty> : (
+          <div className="divide-y divide-line/60">
+            {data.events.map((e) => (
+              <div key={e.event_id} className="py-3 text-sm">
+                <b>{e.username ? `@${e.username}` : e.from_id}</b> <span className="text-xs text-muted">{new Date(`${e.created_at.replace(' ', 'T')}Z`).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                <div className="break-words text-muted">{e.text}</div>
+                <div className={`text-xs ${e.status.startsWith('erro') ? 'text-bad' : 'text-muted'}`}>{e.status}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}

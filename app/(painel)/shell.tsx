@@ -28,6 +28,8 @@ const NAV: NavItem[] = [
     children: [
       { href: '/anuncios', tab: 'Campanhas', title: 'Campanhas', hint: 'Desempenho por conta, campanha, conjunto e anúncio.' },
       { href: '/regras', tab: 'Regras', title: 'Regras', hint: 'Confere vendas e gasto e age na Meta por você. Toda regra começa simulando.', icon: 'rules' },
+      { href: '/directs', tab: 'Directs', title: 'Directs automáticos', hint: 'Quem comenta ou responde com a palavra-chave recebe sua mensagem no Instagram.', icon: 'bell' },
+      { href: '/comentarios', tab: 'Comentários', title: 'Comentários', hint: 'Oculta golpe, links e responde perguntas simples nos anúncios.', icon: 'bell' },
       { href: '/orcamento', tab: 'Orçamento', title: 'Orçamento diário', hint: 'Ofertas rodando e programadas, com a soma do orçamento diário de cada uma.', icon: 'money' },
     ],
   },
@@ -74,8 +76,8 @@ const NAV: NavItem[] = [
 
 const SETTINGS = { href: '/configuracoes', label: 'Configurações', hint: 'Avisos de venda, resumo do dia e operações.' }
 // /anuncios desenha o periodo perto do funil, na propria pagina.
-const NO_PERIOD = new Set(['/anuncios', '/calendario', '/integracoes', '/conectar-ia', '/testes', '/subir', '/regras', '/sugestoes', '/comentarios', '/orcamento', '/ao-vivo', '/fechamento', '/configuracoes'])
-const NO_META = new Set(['/organico', '/calendario', '/configuracoes', '/comentarios', '/orcamento', '/subir', '/conectar-ia'])
+const NO_PERIOD = new Set(['/anuncios', '/calendario', '/integracoes', '/conectar-ia', '/testes', '/subir', '/regras', '/sugestoes', '/comentarios', '/directs', '/orcamento', '/ao-vivo', '/fechamento', '/configuracoes'])
+const NO_META = new Set(['/organico', '/calendario', '/configuracoes', '/comentarios', '/directs', '/orcamento', '/subir', '/conectar-ia'])
 
 /** Atalhos fixos no celular; o resto fica em "Mais". */
 const MOBILE = ['/dashboard', '/anuncios', '/subir', '/pedidos']
