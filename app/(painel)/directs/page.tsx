@@ -24,6 +24,7 @@ export default function DirectsPage() {
   const { dashboardId } = usePanel()
   const [data, setData] = useState<Data | null>(null)
   const [form, setForm] = useState(EMPTY)
+  const [editing, setEditing] = useState<number | null>(null)
   const [profile, setProfile] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -49,6 +50,15 @@ export default function DirectsPage() {
   }
   const set = (patch: Partial<typeof EMPTY>) => setForm({ ...form, ...patch })
   const isComment = form.trigger === 'comment'
+  const edit = (r: Data['automations'][number]) => {
+    setEditing(r.id)
+    setProfile(r.profile_id)
+    setForm({
+      profileId: r.profile_id, trigger: r.trigger, keyword: r.keyword === '*' ? '' : r.keyword, any: r.keyword === '*',
+      typos: !!r.typos, mediaId: r.media_id, dm: r.dm, buttonTitle: r.button_title, buttonUrl: r.button_url, reply: r.reply,
+    })
+    document.getElementById('automacao')?.scrollIntoView({ behavior: 'smooth' })
+  }
 
   return (
     <div className="space-y-6">
@@ -64,8 +74,8 @@ export default function DirectsPage() {
         <div><span className="text-xs text-muted">URL do webhook no app da Meta</span><CopyBox text={`${window.location.origin}/api/instagram/webhook`} /></div>
       </section>
 
-      <form className="card space-y-4 p-4 md:p-5" onSubmit={async (e) => { e.preventDefault(); if (await post({ action: 'create', automation: { ...form, profileId: data.profileId } })) setForm(EMPTY) }}>
-        <h2 className="font-semibold">Nova automação</h2>
+      <form id="automacao" className="card space-y-4 p-4 md:p-5" onSubmit={async (e) => { e.preventDefault(); if (await post({ action: editing ? 'update' : 'create', id: editing ?? undefined, automation: { ...form, profileId: data.profileId } })) { setForm(EMPTY); setEditing(null) } }}>
+        <h2 className="font-semibold">{editing ? 'Editar automação' : 'Nova automação'}</h2>
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Perfil">
             <select className="field w-full" value={data.profileId} onChange={(e) => { setProfile(e.target.value); set({ mediaId: '' }) }}>
@@ -106,7 +116,10 @@ export default function DirectsPage() {
           <Field label="Link do botão" hint="Sai com utm_source=ig_direct para a venda aparecer atribuída."><input type="url" className="field w-full" placeholder="https://" value={form.buttonUrl} onChange={(e) => set({ buttonUrl: e.target.value })} /></Field>
         </div>
         {isComment && <Field label="Resposta pública no comentário (opcional)"><input className="field w-full" value={form.reply} onChange={(e) => set({ reply: e.target.value })} /></Field>}
-        <button className="btn btn-primary" disabled={busy || !data.accounts.length}>Salvar automação</button>
+        <div className="flex gap-2">
+          <button className="btn btn-primary" disabled={busy || !data.accounts.length}>{editing ? 'Salvar alterações' : 'Salvar automação'}</button>
+          {editing && <button type="button" className="btn" onClick={() => { setEditing(null); setForm(EMPTY) }}>Cancelar</button>}
+        </div>
       </form>
 
       <section className="card p-4 md:p-5">
@@ -120,7 +133,8 @@ export default function DirectsPage() {
                   <div className="truncate text-xs text-muted">{r.dm}</div>
                 </div>
                 <Switch checked={!!r.active} onChange={() => void post({ action: 'toggle', id: r.id })} label={`Automação ${r.keyword}`} />
-                <button className="btn btn-danger" disabled={busy} onClick={() => void post({ action: 'delete', id: r.id })}>Excluir</button>
+                <button className="btn" disabled={busy} onClick={() => edit(r)}>Editar</button>
+                <button className="btn btn-danger" disabled={busy} onClick={() => { if (confirm('Excluir esta automação?')) { if (editing === r.id) { setEditing(null); setForm(EMPTY) } void post({ action: 'delete', id: r.id }) } }}>Excluir</button>
               </div>
             ))}
           </div>

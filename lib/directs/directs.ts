@@ -173,7 +173,8 @@ export async function removeProfileDirects(dashboardId: string, profileId: strin
 
 const clean = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max)
 
-export async function createAutomation(dashboardId: string, input: any) {
+/** Cria, ou altera quando recebe o id. */
+export async function saveAutomation(dashboardId: string, input: any, id?: number) {
   await initDb()
   const trigger: Trigger = input?.trigger === 'story' || input?.trigger === 'dm' ? input.trigger : 'comment'
   const keyword = input?.any ? '*' : clean(input?.keyword, 300)
@@ -185,14 +186,23 @@ export async function createAutomation(dashboardId: string, input: any) {
   if (!dm) return 'Escreva a mensagem.'
   if (url && !URL.canParse(url)) return 'Link inválido.'
   if (url && !url.startsWith('https://')) return 'O link precisa começar com https://.'
+  const values = [
+    profileId, trigger, keyword, trigger === 'comment' ? clean(input?.mediaId, 40) : '', dm,
+    trigger === 'comment' ? clean(input?.reply, 300) : '', url ? clean(input?.buttonTitle, 20) || 'Abrir' : '', url,
+    input?.typos ? 1 : 0,
+  ]
+  if (id) {
+    const r = await db.execute({
+      sql: `UPDATE dm_automations SET profile_id = ?, trigger = ?, keyword = ?, media_id = ?, dm = ?, reply = ?,
+            button_title = ?, button_url = ?, typos = ? WHERE id = ? AND dashboard_id = ?`,
+      args: [...values, id, dashboardId],
+    })
+    return r.rowsAffected ? null : 'Automação não encontrada.'
+  }
   await db.execute({
-    sql: `INSERT INTO dm_automations (dashboard_id, profile_id, trigger, keyword, media_id, dm, reply, button_title, button_url, typos)
+    sql: `INSERT INTO dm_automations (profile_id, trigger, keyword, media_id, dm, reply, button_title, button_url, typos, dashboard_id)
           VALUES (?,?,?,?,?,?,?,?,?,?)`,
-    args: [
-      dashboardId, profileId, trigger, keyword, trigger === 'comment' ? clean(input?.mediaId, 40) : '', dm,
-      trigger === 'comment' ? clean(input?.reply, 300) : '', url ? clean(input?.buttonTitle, 20) || 'Abrir' : '', url,
-      input?.typos ? 1 : 0,
-    ],
+    args: [...values, dashboardId],
   })
   return null
 }

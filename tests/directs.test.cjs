@@ -48,7 +48,7 @@ test('link do botao ganha UTM sem apagar a que existe', () => {
 
 test('comentario com a palavra envia uma vez so', async () => {
   await directs.connectAccount('d1', 'p1', loja)
-  assert.equal(await directs.createAutomation('d1', { profileId: 'p1', keyword: 'ebook', dm: 'Oi {usuario}', reply: 'Enviei', buttonUrl: 'https://a.com' }), null)
+  assert.equal(await directs.saveAutomation('d1', { profileId: 'p1', keyword: 'ebook', dm: 'Oi {usuario}', reply: 'Enviei', buttonUrl: 'https://a.com' }), null)
   sent.length = 0
   await directs.handleIncoming([comment('c1', 'quero o EBOOK'), comment('c1', 'quero o EBOOK'), comment('c2', 'nada'), comment('c3', 'ebook', '900')])
   assert.equal(sent.length, 2)
@@ -59,7 +59,7 @@ test('comentario com a palavra envia uma vez so', async () => {
 })
 
 test('DM nao repete para a mesma pessoa no mesmo dia; pausada nao envia', async () => {
-  await directs.createAutomation('d1', { profileId: 'p1', trigger: 'dm', any: true, dm: 'Oi' })
+  await directs.saveAutomation('d1', { profileId: 'p1', trigger: 'dm', any: true, dm: 'Oi' })
   const msg = (id) => ({ ...comment(id, 'oi'), trigger: 'dm', mediaId: '' })
   sent.length = 0
   await directs.handleIncoming([msg('m1'), msg('m2')])
@@ -80,7 +80,7 @@ test('login do Instagram: estado assinado e preso ao navegador', () => {
 
 test('a mesma conta nao conecta em dois perfis; automacao exige perfil conectado', async () => {
   await assert.rejects(() => directs.connectAccount('d1', 'p2', loja), /outro perfil/)
-  assert.match(await directs.createAutomation('d1', { profileId: 'p2', keyword: 'a', dm: 'b' }), /perfil/)
+  assert.match(await directs.saveAutomation('d1', { profileId: 'p2', keyword: 'a', dm: 'b' }), /perfil/)
 })
 
 test('uma autorizacao conecta os perfis pelo @', async () => {
@@ -123,4 +123,12 @@ test('so importa o que foi escolhido, e a lista nao leva tokens', async () => {
   assert.ok(!JSON.stringify(lista).includes('tok'))
   assert.deepEqual((await directs.importPending('d4', ['p-sim'])).done, ['sim'])
   assert.deepEqual(await directs.listPending('d4'), [])
+})
+
+test('editar altera a automacao da propria operacao', async () => {
+  const [a] = (await directs.getDirects('d1')).automations
+  const input = { profileId: 'p1', keyword: 'novo', dm: 'Oi de novo' }
+  assert.equal(await directs.saveAutomation('d1', input, a.id), null)
+  assert.equal((await directs.getDirects('d1')).automations.find((x) => x.id === a.id).dm, 'Oi de novo')
+  assert.match(await directs.saveAutomation('d1', input, 999999), /não encontrada/)
 })
