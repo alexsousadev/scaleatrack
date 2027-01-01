@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { errMessage } from '@/lib/errors'
+import { ReelScheduler } from './reels-scheduler'
 import { PLATFORMS, POST_STATUS, PROFILE_STATUS } from '@/lib/organic/profiles'
 import Icon from '../../components/ui/icons'
 import { Card, CardGroup, Empty, Field, Loading, Modal, Table, money, num, usePanel, useQuery } from '../../components/ui/ui'
@@ -124,6 +125,8 @@ export default function OrganicPage() {
         )}
       </section>
 
+      {dashboardId && <ReelScheduler dashboardId={dashboardId} onChange={load} />}
+
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-semibold">Reels</h2>
@@ -186,14 +189,14 @@ function PickAccounts({ dashboardId, onClose, onDone }: { dashboardId: string; o
         {accounts && !accounts.length && <p className="text-sm text-muted">A escolha expirou. Clique em Importar do Instagram de novo.</p>}
         {open.length > 1 && (
           <label className="flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" checked={chosen.length === open.length} onChange={(e) => setChosen(e.target.checked ? open.map((a) => a.id) : [])} />Marcar todas
+            <input type="checkbox" checked={open.every((a) => chosen.includes(a.id))} onChange={(e) => setChosen(e.target.checked ? open.map((a) => a.id) : [])} />Marcar todas
           </label>
         )}
         <div className="max-h-72 space-y-2 overflow-auto">
           {accounts?.map((a) => (
             <label key={a.id} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" disabled={a.connected} checked={a.connected || chosen.includes(a.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, a.id] : chosen.filter((id) => id !== a.id))} />
-              <span>@{a.username} <span className="text-muted">{a.connected ? '· já conectada' : a.name}</span></span>
+              <input type="checkbox" checked={chosen.includes(a.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, a.id] : chosen.filter((id) => id !== a.id))} />
+              <span>@{a.username} <span className="text-muted">{a.connected ? '· já conectada (marque para renovar as permissões)' : a.name}</span></span>
             </label>
           ))}
         </div>

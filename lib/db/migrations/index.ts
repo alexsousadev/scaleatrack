@@ -6,6 +6,7 @@ import { up as organicTraffic } from './004-organic-traffic'
 import { up as organicProfiles } from './005-organic-profiles'
 import { up as directs } from './006-directs'
 import { up as directsProfiles } from './007-directs-profiles'
+import { up as reelJobs } from './008-reel-jobs'
 
 export type Migration = { version: number; name: string; up: (db: Client) => Promise<void> }
 
@@ -18,6 +19,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 5, name: 'organic-profiles', up: organicProfiles },
   { version: 6, name: 'directs', up: directs },
   { version: 7, name: 'directs-profiles', up: directsProfiles },
+  { version: 8, name: 'reel-jobs', up: reelJobs },
 ]
 
 export async function runMigrations(db: Client) {

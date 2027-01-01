@@ -13,6 +13,8 @@ function isPublicPath(pathname: string) {
   if (pathname.startsWith('/api/cron/')) return true
   // Webhook do Instagram: autentica pela assinatura da Meta.
   if (pathname === '/api/instagram/webhook') return true
+  // Video de reel programado: a Meta baixa por um link com chave aleatoria.
+  if (pathname.startsWith('/api/reels/video/')) return true
   // MCP e o OAuth dele: autenticam pelo token Bearer (lib/mcp-oauth.ts), nao pela sessao do painel.
   if (pathname === '/api/mcp' || pathname.startsWith('/api/mcp/')) return true
   if (pathname === '/api/recovery/unsubscribe') return true
