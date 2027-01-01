@@ -56,16 +56,28 @@ async function token(params: Record<string, string>) {
 export async function listAccounts(code: string, redirect: string): Promise<IgAccount[]> {
   const short = await token({ redirect_uri: redirect, code })
   const user = await token({ grant_type: 'fb_exchange_token', fb_exchange_token: short })
-  const out: IgAccount[] = []
-  let url: string | undefined = `${API}/me/accounts?fields=id,access_token,instagram_business_account{id,username,name,followers_count}&limit=100`
-  for (let page = 0; url && page < 10; page++) {
-    const json: any = await call(url, user)
-    for (const p of json.data ?? []) {
-      const ig = p.instagram_business_account
-      if (!ig?.id || !ig.username || !p.access_token) continue
-      out.push({ igId: String(ig.id), pageId: String(p.id), token: String(p.access_token), username: String(ig.username), name: String(ig.name ?? ''), followers: ig.followers_count ?? null })
+  const pages = new Map<string, any>()
+  const fields = 'id,access_token,instagram_business_account{id,username,name,followers_count}'
+  const add = (list: any[] = []) => { for (const p of list) if (p?.id && !pages.get(String(p.id))?.access_token) pages.set(String(p.id), p) }
+  const each = async (start: string, use: (rows: any[]) => void) => {
+    let url: string | undefined = start
+    for (let n = 0; url && n < 10; n++) {
+      const json: any = await call(url, user)
+      use(json.data ?? [])
+      url = json.paging?.next
     }
-    url = json.paging?.next
   }
-  return out
+  await each(`${API}/me/accounts?fields=${fields}&limit=100`, add)
+  // Paginas de portfolio empresarial nem sempre aparecem em me/accounts.
+  await each(`${API}/me/businesses?fields=owned_pages.limit(100){${fields}},client_pages.limit(100){${fields}}&limit=50`, (rows) => {
+    for (const b of rows) { add(b.owned_pages?.data); add(b.client_pages?.data) }
+  }).catch((e) => console.error('Direct, portfolios:', (e as Error).message))
+
+  const out = new Map<string, IgAccount>()
+  for (const p of pages.values()) {
+    const ig = p.instagram_business_account
+    if (!ig?.id || !ig.username || !p.access_token) continue
+    out.set(String(ig.id), { igId: String(ig.id), pageId: String(p.id), token: String(p.access_token), username: String(ig.username), name: String(ig.name ?? ''), followers: ig.followers_count ?? null })
+  }
+  return [...out.values()]
 }

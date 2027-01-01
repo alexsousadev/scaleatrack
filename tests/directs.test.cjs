@@ -99,3 +99,18 @@ test('importar cria os perfis que faltam e nao duplica', async () => {
   const r = await db.execute(`SELECT handle FROM organic_profiles WHERE dashboard_id = 'd3'`)
   assert.equal(r.rows.length, 2)
 })
+
+test('lista tambem as Paginas de portfolio, sem repetir', async () => {
+  const page = (id, ig) => ({ id, access_token: 't', instagram_business_account: { id: ig, username: ig } })
+  const fake = global.fetch
+  global.fetch = async (url) => {
+    const u = String(url)
+    const body = u.includes('/oauth/access_token') ? { access_token: 'x' }
+      : u.includes('/me/accounts') ? { data: [page('1', 'um')] }
+      : { data: [{ owned_pages: { data: [page('1', 'um'), page('2', 'dois')] }, client_pages: { data: [{ id: '3' }] } }] }
+    return new Response(JSON.stringify(body))
+  }
+  try {
+    assert.deepEqual((await oauth.listAccounts('c', 'https://a.com')).map((a) => a.username), ['um', 'dois'])
+  } finally { global.fetch = fake }
+})
