@@ -1,4 +1,4 @@
-import { db, initDb } from '../db'
+import { db, initDb, newId } from '../db'
 import { buildMessage, matchRule, type Incoming, type Rule, type Trigger } from './dm-rules'
 import { seal, unseal } from '../auth/secret-box'
 
@@ -81,6 +81,44 @@ export async function connectProfiles(dashboardId: string, profileId: string, ac
   }
   if (!target) throw new Error(`Ajuste o @ do perfil para uma destas contas: ${found}.${done.length ? ` Já conectadas: ${done.map((u) => `@${u}`).join(', ')}.` : ''}`)
   return done
+}
+
+/** Conecta todas as contas liberadas, criando o perfil organico das que ainda nao tem. */
+export async function importProfiles(dashboardId: string, accounts: IgAccount[]) {
+  await initDb()
+  if (!accounts.length) throw new Error('Nenhuma conta do Instagram ligada às Páginas autorizadas.')
+  const r = await db.execute({ sql: `SELECT id, handle FROM organic_profiles WHERE dashboard_id = ? AND platform = 'instagram'`, args: [dashboardId] })
+  const byHandle = new Map((r.rows as any[]).map((p) => [String(p.handle).toLowerCase(), String(p.id)]))
+  const done: string[] = []
+  const failed: string[] = []
+  for (const a of accounts) {
+    try {
+      // Conta ja conectada fica no perfil em que esta, mesmo que o @ tenha sido editado.
+      const linked = await findAccount('ig_user_id', a.igId)
+      let id = linked?.dashboard_id === dashboardId ? linked.profile_id : byHandle.get(a.username.toLowerCase())
+      if (linked && linked.dashboard_id !== dashboardId) throw new Error(`@${a.username} já está conectada em outra operação.`)
+      const created = !id
+      id ??= newId()
+      if (created) {
+        await db.execute({
+          sql: `INSERT INTO organic_profiles (id, dashboard_id, handle, name) VALUES (?, ?, ?, ?)`,
+          args: [id, dashboardId, a.username, a.name],
+        })
+      }
+      try {
+        await connectAccount(dashboardId, id, a)
+      } catch (e) {
+        if (created) await db.execute({ sql: `DELETE FROM organic_profiles WHERE id = ?`, args: [id] })
+        throw e
+      }
+      byHandle.set(a.username.toLowerCase(), id)
+      done.push(a.username)
+    } catch (e) {
+      failed.push(`@${a.username}: ${(e as Error).message}`)
+    }
+  }
+  if (!done.length) throw new Error(failed.join(' '))
+  return { done, failed }
 }
 
 export async function disconnectAccount(dashboardId: string, profileId: string) {

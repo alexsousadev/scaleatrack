@@ -76,7 +76,10 @@ export default function OrganicPage() {
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-semibold">Perfis</h2>
-          <button onClick={() => setProfileForm({ handle: '', name: '', niche: '', platform: 'instagram', language: 'pt-BR', status: 'criando', product: '', price: '', bioLink: '', organicLinkId: '', followers: '', folder: '', notes: '' })} className="btn btn-primary"><Icon name="plus" /> Novo perfil</button>
+          <div className="flex flex-wrap gap-2">
+            <a href={`/api/instagram/oauth/start?${new URLSearchParams({ dashboardId })}`} className="btn">Importar do Instagram</a>
+            <button onClick={() => setProfileForm({ handle: '', name: '', niche: '', platform: 'instagram', language: 'pt-BR', status: 'criando', product: '', price: '', bioLink: '', organicLinkId: '', followers: '', folder: '', notes: '' })} className="btn btn-primary"><Icon name="plus" /> Novo perfil</button>
+          </div>
         </div>
         {data.profiles.length === 0 ? <Empty>Nenhum perfil cadastrado ainda.</Empty> : (
           <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">

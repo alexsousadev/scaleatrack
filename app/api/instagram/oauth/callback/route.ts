@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { panelGuard } from '@/lib/auth/panel-auth'
-import { connectProfiles } from '@/lib/directs/directs'
+import { connectProfiles, importProfiles } from '@/lib/directs/directs'
 import { baseUrl, listAccounts, readState, redirectUri } from '@/lib/directs/oauth'
 
 export const runtime = 'nodejs'
@@ -20,7 +20,12 @@ export async function GET(req: NextRequest) {
   if (!state) return back({ ig: 'erro', msg: 'Sessão de conexão expirada. Tente de novo.' })
   try {
     const accounts = await listAccounts(q.get('code') || '', redirectUri(req.nextUrl.origin))
-    const done = await connectProfiles(state.dashboardId, state.profileId, accounts)
+    if (state.profileId) {
+      const done = await connectProfiles(state.dashboardId, state.profileId, accounts)
+      return back({ ig: 'ok', msg: done.join(', @') })
+    }
+    const { done, failed } = await importProfiles(state.dashboardId, accounts)
+    if (failed.length) return back({ ig: 'erro', msg: `Conectado: @${done.join(', @')}. Falhou: ${failed.join(' ')}`.slice(0, 500) })
     return back({ ig: 'ok', msg: done.join(', @') })
   } catch (e) {
     return back({ ig: 'erro', msg: String((e as Error).message || 'Falha ao conectar.').slice(0, 300) })

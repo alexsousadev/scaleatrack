@@ -91,3 +91,11 @@ test('uma autorizacao conecta os perfis pelo @', async () => {
   assert.deepEqual(await directs.connectProfiles('d2', 'a', [conta('um'), conta('dois'), conta('tres')]), ['um', 'dois'])
   await assert.rejects(() => directs.connectProfiles('d2', 'c', [conta('um'), conta('dois')]), /@um, @dois/)
 })
+
+test('importar cria os perfis que faltam e nao duplica', async () => {
+  const conta = (n) => ({ ...loja, igId: `i-${n}`, username: n })
+  await db.execute(`INSERT INTO organic_profiles (id, dashboard_id, handle) VALUES ('x', 'd3', 'Ja')`)
+  for (let i = 0; i < 2; i++) assert.deepEqual((await directs.importProfiles('d3', [conta('ja'), conta('nova')])).done, ['ja', 'nova'])
+  const r = await db.execute(`SELECT handle FROM organic_profiles WHERE dashboard_id = 'd3'`)
+  assert.equal(r.rows.length, 2)
+})
