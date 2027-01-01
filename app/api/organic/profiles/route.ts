@@ -4,6 +4,7 @@ import { dashboardRowExists } from '@/lib/repo/dashboards'
 import { organicLinkById, organicLinkStats, organicLinksOf } from '@/lib/repo/organic'
 import { deleteProfile, insertProfile, listPosts, listProfiles, profileById, updateProfile, type ProfileInput } from '@/lib/repo/organic-profiles'
 import { cleanHandle, int, isPlatform, isProfileStatus } from '@/lib/organic/profiles'
+import { accountsOf, removeProfileDirects } from '@/lib/directs/directs'
 import { route, z } from '@/lib/http/route'
 import { bad, readContext } from '@/lib/request'
 
@@ -33,7 +34,7 @@ async function clean(dashboardId: string, b: any): Promise<ProfileInput | Respon
 export const GET = route({ auth: 'panel' }, async ({ req }) => {
   const { dashboardId, range, currency } = await readContext(req)
   await initDb()
-  const [profiles, posts, links] = await Promise.all([listProfiles(dashboardId), listPosts(dashboardId), organicLinksOf(dashboardId, true)])
+  const [profiles, posts, links, accounts] = await Promise.all([listProfiles(dashboardId), listPosts(dashboardId), organicLinksOf(dashboardId, true), accountsOf(dashboardId)])
   const stats = new Map<string, { clicks: number; visits: number; sales: number; revenue: number }>()
   for (const p of profiles) {
     const link = p.organic_link_id ? links.find((l) => l.id === p.organic_link_id) : null
@@ -46,7 +47,7 @@ export const GET = route({ auth: 'panel' }, async ({ req }) => {
     profiles: profiles.map((p) => ({
       id: p.id, handle: p.handle, name: p.name, niche: p.niche, platform: p.platform, language: p.language, status: p.status, product: p.product,
       priceCents: Number(p.price_cents), bioLink: p.bio_link, organicLinkId: p.organic_link_id, followers: Number(p.followers), notes: p.notes, folder: p.folder,
-      createdAt: p.created_at, stats: stats.get(p.id) ?? null,
+      createdAt: p.created_at, stats: stats.get(p.id) ?? null, igUsername: accounts.find((a) => a.profile_id === p.id)?.username ?? null,
     })),
     posts: posts.map((r) => ({
       id: r.id, profileId: r.profile_id, code: r.code, title: r.title, ctaWord: r.cta_word, status: r.status, scriptPath: r.script_path, videoPath: r.video_path,
@@ -83,6 +84,7 @@ export const DELETE = route({ auth: 'panel', body: Body }, async ({ body }) => {
   const dashboardId = String(body.dashboardId ?? ''), id = String(body.id ?? '')
   await initDb()
   if (!(await profileById(dashboardId, id))) return bad('Perfil não encontrado.', 404)
+  await removeProfileDirects(dashboardId, id)
   await deleteProfile(dashboardId, id)
   return NextResponse.json({ ok: true })
 })

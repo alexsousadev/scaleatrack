@@ -16,6 +16,7 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
 const { db } = require('../lib/db/index.ts')
 const rules = require('../lib/directs/dm-rules.ts')
 const directs = require('../lib/directs/directs.ts')
+const oauth = require('../lib/directs/oauth.ts')
 
 // Instagram de mentira: nenhum teste sai para a rede.
 const sent = []
@@ -45,8 +46,8 @@ test('link do botao ganha UTM sem apagar a que existe', () => {
 })
 
 test('comentario com a palavra envia uma vez so', async () => {
-  await directs.connectAccount('d1', 'tok')
-  assert.equal(await directs.createAutomation('d1', { keyword: 'ebook', dm: 'Oi {usuario}', reply: 'Enviei', buttonUrl: 'https://a.com' }), null)
+  await directs.connectAccount('d1', 'p1', 'tok')
+  assert.equal(await directs.createAutomation('d1', { profileId: 'p1', keyword: 'ebook', dm: 'Oi {usuario}', reply: 'Enviei', buttonUrl: 'https://a.com' }), null)
   sent.length = 0
   await directs.handleIncoming([comment('c1', 'quero o EBOOK'), comment('c1', 'quero o EBOOK'), comment('c2', 'nada'), comment('c3', 'ebook', '900')])
   assert.equal(sent.length, 2)
@@ -57,7 +58,7 @@ test('comentario com a palavra envia uma vez so', async () => {
 })
 
 test('DM nao repete para a mesma pessoa no mesmo dia; pausada nao envia', async () => {
-  await directs.createAutomation('d1', { trigger: 'dm', any: true, dm: 'Oi' })
+  await directs.createAutomation('d1', { profileId: 'p1', trigger: 'dm', any: true, dm: 'Oi' })
   const msg = (id) => ({ ...comment(id, 'oi'), trigger: 'dm', mediaId: '' })
   sent.length = 0
   await directs.handleIncoming([msg('m1'), msg('m2')])
@@ -66,4 +67,17 @@ test('DM nao repete para a mesma pessoa no mesmo dia; pausada nao envia', async 
   for (const a of automations) await directs.toggleAutomation('d1', a.id)
   await directs.handleIncoming([comment('c9', 'ebook', '2'), { ...msg('m3'), fromId: '3' }])
   assert.equal(sent.length, 1)
+})
+
+test('login do Instagram: estado assinado e preso ao navegador', () => {
+  process.env.IG_APP_SECRET = 's'
+  const { state, nonce } = oauth.makeState('d1', 'p1')
+  assert.deepEqual(oauth.readState(state, nonce), { dashboardId: 'd1', profileId: 'p1' })
+  assert.equal(oauth.readState(state, 'outro'), null)
+  assert.equal(oauth.readState(state.slice(0, -2) + 'xx', nonce), null)
+})
+
+test('a mesma conta nao conecta em dois perfis; automacao exige perfil conectado', async () => {
+  await assert.rejects(() => directs.connectAccount('d1', 'p2', 'tok'), /outro perfil/)
+  assert.match(await directs.createAutomation('d1', { profileId: 'p2', keyword: 'a', dm: 'b' }), /perfil/)
 })

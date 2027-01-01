@@ -1,0 +1,28 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { panelGuard } from '@/lib/auth/panel-auth'
+import { connectAccount } from '@/lib/directs/directs'
+import { baseUrl, exchangeCode, readState, redirectUri } from '@/lib/directs/oauth'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+/** Volta do Instagram: troca o codigo pelo token e liga a conta ao perfil. */
+export async function GET(req: NextRequest) {
+  { const denied = await panelGuard(); if (denied) return denied }
+  const q = req.nextUrl.searchParams
+  const back = (params: Record<string, string>) => {
+    const res = NextResponse.redirect(`${baseUrl(req.nextUrl.origin)}/organico?${new URLSearchParams(params)}`)
+    res.cookies.delete({ name: 'ig_oauth', path: '/api/instagram/oauth' })
+    return res
+  }
+  if (q.get('error')) return back({ ig: 'erro', msg: q.get('error_description') || 'Conexão cancelada no Instagram.' })
+  const state = readState(q.get('state') || '', req.cookies.get('ig_oauth')?.value)
+  if (!state) return back({ ig: 'erro', msg: 'Sessão de conexão expirada. Tente de novo.' })
+  try {
+    const token = await exchangeCode(q.get('code') || '', redirectUri(req.nextUrl.origin))
+    const username = await connectAccount(state.dashboardId, state.profileId, token)
+    return back({ ig: 'ok', msg: username })
+  } catch (e) {
+    return back({ ig: 'erro', msg: String((e as Error).message || 'Falha ao conectar.').slice(0, 300) })
+  }
+}

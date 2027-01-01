@@ -5,15 +5,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { CopyBox, Empty, Field, Loading, Switch, usePanel } from '../../components/ui/ui'
 
 type Data = {
-  account: { username: string } | null
+  accounts: { profileId: string; username: string }[]
+  profileId: string
   configured: boolean
-  automations: Rule[]
+  automations: (Rule & { profile_id: string })[]
   events: { event_id: string; username: string; from_id: string; text: string; status: string; created_at: string }[]
   media: { id: string; caption?: string; thumbnail_url?: string; media_url?: string }[]
 }
 
 const TRIGGERS = { comment: 'Comentário', story: 'Resposta a Story', dm: 'Mensagem no direct' }
-const EMPTY = { trigger: 'comment', keyword: '', any: false, typos: false, mediaId: '', dm: '', buttonTitle: '', buttonUrl: '', reply: '' }
+const EMPTY = { profileId: '', trigger: 'comment', keyword: '', any: false, typos: false, mediaId: '', dm: '', buttonTitle: '', buttonUrl: '', reply: '' }
 
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />{label}</label>
@@ -23,17 +24,17 @@ export default function DirectsPage() {
   const { dashboardId } = usePanel()
   const [data, setData] = useState<Data | null>(null)
   const [form, setForm] = useState(EMPTY)
-  const [token, setToken] = useState('')
+  const [profile, setProfile] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
     if (!dashboardId) return
-    const res = await fetch(`/api/directs?${new URLSearchParams({ dashboardId })}`, { cache: 'no-store' }).catch(() => null)
+    const res = await fetch(`/api/directs?${new URLSearchParams({ dashboardId, profileId: profile })}`, { cache: 'no-store' }).catch(() => null)
     if (!res?.ok) { setError('Não foi possível carregar os directs.'); return }
     setData(await res.json())
-  }, [dashboardId])
-  useEffect(() => { setData(null); setError(''); void load() }, [load])
+  }, [dashboardId, profile])
+  useEffect(() => { setError(''); void load() }, [load])
 
   if (!data) return error ? <p role="alert" className="text-sm text-bad">{error}</p> : <Loading rows={4} />
 
@@ -54,27 +55,23 @@ export default function DirectsPage() {
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</p>}
 
       <section className="card space-y-3 p-4 md:p-5">
-        <h2 className="font-semibold">Conta do Instagram</h2>
-        {!data.configured && <p className="text-sm text-bad">Defina IG_APP_SECRET e IG_WEBHOOK_VERIFY_TOKEN nas variáveis do servidor.</p>}
-        {data.account ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="mr-auto text-sm">Conectada: <b>@{data.account.username}</b></span>
-            <button className="btn btn-danger" disabled={busy} onClick={() => void post({ action: 'disconnect' })}>Desconectar</button>
-          </div>
-        ) : (
-          <form className="flex flex-wrap items-end gap-3" onSubmit={async (e) => { e.preventDefault(); if (await post({ action: 'connect', token })) setToken('') }}>
-            <div className="min-w-0 flex-1"><Field label="Token de longa duração, gerado no painel do app da Meta">
-              <input type="password" autoComplete="off" className="field w-full" value={token} onChange={(e) => setToken(e.target.value)} />
-            </Field></div>
-            <button className="btn btn-primary" disabled={busy || !token}>Conectar</button>
-          </form>
-        )}
+        <h2 className="font-semibold">Contas conectadas</h2>
+        {!data.configured && <p className="text-sm text-bad">Defina IG_APP_ID, IG_APP_SECRET e IG_WEBHOOK_VERIFY_TOKEN no servidor.</p>}
+        <p className="text-sm">
+          {data.accounts.length ? data.accounts.map((a) => `@${a.username}`).join(', ') : 'Nenhuma conta ainda.'}{' '}
+          <a href="/organico" className="underline">Conectar pelo perfil no Orgânico</a>
+        </p>
         <div><span className="text-xs text-muted">URL do webhook no app da Meta</span><CopyBox text={`${window.location.origin}/api/instagram/webhook`} /></div>
       </section>
 
-      <form className="card space-y-4 p-4 md:p-5" onSubmit={async (e) => { e.preventDefault(); if (await post({ action: 'create', automation: form })) setForm(EMPTY) }}>
+      <form className="card space-y-4 p-4 md:p-5" onSubmit={async (e) => { e.preventDefault(); if (await post({ action: 'create', automation: { ...form, profileId: data.profileId } })) setForm(EMPTY) }}>
         <h2 className="font-semibold">Nova automação</h2>
         <div className="grid gap-4 md:grid-cols-2">
+          <Field label="Perfil">
+            <select className="field w-full" value={data.profileId} onChange={(e) => { setProfile(e.target.value); set({ mediaId: '' }) }}>
+              {data.accounts.map((a) => <option key={a.profileId} value={a.profileId}>@{a.username}</option>)}
+            </select>
+          </Field>
           <Field label="Quando alguém mandar">
             <select className="field w-full" value={form.trigger} onChange={(e) => set({ trigger: e.target.value })}>
               {Object.entries(TRIGGERS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -109,7 +106,7 @@ export default function DirectsPage() {
           <Field label="Link do botão" hint="Sai com utm_source=ig_direct para a venda aparecer atribuída."><input type="url" className="field w-full" placeholder="https://" value={form.buttonUrl} onChange={(e) => set({ buttonUrl: e.target.value })} /></Field>
         </div>
         {isComment && <Field label="Resposta pública no comentário (opcional)"><input className="field w-full" value={form.reply} onChange={(e) => set({ reply: e.target.value })} /></Field>}
-        <button className="btn btn-primary" disabled={busy}>Salvar automação</button>
+        <button className="btn btn-primary" disabled={busy || !data.accounts.length}>Salvar automação</button>
       </form>
 
       <section className="card p-4 md:p-5">
@@ -119,7 +116,7 @@ export default function DirectsPage() {
             {data.automations.map((r) => (
               <div key={r.id} className="flex items-center gap-3 py-3">
                 <div className="mr-auto min-w-0">
-                  <div className="text-sm font-medium">{r.keyword === '*' ? 'Qualquer texto' : r.keyword} <span className="font-normal text-muted">· {TRIGGERS[r.trigger]}{r.media_id ? ' · um post' : ''}</span></div>
+                  <div className="text-sm font-medium">{r.keyword === '*' ? 'Qualquer texto' : r.keyword} <span className="font-normal text-muted">· @{data.accounts.find((a) => a.profileId === r.profile_id)?.username ?? 'desconectada'} · {TRIGGERS[r.trigger]}{r.media_id ? ' · um post' : ''}</span></div>
                   <div className="truncate text-xs text-muted">{r.dm}</div>
                 </div>
                 <Switch checked={!!r.active} onChange={() => void post({ action: 'toggle', id: r.id })} label={`Automação ${r.keyword}`} />

@@ -6,7 +6,7 @@ import { PLATFORMS, POST_STATUS, PROFILE_STATUS } from '@/lib/organic/profiles'
 import Icon from '../../components/ui/icons'
 import { Card, CardGroup, Empty, Field, Loading, Modal, Table, money, num, usePanel, useQuery } from '../../components/ui/ui'
 
-type Profile = { id: string; handle: string; name: string; niche: string; platform: string; language: string; status: string; product: string; priceCents: number; bioLink: string; organicLinkId: string | null; followers: number; notes: string; folder: string; stats: { clicks: number; visits: number; sales: number; revenue: number } | null }
+type Profile = { igUsername?: string | null; id: string; handle: string; name: string; niche: string; platform: string; language: string; status: string; product: string; priceCents: number; bioLink: string; organicLinkId: string | null; followers: number; notes: string; folder: string; stats: { clicks: number; visits: number; sales: number; revenue: number } | null }
 type Post = { id: string; profileId: string; code: string; title: string; ctaWord: string; status: string; scriptPath: string; videoPath: string; postUrl: string; plannedDate: string | null; postedAt: string | null; views: number; comments: number; saves: number; notes: string }
 
 const label = (list: readonly (readonly [string, string])[], v: string) => list.find(([id]) => id === v)?.[1] ?? v
@@ -33,6 +33,15 @@ export default function OrganicPage() {
   const [fProfile, setFProfile] = useState('')
   const [fStatus, setFStatus] = useState('')
 
+  // Volta do login do Instagram: mostra o resultado e limpa o endereco.
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search)
+    const ig = q.get('ig')
+    if (!ig) return
+    setNotice(ig === 'ok' ? { ok: true, text: `@${q.get('msg')} conectada.` } : { ok: false, text: q.get('msg') || 'Falha ao conectar.' })
+    window.history.replaceState(null, '', window.location.pathname)
+  }, [])
   const load = () => {
     if (!query) return
     fetch(`/api/organic/profiles?${query}`).then(async (r) => {
@@ -61,6 +70,7 @@ export default function OrganicPage() {
         <Card label="Views dos reels" value={num(views)} />
         <Card label="Vendas orgânicas" value={String(sales)} hint={sales ? money(revenue, currency) : 'Vincule o link da bio de cada perfil'} tone={sales ? 'good' : 'neutral'} />
       </CardGroup>
+      {notice && <p role="status" className={`text-sm ${notice.ok ? 'text-good' : 'text-bad'}`}>{notice.text}</p>}
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
 
       <section className="space-y-3">
@@ -94,6 +104,9 @@ export default function OrganicPage() {
                     <div><div className="font-semibold">{p.stats ? money(p.stats.revenue, currency) : '—'}</div><div className="text-muted">receita</div></div>
                   </div>
                   <div className="flex justify-end gap-1">
+                    {p.platform === 'instagram' && (p.igUsername
+                      ? <button title={`Conectado como @${p.igUsername}. Clique para desconectar.`} onClick={() => { if (confirm(`Desconectar @${p.igUsername}?`)) send('POST', '/api/directs', { dashboardId, action: 'disconnect', profileId: p.id }).then(load).catch((e) => setError(e.message)) }} className="btn text-good">Conectado</button>
+                      : <a href={`/api/instagram/oauth/start?${new URLSearchParams({ dashboardId, profileId: p.id })}`} className="btn">Conectar Instagram</a>)}
                     <button onClick={() => setPostForm({ profileId: p.id, code: '', title: '', ctaWord: '', status: 'ideia', scriptPath: '', videoPath: '', postUrl: '', plannedDate: '', postedAt: '', views: '', comments: '', saves: '', notes: '' })} className="btn"><Icon name="plus" /> Reel</button>
                     <button aria-label="Editar" onClick={() => setProfileForm({ ...p, price: fromCents(p.priceCents), organicLinkId: p.organicLinkId ?? '', followers: String(p.followers || '') })} className="btn px-2.5"><Icon name="edit" /></button>
                     <button aria-label="Excluir" onClick={() => del('/api/organic/profiles', p.id, `o perfil @${p.handle} e seus reels`)} className="btn px-2.5"><Icon name="close" /></button>
