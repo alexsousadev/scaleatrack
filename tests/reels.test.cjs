@@ -19,9 +19,13 @@ const reels = require('../lib/reels/reels.ts')
 // Meta de mentira: nenhum teste sai para a rede.
 const posts = []
 let state = 'FINISHED'
+let fbState = { publishing_phase: { status: 'complete' } }
 global.fetch = async (url, init) => {
   const u = String(url)
   if (init?.method === 'POST') posts.push({ url: u, body: init.body })
+  if (u.includes('/video_reels')) return new Response(JSON.stringify(init.body.includes('start') ? { video_id: 'fbv', upload_url: 'https://rupload.test/fbv' } : { success: true }))
+  if (u.includes('/fbv?fields=status')) return new Response(JSON.stringify({ status: fbState }))
+  if (u.includes('/me?fields=id')) return new Response(JSON.stringify({ id: 'pg' }))
   const body = u.includes('/media_publish') ? { id: 'midia' }
     : u.includes('video_url=') ? { id: 'cont' }
     : u.includes('status_code') ? { status_code: state }
@@ -91,6 +95,30 @@ test('link do video so abre com a chave e devolve o intervalo pedido', async () 
   const parts = []
   for await (const p of reels.videoBytes(id, 3 * 1024 * 1024 - 2, 3 * 1024 * 1024 + 4)) parts.push(p)
   assert.deepEqual(Buffer.concat(parts), bytes.subarray(3 * 1024 * 1024 - 2, 3 * 1024 * 1024 + 5))
+})
+
+const chunks = async (id) => (await db.execute(`SELECT COUNT(*) AS n FROM reel_chunks WHERE job_id = '${id}'`)).rows[0].n
+
+test('facebook: sai junto, e se falhar so ele e repetido', async () => {
+  state = 'FINISHED'
+  fbState = { processing_phase: { status: 'error', error: { message: 'curto demais' } } }
+  posts.length = 0
+  const id = await reels.createJob('d1', { profileId: 'p1', caption: 'oi', facebook: true, size: 3, publishAt: new Date(Date.now() - 1000).toISOString() })
+  await reels.addChunk('d1', id, 0, Buffer.from('abc'))
+  await reels.scheduleJob('d1', id, 'https://painel.test')
+  await reels.processDue('', id, 1)
+  assert.equal((await job(id)).status, 'publicado')
+  assert.equal((await job(id)).fb_status, 'erro')
+  assert.match((await job(id)).fb_error, /curto demais/)
+  assert.equal(await chunks(id), 1) // o video fica para a nova tentativa
+  assert.equal(posts.find((p) => p.url.includes('/pg/video_reels') && p.body.includes('finish')).body.includes('PUBLISHED'), true)
+  fbState = { publishing_phase: { status: 'complete' } }
+  posts.length = 0
+  await reels.retryJob('d1', id, 'https://painel.test')
+  await reels.processDue('', id, 1)
+  assert.equal(published(), 0) // o Instagram nao sai de novo
+  assert.equal((await job(id)).fb_status, 'publicado')
+  assert.equal(await chunks(id), 0)
 })
 
 test('upload incompleto nao programa', async () => {

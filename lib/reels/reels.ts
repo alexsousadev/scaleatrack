@@ -8,6 +8,7 @@ import { CHUNK, MAX_CAPTION, MAX_SIZE } from './limits'
 export type ReelJob = {
   id: string; dashboard_id: string; profile_id: string; post_id: string; caption: string; cta_word: string; publish_at: string
   planned_date: string; size: number; secret: string; mime: string; status: string; container_id: string; permalink: string; error: string; origin: string
+  fb_status: string; fb_video_id: string; fb_permalink: string; fb_error: string
 }
 
 const clean = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max)
@@ -27,7 +28,7 @@ const set = (id: string, status: string, extra: { container_id?: string; permali
 export async function listJobs(dashboardId: string) {
   await initDb()
   const r = await db.execute({
-    sql: `SELECT id, profile_id, caption, publish_at, status, permalink, error FROM reel_jobs WHERE dashboard_id = ? AND status <> 'enviando' ORDER BY publish_at DESC LIMIT 50`,
+    sql: `SELECT id, profile_id, caption, publish_at, status, permalink, error, fb_status, fb_permalink, fb_error FROM reel_jobs WHERE dashboard_id = ? AND status <> 'enviando' ORDER BY publish_at DESC LIMIT 50`,
     args: [dashboardId],
   })
   return r.rows as unknown as ReelJob[]
@@ -47,8 +48,8 @@ export async function createJob(dashboardId: string, input: any) {
   await db.execute(`DELETE FROM reel_jobs WHERE status = 'enviando' AND created_at < datetime('now', '-1 day')`)
   const id = newId()
   await db.execute({
-    sql: `INSERT INTO reel_jobs (id, dashboard_id, profile_id, caption, cta_word, publish_at, planned_date, size, secret, mime, status) VALUES (?,?,?,?,?,?,?,?,?,?,'enviando')`,
-    args: [id, dashboardId, profileId, clean(input?.caption, MAX_CAPTION), clean(input?.ctaWord, 60), new Date(at).toISOString(), planned, size, randomBytes(24).toString('hex'), input?.mime === 'video/quicktime' ? 'video/quicktime' : 'video/mp4'],
+    sql: `INSERT INTO reel_jobs (id, dashboard_id, profile_id, caption, cta_word, publish_at, planned_date, size, secret, mime, fb_status, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,'enviando')`,
+    args: [id, dashboardId, profileId, clean(input?.caption, MAX_CAPTION), clean(input?.ctaWord, 60), new Date(at).toISOString(), planned, size, randomBytes(24).toString('hex'), input?.mime === 'video/quicktime' ? 'video/quicktime' : 'video/mp4', input?.facebook === true ? 'pendente' : ''],
   })
   return id
 }
@@ -78,15 +79,17 @@ export async function scheduleJob(dashboardId: string, id: string, origin: strin
 export async function cancelJob(dashboardId: string, id: string) {
   const job = await jobById(dashboardId, id)
   if (!job) return
-  if (job.status === 'preparando' || job.status === 'publicando') throw new Error('Este reel está sendo publicado agora.')
-  if (job.status !== 'publicado' && job.post_id) await deletePost(dashboardId, job.post_id)
+  if (job.status === 'preparando' || job.status === 'publicando' || job.fb_status === 'publicando') throw new Error('Este reel está sendo publicado agora.')
+  if (job.status !== 'publicado' && job.fb_status !== 'publicado' && job.post_id) await deletePost(dashboardId, job.post_id)
   await db.execute({ sql: `DELETE FROM reel_chunks WHERE job_id = ?`, args: [id] })
   await db.execute({ sql: `DELETE FROM reel_jobs WHERE id = ?`, args: [id] })
 }
 
 export async function retryJob(dashboardId: string, id: string, origin: string) {
   const job = await jobById(dashboardId, id)
+  // So repete o que falhou: o que ja saiu nunca e publicado de novo.
   if (job?.status === 'erro') await db.execute({ sql: `UPDATE reel_jobs SET status = 'agendado', container_id = '', error = '', origin = ?, updated_at = datetime('now') WHERE id = ?`, args: [origin, id] })
+  if (job?.fb_status === 'erro') await db.execute({ sql: `UPDATE reel_jobs SET fb_status = 'pendente', fb_video_id = '', fb_error = '', origin = ?, updated_at = datetime('now') WHERE id = ?`, args: [origin, id] })
 }
 
 /** Troca de status que so um processo consegue fazer: evita publicar duas vezes. */
@@ -99,7 +102,7 @@ async function claim(id: string, from: string, to: string) {
 export async function videoFor(id: string, secret: string) {
   await initDb()
   const r = await db.execute({
-    sql: `SELECT size, mime FROM reel_jobs WHERE id = ? AND secret = ? AND status IN ('preparando', 'processando', 'publicando')`,
+    sql: `SELECT size, mime FROM reel_jobs WHERE id = ? AND secret = ? AND (status IN ('preparando', 'processando', 'publicando') OR fb_status IN ('publicando', 'processando'))`,
     args: [id, secret],
   })
   return r.rows[0] as unknown as { size: number; mime: string } | undefined
@@ -112,6 +115,58 @@ export async function* videoBytes(id: string, start: number, end: number) {
     if (!r.rows.length) throw new Error('Video incompleto.')
     const data = Buffer.from((r.rows[0] as any).data)
     yield data.subarray(Math.max(0, start - i * CHUNK), Math.min(data.length, end + 1 - i * CHUNK))
+  }
+}
+
+/** Apaga o video quando todos os destinos ja publicaram. */
+const dropVideo = (id: string) => db.execute({
+  sql: `DELETE FROM reel_chunks WHERE job_id IN (SELECT id FROM reel_jobs WHERE id = ? AND status = 'publicado' AND fb_status IN ('', 'publicado'))`,
+  args: [id],
+})
+
+const setFb = (id: string, status: string, extra: { videoId?: string; permalink?: string; error?: string } = {}) =>
+  db.execute({
+    sql: `UPDATE reel_jobs SET fb_status = ?, fb_video_id = COALESCE(?, fb_video_id), fb_permalink = COALESCE(?, fb_permalink), fb_error = ?, updated_at = datetime('now') WHERE id = ?`,
+    args: [status, extra.videoId ?? null, extra.permalink ?? null, extra.error ?? '', id],
+  })
+
+async function advanceFacebook(job: ReelJob, origin: string, wait: number) {
+  const acc = (await accountsOf(job.dashboard_id)).find((a) => a.profile_id === job.profile_id)
+  if (!acc) { await setFb(job.id, 'erro', { error: 'Conta desconectada. Conecte e tente de novo.' }); return }
+  const token = unseal(acc.token)
+  try {
+    // O token guardado e o da Pagina ligada ao Instagram: /me devolve a propria Pagina.
+    const page = await call<{ id: string }>(`${API}/me?fields=id`, token)
+    const edge = `${API}/${page.id}/video_reels`
+    let videoId = job.fb_video_id
+    if (job.fb_status === 'pendente') {
+      const r = await db.execute({ sql: `UPDATE reel_jobs SET fb_status = 'publicando', updated_at = datetime('now') WHERE id = ? AND fb_status = 'pendente'`, args: [job.id] })
+      if (!r.rowsAffected) return
+      const start = await call<{ video_id?: string; upload_url?: string }>(edge, token, { upload_phase: 'start' })
+      if (!start.video_id) throw new Error('O Facebook não criou o envio.')
+      videoId = start.video_id
+      const res = await fetch(start.upload_url || `https://rupload.facebook.com/video-upload/v27.0/${videoId}`, {
+        method: 'POST',
+        headers: { Authorization: `OAuth ${token}`, file_url: `${job.origin || origin}/api/reels/video/${job.id}/${job.secret}` },
+        signal: AbortSignal.timeout(240_000),
+      })
+      const json: any = await res.json().catch(() => null)
+      if (!res.ok || json?.success === false) throw new Error(String(json?.debug_info?.message || json?.error?.message || `O Facebook não baixou o vídeo (${res.status}).`))
+      await call(edge, token, { upload_phase: 'finish', video_id: videoId, video_state: 'PUBLISHED', description: job.caption })
+      await setFb(job.id, 'processando', { videoId })
+    }
+    for (let tries = 0; ; tries++) {
+      const { status: s } = await call<{ status?: any }>(`${API}/${videoId}?fields=status`, token)
+      const failed = [s?.uploading_phase, s?.processing_phase, s?.publishing_phase].find((p) => p?.status === 'error')
+      if (failed || ['error', 'expired', 'upload_failed'].includes(s?.video_status)) throw new Error(failed?.error?.message || 'O Facebook recusou o vídeo.')
+      if (s?.publishing_phase?.publish_status === 'published' || s?.publishing_phase?.status === 'complete') break
+      if (tries >= 8) return
+      await new Promise((r) => setTimeout(r, wait))
+    }
+    await setFb(job.id, 'publicado', { permalink: `https://www.facebook.com/reel/${videoId}` })
+    await dropVideo(job.id)
+  } catch (e) {
+    await setFb(job.id, 'erro', { error: String((e as Error).message).slice(0, 300) })
   }
 }
 
@@ -146,7 +201,7 @@ async function advance(job: ReelJob, origin: string, wait: number) {
       sql: `UPDATE organic_posts SET status = 'postado', posted_at = ?, post_url = ?, updated_at = datetime('now') WHERE id = ?`,
       args: [new Date().toISOString().slice(0, 10), permalink, job.post_id],
     })
-    await db.execute({ sql: `DELETE FROM reel_chunks WHERE job_id = ?`, args: [job.id] })
+    await dropVideo(job.id)
   } catch (e) {
     await set(job.id, 'erro', { error: String((e as Error).message).slice(0, 300) })
   }
@@ -158,10 +213,14 @@ export async function processDue(origin: string, id = '', wait = 5000) {
   // Parado no envio: volta para a fila. Parado na publicacao: nao repete, para nao sair duas vezes.
   await db.execute(`UPDATE reel_jobs SET status = 'agendado' WHERE status = 'preparando' AND updated_at < datetime('now', '-10 minutes')`)
   await db.execute(`UPDATE reel_jobs SET status = 'erro', error = 'A publicação foi interrompida. Confira no Instagram antes de tentar de novo.' WHERE status = 'publicando' AND updated_at < datetime('now', '-10 minutes')`)
+  await db.execute(`UPDATE reel_jobs SET fb_status = 'erro', fb_error = 'A publicação foi interrompida. Confira a Página antes de tentar de novo.' WHERE fb_status = 'publicando' AND updated_at < datetime('now', '-10 minutes')`)
   const r = await db.execute({
-    sql: `SELECT * FROM reel_jobs WHERE status IN ('agendado', 'processando') AND publish_at <= ? AND (? = '' OR id = ?) ORDER BY publish_at LIMIT 3`,
+    sql: `SELECT * FROM reel_jobs WHERE status <> 'enviando' AND (status IN ('agendado', 'processando') OR fb_status IN ('pendente', 'processando')) AND publish_at <= ? AND (? = '' OR id = ?) ORDER BY publish_at LIMIT 3`,
     args: [new Date().toISOString(), id, id],
   })
-  for (const job of r.rows as unknown as ReelJob[]) await advance(job, origin, wait)
+  for (const job of r.rows as unknown as ReelJob[]) {
+    if (job.status === 'agendado' || job.status === 'processando') await advance(job, origin, wait)
+    if (job.fb_status === 'pendente' || job.fb_status === 'processando') await advanceFacebook(job, origin, wait)
+  }
   return r.rows.length
 }

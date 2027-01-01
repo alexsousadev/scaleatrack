@@ -7,7 +7,7 @@ import { Empty, Field, Modal } from '../../components/ui/ui'
 
 type Data = { jobs: ReelJob[]; accounts: { profileId: string; username: string }[] }
 
-const STATUS: Record<string, string> = { agendado: 'Programado', preparando: 'Enviando à Meta', processando: 'Processando na Meta', publicando: 'Publicando', publicado: 'Publicado', erro: 'Erro' }
+const STATUS: Record<string, string> = { pendente: 'Programado', agendado: 'Programado', preparando: 'Enviando à Meta', processando: 'Processando na Meta', publicando: 'Publicando', publicado: 'Publicado', erro: 'Erro' }
 
 async function post(body: object) {
   const res = await fetch('/api/reels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
@@ -29,6 +29,15 @@ export function ReelScheduler({ dashboardId, onChange }: { dashboardId: string; 
     if (res?.ok) setData(await res.json())
   }, [dashboardId])
   useEffect(() => { void load() }, [load])
+
+  // Enquanto algo esta saindo, a lista se atualiza sozinha.
+  const busy = data?.jobs.some((j) => ['preparando', 'processando', 'publicando'].some((s) => j.status === s || j.fb_status === s)
+    || ((j.status === 'agendado' || j.fb_status === 'pendente') && Date.parse(j.publish_at) <= Date.now()))
+  useEffect(() => {
+    if (!busy) return
+    const timer = setInterval(() => void load().then(onChange), 10_000)
+    return () => clearInterval(timer)
+  }, [busy, load, onChange])
 
   const act = async (action: string, id: string) => {
     setError('')
@@ -54,11 +63,13 @@ export function ReelScheduler({ dashboardId, onChange }: { dashboardId: string; 
                 <b>@{data.accounts.find((a) => a.profileId === j.profile_id)?.username ?? 'desconectada'}</b>
                 <span className="ml-2 text-xs text-muted">{new Date(j.publish_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>
                 <div className="max-w-xl truncate text-muted">{j.caption || 'Sem legenda'}</div>
-                <div className={`text-xs ${j.status === 'erro' ? 'text-bad' : j.status === 'publicado' ? 'text-good' : 'text-muted'}`}>{STATUS[j.status] ?? j.status}{j.error && `: ${j.error}`}</div>
+                <Status name="Instagram" status={j.status} error={j.error} />
+                {j.fb_status && <Status name="Facebook" status={j.fb_status} error={j.fb_error} />}
               </div>
-              {j.permalink && <a href={j.permalink} target="_blank" rel="noreferrer" className="btn">Ver</a>}
-              {j.status === 'erro' && <button className="btn" onClick={() => void act('retry', j.id)}>Tentar de novo</button>}
-              <button className="btn btn-danger" onClick={() => { if (confirm(j.status === 'publicado' ? 'Tirar da lista? O reel continua no Instagram.' : 'Cancelar este reel?')) void act('cancel', j.id) }}>{j.status === 'publicado' ? 'Remover' : 'Cancelar'}</button>
+              {j.permalink && <a href={j.permalink} target="_blank" rel="noreferrer" className="btn">Ver no Instagram</a>}
+              {j.fb_permalink && <a href={j.fb_permalink} target="_blank" rel="noreferrer" className="btn">Ver no Facebook</a>}
+              {(j.status === 'erro' || j.fb_status === 'erro') && <button className="btn" onClick={() => void act('retry', j.id)}>Tentar de novo</button>}
+              <button className="btn btn-danger" onClick={() => { if (confirm(j.status === 'publicado' || j.fb_status === 'publicado' ? 'Tirar da lista? O que já saiu continua publicado.' : 'Cancelar este reel?')) void act('cancel', j.id) }}>{j.status === 'publicado' || j.fb_status === 'publicado' ? 'Remover' : 'Cancelar'}</button>
             </div>
           ))}
         </div>
@@ -66,6 +77,10 @@ export function ReelScheduler({ dashboardId, onChange }: { dashboardId: string; 
       {open && data && <NewReel dashboardId={dashboardId} accounts={data.accounts} onClose={() => setOpen(false)} onDone={() => { setOpen(false); void load(); onChange() }} />}
     </section>
   )
+}
+
+function Status({ name, status, error }: { name: string; status: string; error: string }) {
+  return <div className={`text-xs ${status === 'erro' ? 'text-bad' : status === 'publicado' ? 'text-good' : 'text-muted'}`}>{name}: {STATUS[status] ?? status}{error && `. ${error}`}</div>
 }
 
 function NewReel({ dashboardId, accounts, onClose, onDone }: { dashboardId: string; accounts: Data['accounts']; onClose: () => void; onDone: () => void }) {
@@ -76,6 +91,8 @@ function NewReel({ dashboardId, accounts, onClose, onDone }: { dashboardId: stri
   const [caption, setCaption] = useState('')
   const [when, setWhen] = useState(() => localInput(new Date(Date.now() + 3600_000)))
   const [now, setNow] = useState(false)
+  const [facebook, setFacebook] = useState(true)
+  const [seconds, setSeconds] = useState(0)
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
 
@@ -90,7 +107,7 @@ function NewReel({ dashboardId, accounts, onClose, onDone }: { dashboardId: stri
     if (!f) return
     if (!/^video\/(mp4|quicktime)$/.test(f.type)) { setError('Use um vídeo MP4 ou MOV.'); return }
     if (f.size > MAX_SIZE) { setError('O vídeo precisa ter até 100 MB.'); return }
-    setError(''); setFile(f)
+    setError(''); setSeconds(0); setFile(f)
   }
 
   async function submit() {
@@ -98,7 +115,7 @@ function NewReel({ dashboardId, accounts, onClose, onDone }: { dashboardId: stri
     setError(''); setProgress(0)
     const at = now ? new Date() : new Date(when)
     try {
-      const { id } = await post({ dashboardId, action: 'create', profileId, caption, size: file.size, mime: file.type, publishAt: at.toISOString(), plannedDate: localInput(at).slice(0, 10) })
+      const { id } = await post({ dashboardId, action: 'create', profileId, caption, size: file.size, mime: file.type, facebook, publishAt: at.toISOString(), plannedDate: localInput(at).slice(0, 10) })
       const total = Math.ceil(file.size / CHUNK)
       for (let i = 0; i < total; i++) {
         const res = await fetch(`/api/reels/chunk?${new URLSearchParams({ dashboardId, id, idx: String(i) })}`, { method: 'PUT', body: file.slice(i * CHUNK, (i + 1) * CHUNK) })
@@ -113,6 +130,7 @@ function NewReel({ dashboardId, accounts, onClose, onDone }: { dashboardId: stri
   }
 
   const busy = progress !== null
+  const tooLong = facebook && seconds > 90
   return (
     <Modal title="Programar reel" onClose={busy ? () => {} : onClose} wide>
       <div className="space-y-4">
@@ -123,7 +141,7 @@ function NewReel({ dashboardId, accounts, onClose, onDone }: { dashboardId: stri
           onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files[0]) }}
           className={`flex min-h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-4 text-center text-sm ${over ? 'border-accent bg-accent/10' : 'border-line'}`}
         >
-          {preview && file ? <video src={preview} controls className="max-h-64 rounded-lg" /> : <span className="font-medium">Arraste o vídeo aqui ou clique para escolher</span>}
+          {preview && file ? <video src={preview} controls onLoadedMetadata={(e) => setSeconds(e.currentTarget.duration)} className="max-h-64 rounded-lg" /> : <span className="font-medium">Arraste o vídeo aqui ou clique para escolher</span>}
           <span className="text-xs text-muted">{file ? `${file.name} · ${(file.size / 1048576).toFixed(1)} MB` : 'MP4 ou MOV, em pé (9:16), até 100 MB'}</span>
           <input type="file" accept="video/mp4,video/quicktime" className="sr-only" onChange={(e) => take(e.target.files?.[0])} />
         </label>
@@ -139,10 +157,12 @@ function NewReel({ dashboardId, accounts, onClose, onDone }: { dashboardId: stri
           <div className="min-w-56 flex-1"><Field label="Dia e hora"><input type="datetime-local" className="field w-full" disabled={now} value={when} onChange={(e) => setWhen(e.target.value)} /></Field></div>
           <label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={now} onChange={(e) => setNow(e.target.checked)} />Publicar agora</label>
         </div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={facebook} onChange={(e) => setFacebook(e.target.checked)} />Publicar também no Facebook (na Página ligada a este Instagram)</label>
+        {tooLong && <p role="alert" className="text-sm text-bad">O Facebook só aceita reel de até 90 segundos. Encurte o vídeo ou desmarque o Facebook.</p>}
         {error && <p role="alert" className="text-sm text-bad">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="btn" disabled={busy} onClick={onClose}>Cancelar</button>
-          <button type="button" className="btn btn-primary" disabled={busy || !file || !profileId || (!now && !when)} onClick={() => void submit()}>
+          <button type="button" className="btn btn-primary" disabled={busy || tooLong || !file || !profileId || (!now && !when)} onClick={() => void submit()}>
             {busy ? (progress < 100 ? `Enviando ${progress}%` : 'Finalizando...') : now ? 'Publicar agora' : 'Programar'}
           </button>
         </div>

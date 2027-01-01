@@ -31,7 +31,8 @@ export const POST = route({ auth: 'panel', body }, async ({ req, body: b }) => {
       const origin = baseUrl(req.headers.get('origin') || req.nextUrl.origin)
       if (b.action === 'schedule') await scheduleJob(b.dashboardId, id, origin)
       else await retryJob(b.dashboardId, id, origin)
-      await processDue(origin, id) // se a hora ja chegou, publica agora
+      // Se a hora ja chegou, publica agora, sem prender o navegador esperando a Meta.
+      void processDue(origin, id).catch((e) => console.error('reels', e.message))
     }
     return { ok: true }
   } catch (e) {

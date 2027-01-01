@@ -4,7 +4,7 @@ import { API, call, type IgAccount } from './directs'
 
 /* Login do Facebook: uma autorizacao libera as Paginas e as contas do Instagram ligadas a elas. */
 const SCOPES = [
-  'instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages', 'instagram_content_publish',
+  'instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages', 'instagram_content_publish', 'pages_manage_posts',
   'pages_show_list', 'pages_read_engagement', 'pages_manage_metadata', 'pages_messaging', 'business_management',
 ]
 
