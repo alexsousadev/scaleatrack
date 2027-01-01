@@ -86,6 +86,9 @@ export const replyVariants = (reply: string) =>
 /** Sorteia uma versao, para nao repetir sempre o mesmo texto. */
 export const pick = (list: string[]) => list[Math.floor(Math.random() * list.length)] ?? ''
 
+export const fillName = (text: string, username: string) =>
+  text.replaceAll('{usuario}', username ? `@${username}` : '').replace(/ {2,}/g, ' ').trim()
+
 export function buildMessage(rule: Rule, username: string) {
   const text = pick(dmVariants(rule.dm)).replaceAll("{usuario}", username ? `@${username}` : "").replace(/ {2,}/g, " ").trim();
   if (!rule.button_url || !rule.button_title) return { text };
