@@ -102,7 +102,7 @@ async function claim(id: string, from: string, to: string) {
 export async function videoFor(id: string, secret: string) {
   await initDb()
   const r = await db.execute({
-    sql: `SELECT size, mime FROM reel_jobs WHERE id = ? AND secret = ? AND (status IN ('preparando', 'processando', 'publicando') OR fb_status IN ('publicando', 'processando'))`,
+    sql: `SELECT size, mime FROM reel_jobs WHERE id = ? AND secret = ? AND status IN ('preparando', 'processando', 'publicando')`,
     args: [id, secret],
   })
   return r.rows[0] as unknown as { size: number; mime: string } | undefined
@@ -130,7 +130,13 @@ const setFb = (id: string, status: string, extra: { videoId?: string; permalink?
     args: [status, extra.videoId ?? null, extra.permalink ?? null, extra.error ?? '', id],
   })
 
-async function advanceFacebook(job: ReelJob, origin: string, wait: number) {
+async function wholeVideo(job: ReelJob) {
+  const parts: Buffer[] = []
+  for await (const part of videoBytes(job.id, 0, job.size - 1)) parts.push(part)
+  return Buffer.concat(parts)
+}
+
+async function advanceFacebook(job: ReelJob, wait: number) {
   const acc = (await accountsOf(job.dashboard_id)).find((a) => a.profile_id === job.profile_id)
   if (!acc) { await setFb(job.id, 'erro', { error: 'Conta desconectada. Conecte e tente de novo.' }); return }
   const token = unseal(acc.token)
@@ -147,11 +153,13 @@ async function advanceFacebook(job: ReelJob, origin: string, wait: number) {
       videoId = start.video_id
       const res = await fetch(start.upload_url || `https://rupload.facebook.com/video-upload/v27.0/${videoId}`, {
         method: 'POST',
-        headers: { Authorization: `OAuth ${token}`, file_url: `${job.origin || origin}/api/reels/video/${job.id}/${job.secret}` },
+        // Os bytes vao direto: se o Facebook baixasse do nosso link, a hospedagem recusava com 429.
+        headers: { Authorization: `OAuth ${token}`, offset: '0', file_size: String(job.size), 'Content-Type': 'application/octet-stream' },
+        body: new Uint8Array(await wholeVideo(job)),
         signal: AbortSignal.timeout(240_000),
       })
       const json: any = await res.json().catch(() => null)
-      if (!res.ok || json?.success === false) throw new Error(String(json?.debug_info?.message || json?.error?.message || `O Facebook não baixou o vídeo (${res.status}).`))
+      if (!res.ok || json?.success === false) throw new Error(String(json?.debug_info?.message || json?.error?.message || `O Facebook não recebeu o vídeo (${res.status}).`))
       await call(edge, token, { upload_phase: 'finish', video_id: videoId, video_state: 'PUBLISHED', description: job.caption })
       await setFb(job.id, 'processando', { videoId })
     }
@@ -220,7 +228,7 @@ export async function processDue(origin: string, id = '', wait = 5000) {
   })
   for (const job of r.rows as unknown as ReelJob[]) {
     if (job.status === 'agendado' || job.status === 'processando') await advance(job, origin, wait)
-    if (job.fb_status === 'pendente' || job.fb_status === 'processando') await advanceFacebook(job, origin, wait)
+    if (job.fb_status === 'pendente' || job.fb_status === 'processando') await advanceFacebook(job, wait)
   }
   return r.rows.length
 }

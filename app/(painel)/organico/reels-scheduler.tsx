@@ -112,8 +112,9 @@ function NewReel({ dashboardId, accounts, onClose, onDone }: { dashboardId: stri
 
   async function submit() {
     if (!file) return
-    setError(''); setProgress(0)
     const at = now ? new Date() : new Date(when)
+    if (!now && at.getTime() < Date.now() + 60_000) { setError('Esse horário já passou. Escolha um horário à frente ou marque "Publicar agora".'); return }
+    setError(''); setProgress(0)
     try {
       const { id } = await post({ dashboardId, action: 'create', profileId, caption, size: file.size, mime: file.type, facebook, publishAt: at.toISOString(), plannedDate: localInput(at).slice(0, 10) })
       const total = Math.ceil(file.size / CHUNK)
@@ -163,7 +164,7 @@ function NewReel({ dashboardId, accounts, onClose, onDone }: { dashboardId: stri
         <div className="flex justify-end gap-2">
           <button type="button" className="btn" disabled={busy} onClick={onClose}>Cancelar</button>
           <button type="button" className="btn btn-primary" disabled={busy || tooLong || !file || !profileId || (!now && !when)} onClick={() => void submit()}>
-            {busy ? (progress < 100 ? `Enviando ${progress}%` : 'Finalizando...') : now ? 'Publicar agora' : 'Programar'}
+            {busy ? (progress < 100 ? `Enviando ${progress}%` : 'Finalizando...') : now ? 'Publicar agora' : `Programar para ${new Date(when).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`}
           </button>
         </div>
       </div>

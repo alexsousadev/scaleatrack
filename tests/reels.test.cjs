@@ -117,6 +117,7 @@ test('facebook: sai junto, e se falhar so ele e repetido', async () => {
   await reels.retryJob('d1', id, 'https://painel.test')
   await reels.processDue('', id, 1)
   assert.equal(published(), 0) // o Instagram nao sai de novo
+  assert.equal(Buffer.from(posts.find((p) => p.url.includes('rupload')).body).toString(), 'abc')
   assert.equal((await job(id)).fb_status, 'publicado')
   assert.equal(await chunks(id), 0)
 })
