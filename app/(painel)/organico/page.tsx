@@ -36,11 +36,13 @@ export default function OrganicPage() {
 
   // Volta do login do Instagram: mostra o resultado e limpa o endereco.
   const [picking, setPicking] = useState(false)
+  const [warning, setWarning] = useState('')
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
   useEffect(() => {
     const q = new URLSearchParams(window.location.search)
     const ig = q.get('ig')
     if (!ig) return
+    setWarning(q.get('aviso') || '')
     window.history.replaceState(null, '', window.location.pathname)
     if (ig === 'escolher') { setPicking(true); return }
     setNotice(ig === 'ok' ? { ok: true, text: `Conectado: @${q.get('msg')}.` } : { ok: false, text: q.get('msg') || 'Falha ao conectar.' })
@@ -73,6 +75,7 @@ export default function OrganicPage() {
         <Card label="Views dos reels" value={num(views)} />
         <Card label="Vendas orgânicas" value={String(sales)} hint={sales ? money(revenue, currency) : 'Vincule o link da bio de cada perfil'} tone={sales ? 'good' : 'neutral'} />
       </CardGroup>
+      {warning && <p role="alert" className="text-sm text-bad">{warning}</p>}
       {notice && <p role="status" className={`text-sm ${notice.ok ? 'text-good' : 'text-bad'}`}>{notice.text}</p>}
       {picking && dashboardId && <PickAccounts dashboardId={dashboardId} onClose={() => setPicking(false)} onDone={(n) => { setPicking(false); setNotice(n); load() }} />}
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}

@@ -36,7 +36,7 @@ export function readState(state: string, nonce: string | undefined) {
 
 export function authorizeUrl(redirect: string, state: string) {
   const u = new URL('https://www.facebook.com/v27.0/dialog/oauth')
-  const query = new URLSearchParams({ client_id: process.env.IG_APP_ID!, redirect_uri: redirect, response_type: 'code', state })
+  const query = new URLSearchParams({ client_id: process.env.IG_APP_ID!, redirect_uri: redirect, response_type: 'code', state, auth_type: 'rerequest' })
   // Apps com "Login do Facebook para Empresas" podem exigir uma configuracao no lugar da lista de permissoes.
   if (process.env.IG_LOGIN_CONFIG_ID) query.set('config_id', process.env.IG_LOGIN_CONFIG_ID)
   else query.set('scope', SCOPES.join(','))
@@ -53,9 +53,16 @@ async function token(params: Record<string, string>) {
 }
 
 /** Codigo -> token longo do usuario -> contas do Instagram de cada Pagina, com o token da Pagina (nao vence). */
-export async function listAccounts(code: string, redirect: string): Promise<IgAccount[]> {
+export async function listAccounts(code: string, redirect: string, missing: string[] = []): Promise<IgAccount[]> {
   const short = await token({ redirect_uri: redirect, code })
   const user = await token({ grant_type: 'fb_exchange_token', fb_exchange_token: short })
+  // Diz o que a pessoa nao liberou, para nao descobrir so na hora de publicar.
+  await call<{ data?: { permission: string; status: string }[] }>(`${API}/me/permissions`, user)
+    .then(({ data = [] }) => {
+      const granted = new Set(data.filter((p) => p.status === 'granted').map((p) => p.permission))
+      if (data.length) missing.push(...SCOPES.filter((s) => !granted.has(s)))
+    })
+    .catch((e) => console.error('Direct, permissoes:', (e as Error).message))
   const pages = new Map<string, any>()
   const fields = 'id,access_token,instagram_business_account{id,username,name,followers_count}'
   const add = (list: any[] = []) => { for (const p of list) if (p?.id && !pages.get(String(p.id))?.access_token) pages.set(String(p.id), p) }
