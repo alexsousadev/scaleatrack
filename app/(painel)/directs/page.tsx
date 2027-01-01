@@ -108,14 +108,14 @@ export default function DirectsPage() {
             </div>
           </div>
         )}
-        <Field label="Mensagem no direct" hint={isComment ? '{usuario} vira o @ de quem comentou.' : undefined}>
-          <textarea rows={3} maxLength={640} className="field w-full" value={form.dm} onChange={(e) => set({ dm: e.target.value })} />
+        <Field label="Mensagem no direct" hint={`Para variar, separe as versões com uma linha só com ---. Uma é sorteada a cada envio.${isComment ? ' {usuario} vira o @ de quem comentou.' : ''}`}>
+          <textarea rows={8} maxLength={7000} className="field w-full" value={form.dm} onChange={(e) => set({ dm: e.target.value })} />
         </Field>
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Texto do botão (opcional)"><input className="field w-full" maxLength={20} value={form.buttonTitle} onChange={(e) => set({ buttonTitle: e.target.value })} /></Field>
           <Field label="Link do botão" hint="Sai com utm_source=ig_direct para a venda aparecer atribuída."><input type="url" className="field w-full" placeholder="https://" value={form.buttonUrl} onChange={(e) => set({ buttonUrl: e.target.value })} /></Field>
         </div>
-        {isComment && <Field label="Resposta pública no comentário (opcional)"><input className="field w-full" value={form.reply} onChange={(e) => set({ reply: e.target.value })} /></Field>}
+        {isComment && <Field label="Resposta pública no comentário (opcional)" hint="Uma versão por linha. Uma é sorteada a cada envio."><textarea rows={4} maxLength={1500} className="field w-full" value={form.reply} onChange={(e) => set({ reply: e.target.value })} /></Field>}
         <div className="flex gap-2">
           <button className="btn btn-primary" disabled={busy || !data.accounts.length}>{editing ? 'Salvar alterações' : 'Salvar automação'}</button>
           {editing && <button type="button" className="btn" onClick={() => { setEditing(null); setForm(EMPTY) }}>Cancelar</button>}

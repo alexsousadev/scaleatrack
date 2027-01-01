@@ -132,3 +132,13 @@ test('editar altera a automacao da propria operacao', async () => {
   assert.equal((await directs.getDirects('d1')).automations.find((x) => x.id === a.id).dm, 'Oi de novo')
   assert.match(await directs.saveAutomation('d1', input, 999999), /não encontrada/)
 })
+
+test('versoes da mensagem e da resposta', async () => {
+  assert.deepEqual(rules.dmVariants('Oi\nlinha 2\n---\nOla'), ['Oi\nlinha 2', 'Ola'])
+  assert.deepEqual(rules.replyVariants('a\n\n b '), ['a', 'b'])
+  const vistos = new Set()
+  for (let i = 0; i < 100; i++) vistos.add(rules.buildMessage({ dm: 'um\n---\ndois', button_url: '' }, '').text)
+  assert.deepEqual([...vistos].sort(), ['dois', 'um'])
+  const longa = await directs.saveAutomation('d1', { profileId: 'p1', keyword: 'a', dm: 'x'.repeat(641) })
+  assert.match(longa, /640/)
+})

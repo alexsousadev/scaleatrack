@@ -1,5 +1,5 @@
 import { db, initDb, newId } from '../db'
-import { buildMessage, matchRule, type Incoming, type Rule, type Trigger } from './dm-rules'
+import { buildMessage, dmVariants, matchRule, pick, replyVariants, type Incoming, type Rule, type Trigger } from './dm-rules'
 import { seal, unseal } from '../auth/secret-box'
 
 export const API = 'https://graph.facebook.com/v27.0'
@@ -178,17 +178,18 @@ export async function saveAutomation(dashboardId: string, input: any, id?: numbe
   await initDb()
   const trigger: Trigger = input?.trigger === 'story' || input?.trigger === 'dm' ? input.trigger : 'comment'
   const keyword = input?.any ? '*' : clean(input?.keyword, 300)
-  const dm = clean(input?.dm, 640)
+  const dm = clean(input?.dm, 7000)
   const url = clean(input?.buttonUrl, 500)
   const profileId = clean(input?.profileId, 40)
   if (!(await accountsOf(dashboardId)).some((a) => a.profile_id === profileId)) return 'Escolha um perfil conectado.'
   if (!keyword) return 'Informe a palavra-chave.'
-  if (!dm) return 'Escreva a mensagem.'
+  if (!dmVariants(dm).length) return 'Escreva a mensagem.'
+  if (dmVariants(dm).some((v) => v.length > 640)) return 'Cada versão da mensagem pode ter até 640 caracteres.'
   if (url && !URL.canParse(url)) return 'Link inválido.'
   if (url && !url.startsWith('https://')) return 'O link precisa começar com https://.'
   const values = [
     profileId, trigger, keyword, trigger === 'comment' ? clean(input?.mediaId, 40) : '', dm,
-    trigger === 'comment' ? clean(input?.reply, 300) : '', url ? clean(input?.buttonTitle, 20) || 'Abrir' : '', url,
+    trigger === 'comment' ? clean(input?.reply, 1500) : '', url ? clean(input?.buttonTitle, 20) || 'Abrir' : '', url,
     input?.typos ? 1 : 0,
   ]
   if (id) {
@@ -284,8 +285,9 @@ async function handleOne(c: Incoming) {
     const token = unseal(acc.token)
     const recipient = c.trigger === 'comment' ? { comment_id: c.id } : { id: c.fromId }
     await call(`${API}/${acc.ig_user_id}/messages`, token, { recipient, message: buildMessage(rule, c.username) })
-    if (c.trigger === 'comment' && rule.reply) {
-      await call(`${API}/${encodeURIComponent(c.id)}/replies`, token, { message: rule.reply }).catch((e) => {
+    const reply = pick(replyVariants(rule.reply))
+    if (c.trigger === 'comment' && reply) {
+      await call(`${API}/${encodeURIComponent(c.id)}/replies`, token, { message: reply }).catch((e) => {
         status = `DM enviada, resposta pública falhou: ${e.message}`
       })
     }
