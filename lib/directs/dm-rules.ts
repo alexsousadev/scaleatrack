@@ -90,7 +90,7 @@ export const fillName = (text: string, username: string) =>
   text.replaceAll('{usuario}', username ? `@${username}` : '').replace(/ {2,}/g, ' ').trim()
 
 export function buildMessage(rule: Rule, username: string) {
-  const text = pick(dmVariants(rule.dm)).replaceAll("{usuario}", username ? `@${username}` : "").replace(/ {2,}/g, " ").trim();
+  const text = fillName(pick(dmVariants(rule.dm)), username)
   if (!rule.button_url || !rule.button_title) return { text };
   return {
     attachment: {

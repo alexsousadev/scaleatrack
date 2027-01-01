@@ -148,3 +148,10 @@ test('resposta com --- aceita varias linhas; sem botao a mensagem pode ser maior
   assert.equal(await directs.saveAutomation('d1', { profileId: 'p1', keyword: 'z', dm: 'x'.repeat(900) }), null)
   assert.match(await directs.saveAutomation('d1', { profileId: 'p1', keyword: 'z', dm: 'é'.repeat(501) }), /1000/)
 })
+
+test('{usuario} tambem vale na resposta publica', async () => {
+  await directs.saveAutomation('d1', { profileId: 'p1', keyword: 'nomezinho', dm: 'Oi', reply: 'Oi, {usuario}!' })
+  sent.length = 0
+  await directs.handleIncoming([comment('c-nome', 'nomezinho', '7')])
+  assert.equal(sent.at(-1).body.message, 'Oi, @ana!')
+})

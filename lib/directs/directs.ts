@@ -1,5 +1,5 @@
 import { db, initDb, newId } from '../db'
-import { buildMessage, dmVariants, matchRule, pick, replyVariants, type Incoming, type Rule, type Trigger } from './dm-rules'
+import { buildMessage, dmVariants, fillName, matchRule, pick, replyVariants, type Incoming, type Rule, type Trigger } from './dm-rules'
 import { seal, unseal } from '../auth/secret-box'
 
 export const API = 'https://graph.facebook.com/v27.0'
@@ -288,7 +288,7 @@ async function handleOne(c: Incoming) {
     const token = unseal(acc.token)
     const recipient = c.trigger === 'comment' ? { comment_id: c.id } : { id: c.fromId }
     await call(`${API}/${acc.ig_user_id}/messages`, token, { recipient, message: buildMessage(rule, c.username) })
-    const reply = pick(replyVariants(rule.reply))
+    const reply = fillName(pick(replyVariants(rule.reply)), c.username)
     if (c.trigger === 'comment' && reply) {
       await call(`${API}/${encodeURIComponent(c.id)}/replies`, token, { message: reply }).catch((e) => {
         status = `DM enviada, resposta pública falhou: ${e.message}`
