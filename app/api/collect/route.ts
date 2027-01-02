@@ -8,6 +8,7 @@ import { tickRules } from '@/lib/rules/rules'
 import { recordClone } from '@/lib/clones'
 import { domainAllowed, normalizeVisitorId } from '@/lib/tracking/attribution'
 import { corsHeaders, firstPartyCookieHeaders } from '@/lib/tracking/first-party'
+import { clientIp, createMemoryRateLimiter } from '@/lib/http/rate-limit'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -37,14 +38,7 @@ const CLICK_KEYS = ['fbclid', 'gclid', 'ttclid'] as const
 /** Um evento real tem menos de 4 KB. */
 const MAX_BYTES = 16 * 1024
 /** Por IP e por servidor: o script manda poucos eventos por visita. Abuso em volume fica para o firewall da Vercel. */
-const PER_MINUTE = 120
-const hits = new Map<string, { count: number; reset: number }>()
-function tooMany(ip: string, now = Date.now()) {
-  if (hits.size > 5000) for (const [k, v] of hits) if (v.reset <= now) hits.delete(k)
-  const h = hits.get(ip)
-  if (!h || h.reset <= now) { hits.set(ip, { count: 1, reset: now + 60e3 }); return false }
-  return ++h.count > PER_MINUTE
-}
+const tooMany = createMemoryRateLimiter(120, 60_000, 5000)
 
 /** Pixels de cada oferta por 1 minuto: cada visita perguntava de novo ao banco. */
 const pixelCache = new Map<string, { at: number; rows: Promise<any[]> }>()
@@ -67,7 +61,7 @@ const safeDecode = (v: string | null) => {
 
 export async function POST(req: NextRequest) {
   const cors = collectCors(req)
-  const ip = req.headers.get('x-vercel-forwarded-for') || req.headers.get('x-real-ip') || req.headers.get('x-forwarded-for')?.split(',')[0].trim() || null
+  const ip = clientIp(req.headers)
   if (tooMany(ip || 'unknown')) return NextResponse.json({ ok: false }, { status: 429, headers: cors.headers })
   if (Number(req.headers.get('content-length') || 0) > MAX_BYTES) return NextResponse.json({ ok: false }, { status: 413, headers: cors.headers })
   let body: any

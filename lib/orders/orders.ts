@@ -11,6 +11,7 @@ import { hashEmail, hashPhone } from '../meta/capi'
 import { converter } from '../fx'
 import { invalidateSummaries } from '../summary-cache'
 import { findExistingOrder, saveAliases } from './order-match'
+import { redactPayload } from './redact'
 
 export type MatchedVisit = {
   visitor_id: string; fbp: string | null; fbc: string | null; ip: string | null; user_agent: string | null
@@ -296,7 +297,7 @@ export async function ingestOrder(dashboardId: string, platform: string, order: 
       utms.utm_campaign ?? null, utms.utm_content ?? null, utms.utm_term ?? null,
       ref.trafficSource, accountId, campaignId, adsetId, adId, visitorId, order.fbp ?? visit?.fbp ?? null, fbc, organicChannel, organicLink?.id ?? null,
       order.createdAt, order.approvedAt ?? null, order.refundedAt ?? null,
-      JSON.stringify(raw).slice(0, 20000), order.original?.currency ?? null, order.original?.netCents ?? null,
+      JSON.stringify(redactPayload(raw)).slice(0, 20000), order.original?.currency ?? null, order.original?.netCents ?? null,
     ],
   })
 

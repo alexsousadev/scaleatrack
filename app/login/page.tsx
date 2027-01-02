@@ -1,16 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { safeRedirectPath } from '@/lib/auth/safe-redirect'
 import Logo from '../components/ui/logo'
-
-// Resolve com o mesmo parser do navegador: \t, \n e \r somem antes e nao contornam a checagem.
-function safeRedirectPath(value: string) {
-  try {
-    const u = new URL(value, window.location.origin)
-    if (u.origin === window.location.origin && value.trim().startsWith('/')) return u.pathname + u.search + u.hash
-  } catch { /* cai no padrao */ }
-  return '/dashboard'
-}
 
 export default function LoginPage() {
   const [password, setPassword] = useState('')
@@ -41,7 +33,7 @@ export default function LoginPage() {
         return
       }
 
-      window.location.href = safeRedirectPath(next)
+      window.location.href = safeRedirectPath(next, window.location.origin)
     } catch {
       setError('Não foi possível conectar ao servidor. Tente novamente.')
     } finally {

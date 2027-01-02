@@ -65,7 +65,7 @@ function Quality() {
   async function requeue() {
     setBusy(true); setNote('')
     try {
-      const r = await fetch('/api/capi/requeue', { method: 'POST', body: JSON.stringify({ dashboardId }) })
+      const r = await fetch('/api/capi/requeue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardId }) })
       const j = await r.json()
       setNote(r.ok ? `${num(j.requeued)} eventos voltaram para a fila.` : j.error || 'Não foi possível reenfileirar.')
       load()

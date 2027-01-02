@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { seal } from '@/lib/auth/secret-box'
 import { initDb, newId } from '@/lib/db'
 import { deleteWebhook, insertWebhook, listWebhooks, setWebhookCurrency, webhookEventSummary, webhookExists } from '@/lib/repo/integrations'
 import { integrationPlatform } from '@/lib/orders/integration-platform'
@@ -48,7 +49,7 @@ export const POST = route({ auth: 'panel', body: z.looseObject({ dashboardId: z.
   const normalizedPlatform = normalizePlatform(platform)
   await initDb()
   const id = newId()
-  await insertWebhook(id, dashboardId, name || normalizedPlatform, normalizedPlatform, secret || null)
+  await insertWebhook(id, dashboardId, name || normalizedPlatform, normalizedPlatform, seal(secret || null))
   return NextResponse.json({ id, name: name || normalizedPlatform, platform: normalizedPlatform, integrationUrls: urlsFor(req, normalizedPlatform, id) })
 })
 

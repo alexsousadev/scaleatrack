@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('next/server', async (orig) => ({ ...(await orig<typeof import('next/server')>()), after: () => {} }))
 
 import { GET, POST } from '@/app/api/webhooks/[platform]/route'
+import { seal } from '@/lib/auth/secret-box'
 import { db, newId } from '@/lib/db'
 import { freshDashboard } from './helpers'
 
@@ -97,5 +98,30 @@ describe('POST /api/webhooks/[platform]', () => {
     expect(ok.status).toBe(200)
     const bad = await GET(new NextRequest(`http://localhost/api/webhooks/generic?id=zzz`), ctx('generic'))
     expect(bad.status).toBe(404)
+  })
+
+  it('valida segredo selado, mascara payload.secret em orders.raw e evita flood em webhook_log', async () => {
+    const prevKey = process.env.DATA_ENCRYPTION_KEY
+    process.env.DATA_ENCRYPTION_KEY = 'test-enc-key-for-webhooks'
+    try {
+      const { id, dashboardId } = await hook({ secret: seal('top-secret-123') })
+      const body = sale({ secret: 'top-secret-123' })
+      expect((await send(id, body, { 'x-webhook-secret': 'top-secret-123' })).status).toBe(200)
+      const saved = (await db.execute({ sql: `SELECT raw FROM orders WHERE dashboard_id = ? AND external_id = ?`, args: [dashboardId, body.order_id] })).rows[0]
+      expect(String(saved.raw)).not.toContain('top-secret-123')
+      expect(String(saved.raw)).toContain('[redacted]')
+
+      // Variar event com segredo errado gera apenas 1 linha _auth_error no webhook_log.
+      const flood = await hook({ secret: seal('right-secret') })
+      for (const evt of ['ev_a', 'ev_b', 'ev_c']) {
+        expect((await send(flood.id, sale({ event: evt }), { 'x-webhook-secret': 'wrong', 'x-real-ip': '198.51.100.42' })).status).toBe(401)
+      }
+      const logs = (await db.execute({ sql: `SELECT event, result, total FROM webhook_log WHERE hook_id = ?`, args: [`webhook:${flood.id}`] })).rows
+      expect(logs).toHaveLength(1)
+      expect(logs[0]).toMatchObject({ event: '_auth_error', result: 'secret_error', total: 3 })
+    } finally {
+      if (prevKey === undefined) delete process.env.DATA_ENCRYPTION_KEY
+      else process.env.DATA_ENCRYPTION_KEY = prevKey
+    }
   })
 })

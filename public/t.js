@@ -68,7 +68,7 @@
   var MULTI_TENANT = /^(vercel\.app|netlify\.app|pages\.dev|herokuapp\.com|github\.io|onrender\.com|fly\.dev|railway\.app)$/i
   var TWO_LEVEL = /^(com|net|org|gov|edu|co)\.[a-z]{2}$/i
   var CHECKOUT_HOST_RE = /(^|\.)(hotmart\.com|kiwify\.com(\.br)?|wiapy\.com|wiapay\.com\.br|lowify\.com\.br|kirvano\.com|cakto\.com\.br|eduzz\.com|monetizze\.com\.br|braip\.com|ticto\.com\.br|greenn\.com\.br|yampi\.com\.br|cartpanda\.com|xpag\.global)$/i
-  var SENSITIVE_RE = /card|cartao|credit|cvv|cvc|expir|cc-|senha|pass|cpf|cnpj|doc/i
+  var SENSITIVE_RE = /card|cartao|tarjeta|credit|debit|cvv|cvc|cid|csc|seguranca|seguridad|expir|validade|vencim|cc-|pan|titular|senha|pass|contrasena|cpf|cnpj|doc|dni|rut|curp|rfc|ssn/i
 
   /* ---------------- utilidades ---------------- */
 
@@ -171,6 +171,22 @@
     return String(v || '').replace(/\D/g, '')
   }
 
+  function looksLikeCard(digits) {
+    if (digits.length < 13 || digits.length > 19) return false
+    var sum = 0
+    var alt = false
+    for (var i = digits.length - 1; i >= 0; i--) {
+      var n = parseInt(digits.charAt(i), 10)
+      if (alt) {
+        n *= 2
+        if (n > 9) n -= 9
+      }
+      sum += n
+      alt = !alt
+    }
+    return sum % 10 === 0
+  }
+
   /* ---------------- dados do usuario (somente localStorage) ---------------- */
 
   function readUser() {
@@ -197,7 +213,7 @@
       }
       if (k === 'phone' && val) {
         var d = digitsOnly(val)
-        val = d.length >= 8 ? val : null
+        val = d.length >= 8 && d.length <= 15 && !looksLikeCard(d) ? val : null
       }
       if (val && target[k] !== val) {
         target[k] = val
@@ -640,7 +656,7 @@
       if (el.disabled) continue
       var type = String(el.type || 'text').toLowerCase()
       if (type === 'password' || type === 'hidden' || type === 'file' || type === 'checkbox' || type === 'radio' || type === 'submit' || type === 'button') continue
-      var meta = [el.name, el.id, el.placeholder, el.getAttribute('autocomplete')].join(' ').toLowerCase()
+      var meta = stripAccents([el.name, el.id, el.placeholder, el.getAttribute('autocomplete')].join(' '))
       if (SENSITIVE_RE.test(meta)) continue
       var val = cleanText(el.value, 200)
       if (!val) continue
@@ -648,7 +664,9 @@
       if (type === 'email' || /e-?mail/.test(meta)) {
         if (!found.email && val.indexOf('@') !== -1) found.email = val
       } else if (type === 'tel' || /phone|tel|whats|cel|fone|mobile/.test(meta)) {
-        if (!found.phone && digitsOnly(val).length >= 8) found.phone = val
+        var phoneDigits = digitsOnly(val)
+        var namedPhone = /phone|tel|whats|cel|fone|mobile/.test(meta)
+        if (!found.phone && phoneDigits.length >= 8 && phoneDigits.length <= 15 && !looksLikeCard(phoneDigits) && (namedPhone || phoneDigits.length <= 13)) found.phone = val
       } else if (/first.?name|primeiro.?nome|fname/.test(meta)) {
         if (!found.firstName) found.firstName = val
       } else if (/last.?name|sobrenome|lname/.test(meta)) {
@@ -815,7 +833,8 @@
         return el.matches(rule.value) || !!el.closest(rule.value)
       } catch (e) {
         // valor pode ser so uma classe solta ("IC - Geral")
-        return (el.className || '').toLowerCase().indexOf(value) !== -1
+        var cls = typeof el.className === 'string' ? el.className : (el.className && el.className.baseVal) || ''
+        return cls.toLowerCase().indexOf(value) !== -1
       }
     }
     if (rule.type === 'button_url_match') {

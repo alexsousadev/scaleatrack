@@ -38,7 +38,7 @@ export async function probe(url: string): Promise<{ ok: boolean; status?: number
   try {
     let target = new URL(url)
     for (let hop = 0; hop < 4; hop++) {
-      if (!/^https?:$/.test(target.protocol) || !(await publicHost(target.hostname.replace(/^\[|\]$/g, '')))) return { ok: true, ms: 0 }
+      if (!/^https?:$/.test(target.protocol) || target.username || target.password || (target.port && target.port !== '80' && target.port !== '443') || !(await publicHost(target.hostname.replace(/^\[|\]$/g, '')))) return { ok: true, ms: 0 }
       const res = await fetch(target, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'ScaleTrackSentinel/1.0' }, cache: 'no-store' })
       const next = res.headers.get('location')
       if (res.status >= 300 && res.status < 400 && next) { target = new URL(next, target); continue }

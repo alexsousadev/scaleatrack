@@ -69,4 +69,15 @@ describe('POST /api/collect', () => {
     for (let i = 0; i < 125; i++) last = (await post({ type: 'nope' }, ip)).status
     expect(last).toBe(429)
   })
+
+  it('forjar x-vercel-forwarded-for ou inicio de x-forwarded-for nao burla o rate limit', async () => {
+    let last = 0
+    for (let i = 0; i < 125; i++) {
+      last = (await post({ type: 'nope' }, {
+        'x-vercel-forwarded-for': `198.51.100.${i % 250}`,
+        'x-forwarded-for': `192.0.2.${i % 250}, 203.0.113.55`,
+      })).status
+    }
+    expect(last).toBe(429)
+  })
 })

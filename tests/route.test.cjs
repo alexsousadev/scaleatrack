@@ -30,6 +30,43 @@ test('auth panel barra sem configuracao de senha', async () => {
   assert.equal(res.status, 503)
 })
 
+test('auth panel bloqueia CSRF cross-origin e exige application/json', async () => {
+  const panelAuthPath = require.resolve('../lib/auth/panel-auth.ts')
+  const routePath = require.resolve('../lib/http/route.ts')
+  const origPanelAuth = require.cache[panelAuthPath]
+  const origRoute = require.cache[routePath]
+  try {
+    // panelGuard chama cookies() do Next.js; substitui so neste teste para exercitar o CSRF do route().
+    require.cache[panelAuthPath] = {
+      id: panelAuthPath,
+      filename: panelAuthPath,
+      loaded: true,
+      exports: { panelGuard: async () => null },
+    }
+    delete require.cache[routePath]
+    const { route: panelRoute } = require('../lib/http/route.ts')
+    const h = panelRoute({ auth: 'panel', body: z.object({ ok: z.boolean() }) }, ({ body }) => body)
+    const req = (headers = {}, body = '{"ok":true}') =>
+      new NextRequest('https://t.meusite.com/api/t', {
+        method: 'POST',
+        headers,
+        body,
+      })
+
+    assert.equal((await h(req({ 'sec-fetch-site': 'same-site', origin: 'https://lp.meusite.com', 'content-type': 'application/json' }))).status, 403)
+    assert.equal((await h(req({ origin: 'https://evil.example', 'content-type': 'application/json' }))).status, 403)
+    assert.equal((await h(req({ 'sec-fetch-site': 'same-origin', origin: 'https://t.meusite.com', 'content-type': 'text/plain' }))).status, 415)
+    const ok = await h(req({ 'sec-fetch-site': 'same-origin', origin: 'https://t.meusite.com', 'content-type': 'application/json' }))
+    assert.equal(ok.status, 200)
+    assert.deepEqual(await ok.json(), { ok: true })
+  } finally {
+    if (origPanelAuth) require.cache[panelAuthPath] = origPanelAuth
+    else delete require.cache[panelAuthPath]
+    if (origRoute) require.cache[routePath] = origRoute
+    else delete require.cache[routePath]
+  }
+})
+
 test('JSON invalido e falha de schema viram 400 em portugues', async () => {
   const h = route({ auth: 'none', body: z.object({ n: z.number() }) }, ({ body }) => ({ n: body.n }))
   const bad = await h(post('{nope'))

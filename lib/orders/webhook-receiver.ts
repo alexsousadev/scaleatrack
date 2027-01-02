@@ -14,6 +14,8 @@ import { offerResolver } from '@/lib/offers/offers'
 import { notifyOrder } from '@/lib/notifications/notifications'
 import { tickRules } from '@/lib/rules/rules'
 import { sameText } from '@/lib/auth/auth-token'
+import { unseal } from '@/lib/auth/secret-box'
+import { clientIp, createMemoryRateLimiter } from '@/lib/http/rate-limit'
 import { payloadSample, unknownEvent } from '@/lib/orders/webhook-sample'
 
 type WebhookPayload = {
@@ -24,6 +26,7 @@ type WebhookPayload = {
 }
 
 const MAX_WEBHOOK_BYTES = 256 * 1024
+const authFailLimit = createMemoryRateLimiter(30, 15 * 60_000, 5000)
 
 async function readWebhookPayload(req: NextRequest): Promise<WebhookPayload> {
   if (Number(req.headers.get('content-length') || 0) > MAX_WEBHOOK_BYTES) return { payload: null, validationOnly: false, invalidJson: true }
@@ -47,12 +50,14 @@ type ApiTokenHook = { id: string; dashboard_id: string; enabled: number; name: s
 
 /** Conta os avisos por evento. Guarda so o nome do evento, nunca os dados do cliente. */
 async function logWebhook(hookId: string, dashboardId: string, platform: string, payload: unknown, result: string, unknown?: string | null) {
+  const isAuthError = result === 'secret_error'
   const p = (payload ?? {}) as { event?: unknown; type?: unknown; status?: unknown }
-  const event = unknown ?? String(p.event ?? p.type ?? p.status ?? 'sem nome').slice(0, 60)
+  const event = isAuthError ? '_auth_error' : (unknown ?? String(p.event ?? p.type ?? p.status ?? 'sem nome').slice(0, 60))
+  const sample = isAuthError ? null : (unknown ? payloadSample(payload) : null)
   await db.execute({
     sql: `INSERT INTO webhook_log (hook_id, dashboard_id, platform, event, result, total, last_at, sample) VALUES (?,?,?,?,?,1,datetime('now'),?)
           ON CONFLICT (hook_id, event) DO UPDATE SET result = excluded.result, total = total + 1, last_at = excluded.last_at, sample = COALESCE(excluded.sample, webhook_log.sample)`,
-    args: [hookId, dashboardId, platform, event, result, unknown ? payloadSample(payload) : null],
+    args: [hookId, dashboardId, platform, event, result, sample],
   }).catch((e) => console.warn('Registro do webhook:', errMessage(e)))
 }
 
@@ -104,13 +109,16 @@ export async function handleWebhookPost(req: NextRequest, platform: string, webh
   const log = (result: string, unknown?: string | null) => logWebhook(hookId, h.dashboard_id, adapter, payload, result, unknown)
 
   if (h.secret) {
-    const secret = String(h.secret)
+    const secret = unseal(h.secret)
     const got = (adapter === 'hotmart' ? req.headers.get('x-hotmart-hottok') : null) || req.headers.get('x-webhook-secret') || req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || payload?.secret
     const directOk = sameText(String(got ?? ''), secret)
-    const sig = req.headers.get('x-cakto-signature') || req.headers.get('x-webhook-signature')
+    const sig = (req.headers.get('x-cakto-signature') || req.headers.get('x-webhook-signature') || '').trim().replace(/^sha256=/i, '').toLowerCase()
     const hmacOk = Boolean(sig && rawText && sameText(sig, createHmac('sha256', secret).update(rawText).digest('hex')))
     if (!directOk && !hmacOk) {
-      await log('secret_error')
+      if (authFailLimit(`${clientIp(req.headers) || 'unknown'}:${hookId}`)) {
+        return NextResponse.json({ ok: false, error: 'muitas tentativas' }, { status: 429 })
+      }
+      await logWebhook(hookId, h.dashboard_id, adapter, null, 'secret_error')
       return NextResponse.json({ ok: false, error: 'segredo invalido' }, { status: 401 })
     }
   }

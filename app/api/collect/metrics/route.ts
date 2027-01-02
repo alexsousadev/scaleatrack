@@ -5,6 +5,7 @@ import { findOffer, offerOfPage, pixelsFor } from '@/lib/offers/offer-config'
 import { domainAllowed, normalizeVisitorId } from '@/lib/tracking/attribution'
 import { splitNameId } from '@/lib/tracking/utm'
 import { corsHeaders } from '@/lib/tracking/first-party'
+import { clientIp, createMemoryRateLimiter } from '@/lib/http/rate-limit'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -15,14 +16,7 @@ const metricsCors = (req: NextRequest) =>
     allowHeaders: 'Content-Type',
   })
 const MAX_BYTES = 2048
-const PER_MINUTE = 60
-const hits = new Map<string, { count: number; reset: number }>()
-function tooMany(ip: string, now = Date.now()) {
-  if (hits.size > 5000) for (const [k, v] of hits) if (v.reset <= now) hits.delete(k)
-  const h = hits.get(ip)
-  if (!h || h.reset <= now) { hits.set(ip, { count: 1, reset: now + 60e3 }); return false }
-  return ++h.count > PER_MINUTE
-}
+const tooMany = createMemoryRateLimiter(60, 60_000, 5000)
 
 const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
 const clamp = (v: unknown, max: number) => {
@@ -36,7 +30,7 @@ export async function OPTIONS(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const headers = metricsCors(req).headers
-  const ip = req.headers.get('x-vercel-forwarded-for') || req.headers.get('x-real-ip') || req.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown'
+  const ip = clientIp(req.headers) || 'unknown'
   if (tooMany(ip)) return NextResponse.json({ ok: false }, { status: 429, headers })
   let body: any
   try {

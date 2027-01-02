@@ -39,6 +39,32 @@ const privateV4 = (a: number, b: number) =>
   a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
   (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224
 
+/** Expande qualquer IPv6 (incluindo :: e sufixo IPv4 embutido) em 8 grupos de 16 bits. */
+function parseIpv6Groups(ip: string): number[] | null {
+  let s = ip.trim().toLowerCase()
+  const zoneIdx = s.indexOf('%')
+  if (zoneIdx !== -1) s = s.slice(0, zoneIdx)
+  const lastColon = s.lastIndexOf(':')
+  if (lastColon !== -1 && isIP(s.slice(lastColon + 1)) === 4) {
+    const [a, b, c, d] = s.slice(lastColon + 1).split('.').map(Number)
+    s = `${s.slice(0, lastColon + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
+  }
+  const halves = s.split('::')
+  if (halves.length > 2) return null
+  const left = halves[0] ? halves[0].split(':') : []
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  const missing = 8 - left.length - right.length
+  if (halves.length === 1 ? missing !== 0 : missing < 0) return null
+  const parts = halves.length === 2 ? [...left, ...Array(missing).fill('0'), ...right] : left
+  if (parts.length !== 8) return null
+  const groups: number[] = []
+  for (const p of parts) {
+    if (!/^[0-9a-f]{1,4}$/.test(p)) return null
+    groups.push(parseInt(p, 16))
+  }
+  return groups
+}
+
 /** IP de rede interna, loopback, link-local ou metadata: o servidor nunca deve falar com eles por conta de dado externo. */
 export function privateIp(ip: string) {
   const v = ip.trim().toLowerCase()
@@ -48,27 +74,12 @@ export function privateIp(ip: string) {
     return privateV4(a, b)
   }
   if (family === 6) {
-    // Node URL converte ::ffff:127.0.0.1 para ::ffff:7f00:1; decodifica as duas formas antes de checar a faixa IPv4.
-    const mapped = v.match(/^(?:::|(?:0{1,4}:){5})ffff:(.+)$/)
-    if (mapped) {
-      const rest = mapped[1]
-      if (isIP(rest) === 4) {
-        const [a, b] = rest.split('.').map(Number)
-        return privateV4(a, b)
-      }
-      const hex = rest.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
-      if (hex) {
-        const hi = parseInt(hex[1], 16)
-        return privateV4(hi >> 8, hi & 0xff)
-      }
-      return true
-    }
-    if (
-      v === '::' || v === '::1' ||
-      /^::ffff:/.test(v) || /^(?:0{1,4}:){5}ffff:/.test(v) ||
-      /^64:ff9b:/.test(v) || /^ff/.test(v) || /^f[cd]/.test(v) || /^fe[89ab]/.test(v)
-    ) return true
-    if (/^(?:0+:){5,7}(?:0+|1|ffff:)/.test(v) || /^0+::/.test(v)) return true
+    const g = parseIpv6Groups(v)
+    if (!g) return true
+    // Permite apenas unicast global (2000::/3), bloqueando 6to4, documentacao e Teredo.
+    if ((g[0] & 0xe000) !== 0x2000) return true
+    if (g[0] === 0x2002) return true
+    if (g[0] === 0x2001 && (g[1] === 0x0db8 || g[1] === 0x0000)) return true
     return false
   }
   return true
